@@ -17,7 +17,7 @@
   import ClaudeLoader from "./ClaudeLoader.svelte";
   import { evenCell } from "$lib/termcell";
   import { theme } from "$lib/theme.svelte";
-  import { DARK, LIGHT, LINKS, clipboardKey, look, windowsPty } from "$lib/termtheme";
+  import { DARK, LIGHT, LINKS, clipboardKey, fixDim, look, windowsPty } from "$lib/termtheme";
   import { effortOf, modeOf } from "$lib/claudemode";
   import { pasted } from "$lib/pasteimg.svelte";
   import { keep, pathHits } from "$lib/termlinks";
@@ -119,6 +119,9 @@
         Object.assign(t.options, base);
       });
       t.loadAddon(gl);
+      // The atlas may not exist yet: then patch when it is created.
+      if (fixDim(gl)) t.clearTextureAtlas();
+      else gl.onChangeTextureAtlas(() => fixDim(gl) && t.clearTextureAtlas());
       webgl = true;
     } catch {
       // Kein WebGL2: DOM-Renderer bleibt.
@@ -246,10 +249,9 @@
         term?.focus();
       }),
     ];
-    // Farben aus der App; Hintergrund transparent, damit er von der Seite kommt.
+    // Farben aus der App; Hintergrund dunkel transparent (kommt von der Karte), hell deckend (look()).
     const css = getComputedStyle(document.documentElement);
     const t = new Terminal({
-      allowTransparency: true,
       // fuer das Unicode11-Addon
       allowProposedApi: true,
       cursorBlink: true,
@@ -460,7 +462,7 @@
   <div
     style:background-color={fixedBg}
     data-theme-area="terminal"
-    class="bg-terminal glow h-full overflow-hidden rounded-xl px-3 py-2.5 shadow-lg ring-1 shadow-black/10 dark:shadow-black/30 ring-foreground/5 transition-shadow duration-300 focus-within:ring-primary/40 focus-within:shadow-primary/10"
+    class="bg-terminal dark:glow h-full overflow-hidden rounded-xl px-3 py-2.5 shadow-lg ring-1 shadow-black/10 dark:shadow-black/30 ring-foreground/5 transition-shadow duration-300 focus-within:ring-primary/40 focus-within:shadow-primary/10"
   >
     <!-- Auswahl beim Rechtsklick merken: das Menue nimmt den Fokus, danach waere sie evtl. weg. -->
     <ContextMenu.Root>

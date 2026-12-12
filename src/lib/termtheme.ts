@@ -38,7 +38,7 @@ export const DARK = {
   brightWhite: "#e5e8ed", // --foreground
 };
 export const LIGHT = {
-  background: "#fdfdff00", // --card, Alpha 0 (gleicher WebGL-Trick)
+  background: "#fdfdff", // --card, deckend: siehe look()
   foreground: "#1c1f27",
   cursor: "#7046cf",
   cursorAccent: "#fdfdff",
@@ -66,14 +66,48 @@ export const LIGHT = {
  *  Hell: Mindestkontrast fuer Fremdfarben, die fuer dunkle Terminals gedacht sind (Statuszeile, Hooks, claudes
  *  Truecolor); xterm dunkelt sie nach. 7 statt 4.5, weil xterm fuer gedimmten Text (claudes Nebentext) nur die
  *  Haelfte verlangt, sonst grau auf weiss. Dazu kraeftigere Schrift: WebGL-Glyphen ohne Subpixel wirken auf hellem
- *  Grund duenn. Dunkel bleibt alles exakt. */
+ *  Grund duenn. Dunkel bleibt alles exakt.
+ *  Hell ohne Transparenz: Nur auf deckendem Canvas rastert Chromium Glyphen mit ClearType, auf transparentem nur in
+ *  Graustufen, und dunkle Schrift wirkt auf hellem Grund dann duenn und blass (im Dunkeln faellt das nicht auf).
+ *  Dafuer muss der xterm-Hintergrund deckend sein und genau --terminal treffen; der Glow der Karte entfaellt hell. */
 export const look = (dark: boolean) => ({
   // A custom theme brings its own palette (themes.ts); the built-in one uses the tuned values above.
   theme: (dark ? terminal.v.dark : terminal.v.light) ?? (dark ? DARK : LIGHT),
+  allowTransparency: dark,
   minimumContrastRatio: dark ? 1 : 7,
   fontWeight: (dark ? "normal" : "500") as "normal" | "500",
   fontWeightBold: (dark ? "600" : "700") as "600" | "700",
 });
+
+type Color = { css: string; rgba: number };
+const ch = (v: number, shift: number) => (v >>> shift) & 255;
+
+/** Dim (SGR 2) on a light background: the full color mixed 38 % toward the background, opaque. */
+export function dimColor(fg: number, bg: number): Color {
+  const [r, g, b] = [24, 16, 8].map((s) => Math.round(ch(fg, s) * 0.62 + ch(bg, s) * 0.38));
+  return { css: "#" + [r, g, b].map((x) => x.toString(16).padStart(2, "0")).join(""), rgba: ((r << 24) | (g << 16) | (b << 8) | 255) >>> 0 };
+}
+
+let dimPatched = false;
+/** xterm-WebGL (addon 0.19) draws dim text at half opacity into an atlas with a transparent background; on screen it
+ *  ends up near a quarter (measured 1.5:1 on white), so claude's secondary text (tool lines, tips, hints) was barely
+ *  readable in light mode. Patches the shared atlas class once: on light backgrounds dim is drawn opaque instead.
+ *  Private API: the atlas class is not exported. Dark mode keeps xterm's dim. true = patched now (clear the atlas). */
+export function fixDim(gl: object): boolean {
+  const atlas = (gl as { _renderer?: { _charAtlas?: object } })._renderer?._charAtlas;
+  const proto = atlas && Object.getPrototypeOf(atlas);
+  if (dimPatched || typeof proto?._getForegroundColor !== "function") return false;
+  dimPatched = true;
+  const orig = proto._getForegroundColor as (...a: unknown[]) => Color;
+  proto._getForegroundColor = function (this: { _config: { colors: { background: Color } } }, ...a: unknown[]) {
+    const bg = this._config.colors.background.rgba;
+    const light = 0.299 * ch(bg, 24) + 0.587 * ch(bg, 16) + 0.114 * ch(bg, 8) > 128;
+    if (!a[7] || !light) return orig.apply(this, a); // a[7]: dim
+    a[7] = false; // full color with the normal minimum contrast, then mixed
+    return dimColor(orig.apply(this, a).rgba, bg);
+  };
+  return true;
+}
 
 let pty: Promise<{ backend: "conpty"; buildNumber: number } | undefined> | undefined;
 /** Windows: ConPTY samt Build fuer xterm (Reflow erst ab Build 21376, sonst doppelte Zeilen nach Resize); sonst undefined. */

@@ -67,7 +67,6 @@
   onMount(() => {
     const css = getComputedStyle(document.documentElement);
     const t = new Terminal({
-      allowTransparency: true,
       allowProposedApi: true,
       cursorStyle: "bar",
       cursorInactiveStyle: "none",

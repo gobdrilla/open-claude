@@ -116,6 +116,8 @@ test("OLED: black background and terminal in dark mode, built-in colors in light
   const oled = PRESETS.find((p) => p.id === "oled")!;
   assert.equal(hex(derive(oled, true).background), "#000000");
   assert.equal(terminalColors(oled, true)!.background, "#00000000");
+  // Light: opaque (ClearType needs an opaque canvas), the --terminal color itself.
+  assert.equal(terminalColors(oled, false)!.background, hex(derive(oled, false).terminal));
   assert.deepEqual(derive(oled, false).background, DEFAULTS.light.background);
 });
 

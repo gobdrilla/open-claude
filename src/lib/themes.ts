@@ -525,8 +525,8 @@ export function terminalColors(th: Theme, dark: boolean): Ansi | undefined {
   const bg = v.terminal;
   const fg = v["term-text"];
   const out: Ansi = {
-    // Alpha 0: see termtheme.ts (WebGL paints attributed cells opaque in this color).
-    background: hex(bg, 0),
+    // Dark: alpha 0, see termtheme.ts (WebGL paints attributed cells opaque in this color). Light: opaque for ClearType (look()).
+    background: dark ? hex(bg, 0) : hex(bg),
     foreground: hex(fg),
     cursor: hex(v["term-cursor"]),
     cursorAccent: hex(bg),
