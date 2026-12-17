@@ -277,10 +277,6 @@ pub fn pty_open(
     }
     // Fullscreen-Layout: nur dort dockt das /panel-Pane.
     env.push(("CLAUDE_CODE_NO_FLICKER", "1"));
-    // ConPTY laesst im Alt-Screen sonst Zeichenreste stehen.
-    if cfg!(windows) {
-        env.push(("CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT", "1"));
-    }
     // Long turns (big outputs, long thinking without bytes) hit claude's 3-10 min defaults and show up as
     // connection errors. 30 min = the byte watchdog's cap; the user's own env or settings.json still win.
     for k in ["API_TIMEOUT_MS", "CLAUDE_STREAM_IDLE_TIMEOUT_MS", "CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS"] {
