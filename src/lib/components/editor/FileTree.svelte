@@ -14,7 +14,6 @@
   import { rows, join, dirname, treeKey, type Row } from "$lib/tree";
   import { FILES_APP, atRef, under } from "$lib/editor.logic";
   import { sendToClaude } from "$lib/ide.svelte";
-  import { showHistory } from "$lib/history.svelte";
   import { t } from "$lib/i18n";
 
   let { repo }: { repo: string } = $props();
@@ -197,7 +196,6 @@
             <ContextItem label={t("Neue Datei")} onSelect={() => create(dir, false)} />
             <ContextItem label={t("Neuer Ordner")} onSelect={() => create(dir, true)} />
             <ContextItem label={t("Umbenennen")} onSelect={() => rename(r)} />
-            {#if !r.dir}<ContextItem label={t("Lokale Historie")} onSelect={() => showHistory(repo, r.path)} />{/if}
             <ContextItem label={t("Im {app} zeigen", { app: FILES_APP })} onSelect={() => reveal(dir)} />
             <ContextItem label={t("Löschen")} onSelect={() => remove(r)} destructive />
           </ContextMenu.Content>

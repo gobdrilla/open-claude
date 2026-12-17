@@ -337,9 +337,6 @@ export default {
   "Zugeklappt wach": "Awake with lid closed",
   "KI-Vorschläge im Editor": "AI suggestions in the editor",
   "Graue Vervollständigung beim Tippen, Tab übernimmt.": "Gray completion while typing, Tab accepts.",
-  "Git-Blame in der aktuellen Zeile": "Git blame on the current line",
-  "Autor, Alter und Commit hinter der Cursorzeile; Klick zeigt den Commit im Verlauf.":
-    "Author, age and commit after the cursor line; click shows the commit in the history.",
   "Inlay-Hinweise": "Inlay hints",
   "Typen und Parameternamen grau im Code, vom Language-Server.": "Types and parameter names in gray in the code, from the language server.",
   "Verwendungen und Implementierungen über Klassen und Methoden, vom Language-Server; Klick zeigt sie.":

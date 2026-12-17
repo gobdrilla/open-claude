@@ -5,10 +5,6 @@ export default {
   Rebasen: "Rebase",
   "Cherry-Pick / Revert": "Cherry-pick / revert",
   "Stash anwenden": "Apply stash",
-  // blame
-  "gerade eben": "just now",
-  "Noch nicht committet": "Not committed yet",
-  "Klick: im Git-Verlauf zeigen": "Click: show in Git history",
   // claudemode
   Manuell: "Manual",
   "Edits annehmen": "Accept edits",
@@ -26,10 +22,6 @@ export default {
   // editor
   "Ungespeicherte Änderungen in „{name}“ verwerfen?": "Discard unsaved changes in “{name}”?",
   Verwerfen: "Discard",
-  "Vor dem Speichern": "Before saving",
-  Gespeichert: "Saved",
-  "Vor externer Änderung": "Before external change",
-  "Extern geändert": "Changed externally",
   "Ungespeicherte Änderungen im Editor verwerfen?": "Discard unsaved changes in the editor?",
   // extensions
   "{path}{k} muss ein Text sein": "{path}{k} must be a string",

@@ -3,13 +3,6 @@ export default {
   läuft: "running",
   // SettingsDialog
   "Name gibt es schon": "Name already exists",
-  // HistoryDialog
-  "Lokale Historie: {name}": "Local history: {name}",
-  "Version {n}/{total} · {when} · {why} → aktueller Stand": "Version {n}/{total} · {when} · {why} → current state",
-  "Gleich wie der aktuelle Stand.": "Same as the current state.",
-  "Noch keine Versionen: sie entstehen beim Speichern und bei Änderungen von außen.":
-    "No versions yet: they are made on save and on changes from outside.",
-  Wiederherstellen: "Restore",
   // ProblemsPane
   "Prüfe das ganze Projekt …": "Checking the whole project …",
   "Nur die ersten {max} Dateien geprüft, {more} weitere nicht.": "Only the first {max} files checked, {more} more not.",
@@ -75,7 +68,6 @@ export default {
   "Neuer Ordner": "New folder",
   "Der Projektordner ist leer.": "The project folder is empty.",
   Umbenennen: "Rename",
-  "Lokale Historie": "Local history",
   "Im {app} zeigen": "Show in {app}",
   // QuickOpen
   "Datei öffnen": "Open file",

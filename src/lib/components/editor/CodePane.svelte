@@ -10,7 +10,7 @@
   import { lintGutter, setDiagnostics } from "@codemirror/lint";
   import { Button, DiffDialog, Empty } from "$lib/atelier-ui";
   import TriangleAlertIcon from "@lucide/svelte/icons/triangle-alert";
-  import { allowLsp, cursorAt, diff, edited, editor, flush, keep, navigate, peek, gitHook, prefs, reload, save, snapKey, snapshots, togglePanel, toggleWrap } from "$lib/editor.svelte";
+  import { allowLsp, cursorAt, diff, edited, editor, flush, keep, navigate, peek, prefs, reload, save, snapKey, snapshots, togglePanel, toggleWrap } from "$lib/editor.svelte";
   import { detectIndent, gutterMarks, huge, span } from "$lib/editor.logic";
   import { foldArrows, gitGutter, indentFolding, indentGuides, indentOf, lang, language, lspExt, setGitMarks, theme, wrap } from "./cm";
   import { ghost } from "./ghost";
@@ -21,7 +21,6 @@
   import { lens } from "./lens";
   import { ruler } from "./ruler";
   import { stickyScroll } from "./sticky";
-  import { inlineBlame, syncBlame } from "./blame";
   import { mention, selectionChanged } from "$lib/ide.svelte";
   import { attach, dismiss, lsp, lspDiagnostics, retry } from "$lib/lsp.svelte";
   import { serverFor } from "$lib/lsp.logic";
@@ -66,8 +65,6 @@
   };
   const revertActions: HunkAction[] = [{ label: t("Zurücksetzen"), lineLabel: t("Zeilen zurücksetzen"), run: revert }];
 
-  const openCommit = (sha: string) => gitHook.showCommit(repo, sha);
-
   // Die Callbacks greifen nur auf den Store zu, nie auf die Komponente: der EditorState ueberlebt sie.
   const fresh = (doc: string) =>
     EditorState.create({
@@ -110,7 +107,6 @@
         ghost(path, () => prefs.ai),
         postfix(path),
         stickyScroll,
-        inlineBlame(prefs.blame, repo, path, openCommit),
         EditorView.updateListener.of(
           (u) =>
             u.docChanged &&
@@ -239,12 +235,6 @@
   $effect(() => {
     const w = prefs.wrap;
     view?.dispatch({ effects: wrap.reconfigure(w ? EditorView.lineWrapping : []) });
-  });
-
-  // Blame setting is global too.
-  $effect(() => {
-    const on = prefs.blame;
-    if (view) syncBlame(view, on, repo, path, openCommit);
   });
 
   // Sprungziel (Stack-Link, Testdetails): Cursor auf die Zeile, mittig zeigen, Ziel verbrauchen.

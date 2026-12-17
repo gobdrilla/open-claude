@@ -13,7 +13,6 @@
   import CircleAlertIcon from "@lucide/svelte/icons/circle-alert";
   import SearchIcon from "@lucide/svelte/icons/search";
   import { tick } from "svelte";
-  import HistoryDialog from "./HistoryDialog.svelte";
   import { FILES, PROBLEMS, SEARCH, activate, groupOf, panelPath, type PanelId } from "$lib/dock";
   import { closeTab, editor, focus, permanent, resetLayout, save, setLayout, togglePanel, watch } from "$lib/editor.svelte";
   import { MOD, SHIFT } from "$lib/editor.logic";
@@ -192,4 +191,3 @@
   </div>
 </div>
 
-<HistoryDialog {repo} />

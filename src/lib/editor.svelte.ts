@@ -27,7 +27,6 @@ import {
   type PanelId,
   type Parked,
 } from "./dock.ts";
-import { record } from "./history.ts";
 import { KONFLIKT, fs, previewAllow } from "./files.ts";
 import { moved, pushNav, under, verdict, type Spot } from "./editor.logic.ts";
 import { follow, touch } from "./mru.logic.ts";
@@ -350,12 +349,8 @@ export async function save(repo: string, path?: string, force = false): Promise<
     if (prefs.format) await formatFile(repo, p);
     flush(repo, p);
     const text = f.text;
-    const before = f.saved;
     f.mtime = await fs.write(repo, p, text, f.crlf, f.bom, f.mtime, force);
     f.saved = text;
-    // Local history: the version on disk until now (first save of a session) and the new one.
-    // Reasons stay German in the store; HistoryDialog translates them when shown.
-    void record(repo, p, before, "Vor dem Speichern").then(() => record(repo, p, text, "Gespeichert"));
     // Waehrend des Schreibens kann weitergetippt worden sein.
     f.dirty = f.text !== text;
     f.conflict = null;
@@ -422,20 +417,19 @@ export function setText(repo: string, path: string, text: string): void {
 }
 
 /** Zeilenumbruch (Alt+Z), global fuer alle Projekte; localStorage "editor:wrap". */
-export const prefs = $state({ wrap: false, ai: true, inlay: true, format: false, blame: true, lens: true });
+export const prefs = $state({ wrap: false, ai: true, inlay: true, format: false, lens: true });
 try {
   prefs.wrap = localStorage.getItem("editor:wrap") === "1";
   prefs.ai = localStorage.getItem("editor:ai") !== "0";
   prefs.inlay = localStorage.getItem("editor:inlay") !== "0";
   prefs.format = localStorage.getItem("editor:format") === "1";
-  prefs.blame = localStorage.getItem("editor:blame") !== "0";
   prefs.lens = localStorage.getItem("editor:lens") !== "0";
 } catch {
   // Ohne localStorage: kein Umbruch, KI-Vorschlaege an.
 }
 
 /** Settings switches for inlay hints, Code Vision and format on save; localStorage "editor:<key>". */
-export function togglePref(key: "inlay" | "format" | "blame" | "lens"): void {
+export function togglePref(key: "inlay" | "format" | "lens"): void {
   prefs[key] = !prefs[key];
   try {
     localStorage.setItem(`editor:${key}`, prefs[key] ? "1" : "0");
@@ -453,9 +447,6 @@ export function toggleAi(): void {
   }
 }
 
-
-/** Show a commit in the git view (click on the inline blame); set by +page, which owns the views. */
-export const gitHook = { showCommit: (() => {}) as (repo: string, sha: string) => void };
 
 export function toggleWrap(): void {
   prefs.wrap = !prefs.wrap;
@@ -626,11 +617,7 @@ export async function poll(repo: string): Promise<void> {
     if (!f || f.mtime !== was || saving.has(snapKey(repo, path))) return;
     const v = verdict(f.dirty, was, now[i]);
     if (v === "reload") {
-      // Changed outside (Claude, git): keep both versions in the local history.
-      const before = f.saved;
       const p = load(s, path)
-        .then(() => record(repo, path, before, "Vor externer Änderung"))
-        .then(() => s.files[path] && record(repo, path, s.files[path].saved, "Extern geändert"))
         .catch((e) => (s.error = String(e)));
       loads.push(p);
     }
