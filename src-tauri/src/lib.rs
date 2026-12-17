@@ -31,7 +31,6 @@ mod ide;
 #[cfg_attr(not(debug_assertions), allow(dead_code))]
 mod devbridge;
 // Language-Server fuer den Editor (stdio), Diagnostics auch fuer Claude.
-mod debug;
 mod lsp;
 // Wach-Halt bei zugeklapptem Laptop, nur solange Claude arbeitet.
 mod awake;
@@ -950,7 +949,6 @@ pub fn run() {
             devbridge::dev_bridge_reply,
             ide::ide_editor_state,
             ide::ide_run_state,
-            debug::dbg_build,
             l10n::set_lang,
             lsp::lsp_start,
             lsp::lsp_send,

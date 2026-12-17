@@ -1027,7 +1027,7 @@
     });
     return () => void off.then((f) => f());
   });
-  // Claude's editor tools (lsp, debugger, run).
+  // Claude's editor tools (lsp, run).
   onMount(() => {
     const off = listenAgent();
     return () => void off.then((f) => f());

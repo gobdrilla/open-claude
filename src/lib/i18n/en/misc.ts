@@ -11,13 +11,9 @@ export default {
   "Nächste Datei (→)": "Next file (→)",
   "Nächste Datei": "Next file",
   Schließen: "Close",
-  // Claude's editor tools (agent.svelte.ts, lsp.svelte.ts, debug.svelte.ts)
+  // Claude's editor tools (agent.svelte.ts, lsp.svelte.ts)
   "Kein Startziel „{label}“; run list zeigt alle.": "No run target “{label}”; run list shows all.",
   "Kein Startziel gefunden.": "No run target found.",
-  "Keine Debug-Sitzung.": "No debug session.",
-  "Keine Breakpoints.": "No breakpoints.",
-  "ref fehlt.": "ref missing.",
-  "Keine Variablen.": "No variables.",
   "Unbekannte action: {action}": "Unknown action: {action}",
   "Keine Ausgabe.": "No output.",
   "Unbekanntes Tool: {tool}": "Unknown tool: {tool}",
@@ -45,6 +41,5 @@ export default {
   "Formatiert und gespeichert.": "Formatted and saved.",
   "Schon formatiert.": "Already formatted.",
   "Unbekannte operation: {op}": "Unknown operation: {op}",
-  "Der Debugger hält gerade nicht an.": "The debugger is not paused.",
   "{path} wurde geändert, aber nicht gespeichert: {why}": "{path} was changed but not saved: {why}",
 } satisfies Record<string, string>;

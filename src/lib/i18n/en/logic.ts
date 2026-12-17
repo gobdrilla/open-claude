@@ -18,15 +18,6 @@ export default {
   // confirm
   Fortfahren: "Continue",
   "Sicher?": "Are you sure?",
-  // debug
-  "Debugger beendet": "Debugger stopped",
-  "Debuggen geht bisher nur mit .NET-Startzielen (startbare .csproj).": "Debugging only works with .NET start targets so far (runnable .csproj).",
-  "Baue {label} …": "Building {label} …",
-  "Starte den Debugger (netcoredbg, beim ersten Mal wird er heruntergeladen) …": "Starting the debugger (netcoredbg, downloaded on first use) …",
-  "{command} fehlgeschlagen": "{command} failed",
-  "Programm beendet (Code {code}).": "Program exited (code {code}).",
-  "Ausnahme: {text}": "Exception: {text}",
-  "{n} weitere": "{n} more",
   "Gestoppt.": "Stopped.",
   // editor.logic
   Strg: "Ctrl",
