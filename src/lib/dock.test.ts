@@ -303,10 +303,12 @@ test("restore: unbekanntes Panel bleibt aussen vor, Rest des Layouts bleibt, Pan
   assert.deepEqual(r.parked, { "plugin:a": "g1" });
   // Muell-Tabs fallen weg (kein namenloser Datei-Tab, nicht geparkt); war ein unbekanntes Panel active, wird ersetzt.
   const j = JSON.parse(JSON.stringify(l));
-  j.children[0].tabs.push("", "file:");
+  j.children[0].tabs.push("", "file:", "debug", "run");
   j.children[0].active = "plugin:a";
-  const m = restore(JSON.stringify(j));
+  const m = restore(JSON.stringify(j), { tests: "g1", preview: "g2" });
+  // Entfernte Kern-Panels (debug, tests, run, preview) werden verworfen, auch aus dem gespeicherten parked.
   assert.deepEqual(m.parked, { "plugin:a": "g1" });
+  assert.ok(!panels(m.layout).includes("debug") && !panels(m.layout).includes("run"));
   assert.ok(!panels(m.layout).includes("") && !panels(m.layout).includes("file:"));
   assert.equal(groupOf(m.layout, "files")!.active, "files");
   // Verworfenes Layout hinterlaesst nichts in parked.

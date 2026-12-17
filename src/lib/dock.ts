@@ -270,6 +270,9 @@ const isKnown = (t: PanelId) =>
 /** Unbekannte (noch nicht angemeldete) Panels, die aus dem Baum genommen wurden: Panel -> Gruppen-ID, in der sie lagen. */
 export type Parked = Record<PanelId, string>;
 
+/** Panels entfernter Kern-Features und Muell: werden verworfen statt geparkt, sonst lagen sie ewig in `parked`. */
+const GONE = new Set<PanelId>(["", "file:", "debug", "tests", "run", "preview"]);
+
 /**
  * Layout aus localStorage (JSON) lesen; wirft nie. Bei null, kaputtem JSON oder verletzten Invarianten (falsche Typen,
  * sizes nicht endlich/<= 0/falsche Laenge, doppelte Gruppen-IDs oder Panels, active nicht in tabs,
@@ -280,7 +283,7 @@ export type Parked = Record<PanelId, string>;
 export function restore(text: string | null, parkedIn: unknown = {}): { layout: Layout; parked: Parked } {
   const old: Parked = {};
   if (parkedIn && typeof parkedIn === "object")
-    for (const [k, v] of Object.entries(parkedIn)) if (typeof v === "string") old[k] = v;
+    for (const [k, v] of Object.entries(parkedIn)) if (typeof v === "string" && (isKnown(k) || !GONE.has(k))) old[k] = v;
   // Neue Eintraege erst nach erfolgreicher Pruefung uebernehmen: ein verworfenes Layout hinterlaesst nichts in parked.
   const fresh: Parked = {};
   try {
@@ -302,8 +305,8 @@ export function restore(text: string | null, parkedIn: unknown = {}): { layout: 
         if (n.main !== undefined && n.main !== true) bad();
         if (n.main) mains++;
         const g = copy(n) as Group;
-        // "" und "file:" sind Muell, nicht parken.
-        for (const t of n.tabs) if (!isKnown(t) && t !== "" && t !== "file:") fresh[t] = n.id;
+        // Muell und entfernte Kern-Panels nicht parken.
+        for (const t of n.tabs) if (!isKnown(t) && !GONE.has(t)) fresh[t] = n.id;
         g.tabs = g.tabs.filter(isKnown);
         if (g.active !== null && !g.tabs.includes(g.active)) g.active = g.tabs[0] ?? null;
         return g;
