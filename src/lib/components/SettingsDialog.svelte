@@ -179,8 +179,8 @@
             </SettingRow>
           </SettingsSection>
           <SettingsSection title="Editor">
-            <SettingRow label={t("KI-Vorschläge im Editor")} description={t("Graue Vervollständigung beim Tippen, Tab übernimmt.")}>
-              <Switch label={t("KI-Vorschläge im Editor")} on={prefs.ai} onclick={toggleAi} />
+            <SettingRow label={t("KI-Vorschläge")} description={t("Claude schlägt im Git-Panel eine Commit-Nachricht vor, aus den gestagten Änderungen.")}>
+              <Switch label={t("KI-Vorschläge")} on={prefs.ai} onclick={toggleAi} />
             </SettingRow>
             <SettingRow label={t("Inlay-Hinweise")} description={t("Typen und Parameternamen grau im Code, vom Language-Server.")}>
               <Switch label={t("Inlay-Hinweise")} on={prefs.inlay} onclick={() => togglePref("inlay")} />

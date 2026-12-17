@@ -1,4 +1,4 @@
-//! KI-Vorschlaege im Editor (Grautext wie Copilot/Rider): ein dauerhaft laufendes `claude -p` mit Haiku im
+//! KI-Vorschlaege, aktuell fuer Commit-Nachrichten im Git-Panel: ein dauerhaft laufendes `claude -p` mit Haiku im
 //! stream-json-Modus. Je Vorschlag einen Prozess zu starten kostet ~3,7 s, ein warmer Prozess antwortet in ~1-1,5 s.
 
 use std::io::{BufRead, BufReader, Write};

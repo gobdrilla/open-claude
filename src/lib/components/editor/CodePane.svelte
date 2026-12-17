@@ -13,7 +13,6 @@
   import { allowLsp, cursorAt, diff, edited, editor, flush, keep, navigate, peek, prefs, reload, save, snapKey, snapshots, togglePanel, toggleWrap } from "$lib/editor.svelte";
   import { detectIndent, gutterMarks, huge, span } from "$lib/editor.logic";
   import { foldArrows, gitGutter, indentFolding, indentGuides, indentOf, lang, language, lspExt, setGitMarks, theme, wrap } from "./cm";
-  import { ghost } from "./ghost";
   import { wordHighlight } from "./wordHighlight";
   import { bracketColors } from "./bracketColors";
   import { gotoLineKey } from "./gotoline";
@@ -104,7 +103,6 @@
         wrap.of(prefs.wrap ? EditorView.lineWrapping : []),
         // The state outlives this component (snapshots): reach the current one through a DOM event.
         gitGutter((v) => v.dom.dispatchEvent(new CustomEvent("gitdiff", { bubbles: true }))),
-        ghost(path, () => prefs.ai),
         postfix(path),
         stickyScroll,
         EditorView.updateListener.of(

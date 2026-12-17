@@ -335,8 +335,8 @@ export default {
   "Zugeklappt wach, solange Claude arbeitet": "Stay awake with the lid closed while Claude works",
   "Der Laptop schläft beim Zuklappen erst ein, wenn Claude fertig ist.": "The laptop only sleeps on closing the lid once Claude is done.",
   "Zugeklappt wach": "Awake with lid closed",
-  "KI-Vorschläge im Editor": "AI suggestions in the editor",
-  "Graue Vervollständigung beim Tippen, Tab übernimmt.": "Gray completion while typing, Tab accepts.",
+  "KI-Vorschläge": "AI suggestions",
+  "Claude schlägt im Git-Panel eine Commit-Nachricht vor, aus den gestagten Änderungen.": "Claude suggests a commit message in the Git panel, from the staged changes.",
   "Inlay-Hinweise": "Inlay hints",
   "Typen und Parameternamen grau im Code, vom Language-Server.": "Types and parameter names in gray in the code, from the language server.",
   "Verwendungen und Implementierungen über Klassen und Methoden, vom Language-Server; Klick zeigt sie.":
