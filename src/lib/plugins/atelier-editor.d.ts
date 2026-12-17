@@ -1,0 +1,582 @@
+/**
+ * Plugin-API v2 von L'Atelier de Claude: oeffentlicher Vertrag fuer Plugins (Entwurf, noch nicht implementiert).
+ * Quelle der API-Referenz (TypeDoc) und spaeter des npm-Pakets mit den Typen; kommt deshalb ohne App-Importe aus.
+ * Heutiger v1-Loader: src/lib/extensions.logic.ts und src/lib/extensions.svelte.ts.
+ *
+ * Grundsaetze:
+ * - Plugins sind vertraut (Modell A) und laufen im App-Fenster. Systemzugriffe gehen trotzdem nur ueber `ctx`;
+ *   Rust bekommt bei jedem Aufruf die pluginId (Protokoll, Freigaben, spaetere Sandbox ohne API-Bruch).
+ * - Sicherheitsdialoge (Install, Update, Projektfreigabe, MCP-Freigabe, Theme-CSS) zeigt Rust als nativen OS-Dialog oder in
+ *   einem eigenen Fenster ohne Plugins. Die Antwort kommt nie per `invoke` aus dem Haupt-WebView, sonst koennte ein Plugin sie geben.
+ * - Alles, was ein Plugin ueber `ctx` anmeldet, liefert ein Disposable und wird beim Ausschalten automatisch entfernt.
+ * - Pfade: relativ zum Projekt, mit "/" getrennt, "" ist der Projektordner. `..`, absolute Pfade und `.git` lehnt Rust ab.
+ *   Ausnahme: `ctx.plugin.dataDir` und Pfade aus `which` sind absolut.
+ * - Positionen im Text sind Offsets in UTF-16-Code-Units (wie JS-Strings und CodeMirror), nicht Bytes und nicht Zeichen;
+ *   Zeilen und Spalten zaehlen ab 1, Spalten ebenfalls in UTF-16-Code-Units.
+ * - Das Plugin wird aus `plugin://<id>/<version oder Commit-SHA>/<main>` geladen; die Version im Pfad umgeht den Cache nach Updates.
+ *
+ * Kleinstes Beispiel (manifest.json: commands [{ id: "hallo", title: "Hallo" }], panels [{ id: "info", title: "Info" }]):
+ * @example
+ * export function activate(ctx) {
+ *   let text = "Noch nichts";
+ *   ctx.commands.register("hallo", () => {
+ *     text = `Aktiv: ${ctx.editor.active()?.path ?? "keine Datei"}`;
+ *     ctx.panels.reveal("info");
+ *   });
+ *   ctx.panels.register("info", (el) => {
+ *     const p = document.createElement("p");
+ *     p.textContent = text;
+ *     el.append(p);
+ *     return () => p.remove();
+ *   });
+ * }
+ */
+
+import type * as cmState from "@codemirror/state";
+import type * as cmView from "@codemirror/view";
+import type * as cmLanguage from "@codemirror/language";
+import type * as cmCommands from "@codemirror/commands";
+import type * as cmAutocomplete from "@codemirror/autocomplete";
+import type * as cmLint from "@codemirror/lint";
+import type * as cmSearch from "@codemirror/search";
+import type * as cmLspClient from "@codemirror/lsp-client";
+import type * as lezerHighlight from "@lezer/highlight";
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Manifest
+
+/** Klein, kebab-case, beginnt mit Buchstabe (Teil von git-config-Namen, Panel-IDs und Tool-Praefixen). In v2 hoechstens 16 Zeichen (Claude begrenzt Tool-Namen samt Server-Praefix auf 64). */
+export type Id = string;
+
+/** Einstellung, wie in v1. Die App baut daraus die Einstellungsseite des Plugins. */
+export interface SettingDecl {
+  key: Id;
+  type: "string" | "boolean" | "enum";
+  title: string;
+  description?: string;
+  default?: string | boolean;
+  /** Nur bei type enum: [Bezeichnung, Wert]. */
+  enum?: [string, string][];
+  placeholder?: string;
+  /** Die App prueft die Eingabe: url-template muss eine http(s)-Adresse ergeben, regex muss kompilieren. */
+  format?: "url-template" | "regex";
+  /** repo: globaler Wert, pro Projekt ueberschreibbar (lokale git config ocui.ext.<id>.<key>). Standard global. */
+  scope?: "global" | "repo";
+}
+
+/**
+ * Macht Treffer in Commit-Nachrichten zu Links (v1, z. B. Jira). In pattern, prefixes und url setzt `${config:<key>}`
+ * Einstellungen ein. In url stehen $0-$9 fuer die Gruppen des Treffers ($1, sonst $0, ist der Schluessel) und %BUGID% fuer den Schluessel.
+ */
+export interface LinkDecl {
+  id: Id;
+  title: string;
+  pattern: string;
+  /** Kommagetrennte Praefixe (z. B. "ABC, OPS"); leer: jeder Treffer. */
+  prefixes?: string;
+  url: string;
+}
+
+/** Befehl in der Befehlspalette. Der Code meldet ihn mit `ctx.commands.register(id, ...)` an. */
+export interface CommandDecl {
+  /** Lokal im Plugin; global heisst er `<pluginId>.<id>`. */
+  id: string;
+  title: string;
+  /** Lucide-Name, z. B. "play". */
+  icon?: string;
+}
+
+/** Standard-Tastenkuerzel. Der User kann es in keybindings.json aendern oder mit "-<befehl>" entfernen. */
+export interface KeybindingDecl {
+  /** Lokale Befehls-ID aus contributes.commands. */
+  command: string;
+  /** Z. B. "Mod+Shift+V"; Mod = Cmd auf macOS, sonst Strg. Tasten gelten als Scan-Codes (QWERTZ-fest). */
+  key: string;
+}
+
+/** Panel im Dock. Der Code liefert den Inhalt mit `ctx.panels.register(id, mount)`. */
+export interface PanelDecl {
+  /** Lokal im Plugin; im Layout heisst es `plugin:<pluginId>/<id>`. */
+  id: string;
+  title: string;
+  /** Lucide-Name, z. B. "list-checks". */
+  icon?: string;
+  /**
+   * Wo es beim ersten `reveal` landet, solange der User es im Layout-Editor nicht platziert hat. Standard "right".
+   * Nach dem Schliessen oeffnet `reveal` es wieder in der zuletzt genutzten Gruppe.
+   */
+  area?: "left" | "right" | "bottom" | "editor";
+}
+
+/**
+ * Sprache: Dateizuordnung fuer Aktivierung (onLanguage) und Highlighting. Den Parser liefert `ctx.cm.registerLanguage`.
+ * Die ID ist der LSP- bzw. VS-Code-Identifier. Kern-Tabelle (Grammatik aus @codemirror/language-data bzw. eigenem Paket):
+ * typescript, typescriptreact, javascript, javascriptreact, json, jsonc, html, css, scss, sass, less, markdown, xml, yaml,
+ * toml, python, rust, go, c, cpp, csharp, java, php, sql, swift, kotlin, ruby, lua, shellscript, powershell, dockerfile,
+ * diff, ini, vue, svelte (Grammatik HTML), plaintext. Uebrige Sprachen aus language-data: Name klein, ohne Leer- und Sonderzeichen.
+ */
+export interface LanguageDecl {
+  /** Z. B. "nix". Eine Kern-ID hier ersetzt den Kern-Parser fuer die genannten Endungen. */
+  id: Id;
+  title: string;
+  /** Mit Punkt, z. B. [".nix"]. */
+  extensions?: string[];
+  /** Ganze Dateinamen, z. B. ["Dockerfile"]. */
+  filenames?: string[];
+}
+
+/** Ansicht fuer Dateitypen, die der Texteditor nicht zeigt (z. B. Bilder). Der Code liefert sie mit `ctx.editor.registerViewer`. */
+export interface ViewerDecl {
+  id: string;
+  title: string;
+  /** Mit Punkt, z. B. [".png", ".jpg"]. Die Ansicht ersetzt fuer diese Endungen den Texteditor. */
+  extensions: string[];
+}
+
+/**
+ * Werkzeug fuer Claude. Heisst bei Claude `<pluginId>__<name>` (Kern-Tools haben kein `__`, also keine Kollision).
+ * Rust zeigt die Definition vor der ersten Nutzung und hasht name, description, inputSchema und readOnly; aendert sich der Hash,
+ * fragt es neu. readOnly true: nach der einmaligen Bestaetigung laeuft es direkt. false: Rust fragt bei jedem Aufruf mit allen
+ * Parametern ungekuerzt. Neue oder entfernte Tools sieht Claude erst in einer neuen Sitzung; ein Tool eines ausgeschalteten
+ * Plugins antwortet mit einem klaren Fehler.
+ */
+export interface McpToolDecl {
+  /** a-z, 0-9, _ ; hoechstens 16 Zeichen. */
+  name: string;
+  description: string;
+  /** JSON-Schema (type "object") der Argumente; Claude sieht es, Rust prueft es nicht. */
+  inputSchema: Record<string, unknown>;
+  readOnly: boolean;
+}
+
+export interface Contributes {
+  settings?: SettingDecl[];
+  /** Aus v1, rein deklarativ. */
+  linkProviders?: LinkDecl[];
+  commands?: CommandDecl[];
+  keybindings?: KeybindingDecl[];
+  panels?: PanelDecl[];
+  languages?: LanguageDecl[];
+  viewers?: ViewerDecl[];
+  mcpTools?: McpToolDecl[];
+}
+
+/**
+ * Zusaetzliche Ausloeser. Die meisten ergeben sich aus contributes und muessen nicht hier stehen:
+ * Befehl aufgerufen, Panel gezeigt, Datei mit Viewer-Endung geoeffnet, Dokument einer beigetragenen Sprache geoeffnet,
+ * MCP-Tool aufgerufen. "onStartup" laeuft erst nach dem ersten Bild; "onLanguage:<id>" auch fuer Kern-Sprachen.
+ */
+export type ActivationEvent = "onStartup" | `onLanguage:${string}`;
+
+/** Manifest v2 (`manifest.json` im Plugin-Ordner). Ohne `main` ist das Plugin rein deklarativ und braucht keine Bestaetigung. */
+export interface Manifest {
+  $schema?: string;
+  manifestVersion: 2;
+  id: Id;
+  /** Hoechstens 32 Zeichen. */
+  name: string;
+  /** Semver, z. B. "1.2.0". */
+  version: string;
+  description?: string;
+  author?: string;
+  homepage?: string;
+  /** Semver-Bereich der API, z. B. { "atelier": "^2.0.0" }. Passt er nicht, laedt die App das Plugin nicht. */
+  engines: { atelier: string };
+  /** ES-Modul relativ zum Plugin-Ordner, fertig gebaut (kein npm install, kein Build beim Installieren). Exportiert `PluginModule`. */
+  main?: string;
+  activationEvents?: ActivationEvent[];
+  permissions?: {
+    /**
+     * true: darf Programme starten (`ctx.process`). Der Install-Dialog warnt deutlich. Zusaetzlich fragt Rust pro Projekt einmal
+     * nativ, ob das Plugin dort Programme starten darf (sie fuehren Projektcode aus); das ersetzt die LSP-Leiste
+     * "Enable language servers?". Ohne beides rejected `spawn`.
+     */
+    process?: boolean;
+  };
+  contributes?: Contributes;
+}
+
+/**
+ * Manifest v1 (heute Jira). Bleibt gueltig: der Loader liest es als v2 ohne `main`, mit engines { atelier: "^2.0.0" };
+ * settings und linkProviders gelten unveraendert, auch die v1-Laengen (id 64, name 60). Neue Felder nur mit manifestVersion 2.
+ */
+export interface ManifestV1 {
+  $schema?: string;
+  manifestVersion: 1;
+  id: Id;
+  name: string;
+  version: string;
+  description?: string;
+  author?: string;
+  homepage?: string;
+  contributes?: { settings?: SettingDecl[]; linkProviders?: LinkDecl[] };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Lebenszyklus
+
+/** Etwas Angemeldetes; `dispose()` entfernt es vorzeitig, sonst raeumt die App beim Ausschalten auf. Mehrfacher Aufruf ist harmlos. */
+export interface Disposable {
+  dispose(): void;
+}
+
+/** Abo auf ein Ereignis. Listener laufen synchron und sollen billig bleiben (teure Arbeit selbst entprellen). */
+export type Listen<T> = (listener: (e: T) => void) => Disposable;
+
+/**
+ * Export des `main`-Moduls.
+ * Lebenszyklus: Ausloeser tritt ein -> Modul laden -> activate(ctx). Ausschalten, Update und Neuladen (Dev-Modus) ohne
+ * App-Neustart: deactivate() -> alle Disposables aus ctx -> Modul verwerfen.
+ * Auf Modulebene nichts anmelden und keine Listener, Timer oder DOM anlegen: das bliebe nach dem Ausschalten zurueck.
+ */
+export interface PluginModule {
+  /** Alles anmelden, was die Beitraege im Manifest brauchen. Wirft oder rejected es, bleibt das Plugin aus und die App zeigt den Fehler. */
+  activate(ctx: Context): void | Promise<void>;
+  /** Gibt eigene Ressourcen frei, die nicht ueber ctx laufen. Laeuft vor dem automatischen Aufraeumen. */
+  deactivate?(): void | Promise<void>;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fassade
+
+/** Alles, was ein Plugin von der App bekommt. Plugins greifen nie direkt in Svelte-Stores, `invoke` oder App-Module. */
+export interface Context {
+  readonly plugin: PluginInfo;
+  readonly editor: EditorApi;
+  readonly commands: CommandsApi;
+  readonly panels: PanelsApi;
+  readonly settings: SettingsApi;
+  readonly storage: StorageApi;
+  readonly fs: FsApi;
+  readonly process: ProcessApi;
+  readonly ui: UiApi;
+  readonly cm: CmApi;
+  readonly mcp: McpApi;
+  readonly preview: PreviewApi;
+}
+
+export interface PluginInfo {
+  readonly id: Id;
+  readonly version: string;
+  /**
+   * Absoluter Ordner nur fuer dieses Plugin in den App-Daten (z. B. installierte Language-Server). Erlaubt als `cwd`,
+   * als Install-Prefix und fuer `command`. Bleibt bei Updates erhalten, faellt beim Deinstallieren weg.
+   */
+  readonly dataDir: string;
+  /**
+   * URL einer eigenen Datei des Plugins (`plugin://...`, relativ zum Plugin-Ordner), z. B. fuer fetch von Grammatiken
+   * oder WebAssembly.instantiateStreaming. Enthaelt die Version, ist also nach Updates frisch.
+   */
+  url(rel: string): string;
+}
+
+/** Ziel-Projekt eines Aufrufs; ohne Angabe das Projekt des aktiven Editors. Fehlt beides, rejected der Aufruf. */
+export interface InProject {
+  /**
+   * Absoluter Projektpfad, z. B. aus `Doc.project` oder `McpCall.project`. Nur Projekte mit offenem Editor: Rust prueft
+   * gegen dieselbe Menge wie das preview-Schema (PreviewRoots) und rejected andere.
+   */
+  project?: string;
+}
+
+/** Haengt Inhalt in `el` ein und liefert die Aufraeum-Funktion. Kann oft laufen: das Dock haengt inaktive Tabs aus. */
+export type Mount<I extends { project: string } = { project: string }> = (el: HTMLElement, info: I) => () => void;
+
+// --- editor ----------------------------------------------------------------------------------------------------------
+
+/** Ein im Editor geoeffnetes Dokument (Tab). Lebt bis onDidClose; danach werfen die Methoden. */
+export interface Doc {
+  /** Absoluter Projektpfad. */
+  readonly project: string;
+  /** Relativ zum Projekt, "/" getrennt. */
+  readonly path: string;
+  /** Sprach-ID (siehe LanguageDecl), "plaintext" ohne Grammatik. */
+  readonly languageId: string;
+  /** Zaehlt bei jeder Aenderung hoch. */
+  readonly version: number;
+  /** Ungespeicherte Aenderungen. */
+  readonly dirty: boolean;
+  /** Aktueller Stand mit LF, auch direkt nach einer Eingabe (die App schreibt vorher ausstehende Aenderungen durch). */
+  text(): string;
+}
+
+/** Textaenderung; from/to (UTF-16) beziehen sich auf den Text vor allen Aenderungen derselben Liste. */
+export interface TextChange {
+  from: number;
+  /** Standard from (reines Einfuegen). */
+  to?: number;
+  insert: string;
+}
+
+/** Befund fuer Problems-Panel, Unterstreichung und Claudes getDiagnostics. Quelle ist das Plugin. */
+export interface Diagnostic {
+  line: number;
+  col: number;
+  endLine?: number;
+  endCol?: number;
+  severity: "error" | "warning" | "info" | "hint";
+  message: string;
+  /** Unterquelle fuer die Anzeige, z. B. "tsserver". */
+  source?: string;
+}
+
+/** Treffer fuer Quick Open mit "@" (Datei) und "#" (Projekt). */
+export interface SymbolItem {
+  name: string;
+  /** Z. B. "function", "class". */
+  kind?: string;
+  container?: string;
+  path: string;
+  line: number;
+  col: number;
+}
+
+/** Datei, die ein Viewer zeigen soll. */
+export interface ViewerFile {
+  readonly project: string;
+  readonly path: string;
+  /** preview-URL der Datei; aendert sich die Datei auf der Platte, mountet die App neu mit neuer URL. */
+  readonly url: string;
+}
+
+export interface EditorApi {
+  /** Dokument des aktiven Editor-Tabs, sonst undefined (z. B. Viewer-Tab oder kein Editor offen). */
+  active(): Doc | undefined;
+  /** Alle offenen Dokumente aller Projekte. */
+  documents(): readonly Doc[];
+  /** Aktiver Tab hat gewechselt (undefined: kein Text-Dokument aktiv). */
+  readonly onDidChangeActive: Listen<Doc | undefined>;
+  /** Auch beim Umbenennen: erst onDidClose mit altem Pfad, dann onDidOpen mit neuem. */
+  readonly onDidOpen: Listen<Doc>;
+  readonly onDidClose: Listen<Doc>;
+  /**
+   * Jede Textaenderung, auch Neuladen von der Platte. `changes` ist ein ChangeSet von `ctx.cm.state` und Teil des stabilen
+   * Vertrags (CodeMirror 6), nicht @experimental.
+   */
+  readonly onDidChange: Listen<{ doc: Doc; changes: cmState.ChangeSet }>;
+  readonly onDidSave: Listen<Doc>;
+  /**
+   * Vor dem Speichern (z. B. Formatieren). Gelieferte Aenderungen wendet die App vor dem Schreiben an.
+   * Die App wartet hoechstens 2 s, danach speichert sie ohne diese Aenderungen.
+   */
+  onWillSave(listener: (doc: Doc) => Promise<TextChange[] | void> | TextChange[] | void): Disposable;
+  /** Datei oeffnen und optional Cursor setzen (Zeile/Spalte ab 1). */
+  open(path: string, opts?: InProject & { line?: number; col?: number }): Promise<Doc | undefined>;
+  /**
+   * Text einer offenen Datei aendern, als ungespeicherte Aenderung mit Undo. false: Datei nicht offen oder Aenderung passt nicht.
+   * applyWorkspaceEdit (z. B. Umbenennen ueber mehrere Dateien) baut ein Plugin so: offene Dateien per `edit` (bleiben
+   * ungespeichert, Undo moeglich), nicht offene per `fs.read` + `fs.write` (sofort auf der Platte); `save` nur, wenn gewuenscht.
+   */
+  edit(path: string, changes: TextChange[], opts?: InProject): Promise<boolean>;
+  /** Offene Datei speichern (mit onWillSave). false: nicht offen, Konflikt mit der Platte oder Schreibfehler. */
+  save(path: string, opts?: InProject): Promise<boolean>;
+  /** Befunde dieses Plugins fuer eine Datei ersetzen ([] loescht). Andere Plugins behalten ihre. */
+  setDiagnostics(path: string, items: Diagnostic[], opts?: InProject): void;
+  /** Quelle fuer Quick Open "@" und "#". Mehrere Quellen werden zusammengefuehrt. */
+  registerSymbols(provider: {
+    document?(doc: Doc): Promise<SymbolItem[]>;
+    workspace?(query: string, project: string): Promise<SymbolItem[]>;
+  }): Disposable;
+  /** Inhalt fuer einen Viewer aus contributes.viewers. */
+  registerViewer(id: string, mount: Mount<ViewerFile>): Disposable;
+}
+
+// --- commands, panels ------------------------------------------------------------------------------------------------
+
+export interface CommandsApi {
+  /** Handler fuer einen Befehl aus contributes.commands (lokale ID). Befehlspalette und Tastenkuerzel rufen ihn auf. */
+  register(id: string, handler: () => unknown): Disposable;
+}
+
+export interface PanelsApi {
+  /**
+   * Inhalt eines Panels aus contributes.panels (lokale ID), als Mount-Funktion ohne Svelte-Build; `info.project` ist das
+   * Projekt des Editors, in dem das Panel liegt. Styling ueber `ctx.ui.classes` und Design-Tokens.
+   * Zustand nicht im DOM halten (Aushaengen), sondern im Modul oder in storage.
+   */
+  register(id: string, mount: Mount): Disposable;
+  /** Panel zeigen und fokussieren; erster Aufruf: in seiner `area`, nach dem Schliessen: in der zuletzt genutzten Gruppe. */
+  reveal(id: string, opts?: InProject): void;
+}
+
+// --- settings, storage -----------------------------------------------------------------------------------------------
+
+export type SettingValue = string | boolean;
+
+export interface SettingsApi {
+  /** Wert einer deklarierten Einstellung: Projektwert > globaler Wert > default. */
+  get<T extends SettingValue = SettingValue>(key: string, opts?: InProject): T;
+  /** scope "repo" schreibt den Projektwert (nur bei scope repo im Manifest). undefined loescht ihn. */
+  set(key: string, value: SettingValue | undefined, opts?: InProject & { scope?: "global" | "repo" }): Promise<void>;
+  /** Wert hat sich geaendert (in der Einstellungsseite oder per set). project gesetzt: nur dieser Projektwert. */
+  readonly onDidChange: Listen<{ key: string; project?: string }>;
+}
+
+/** Schluessel-Wert-Speicher fuer JSON-Werte, getrennt pro Plugin. Fuer Daten, die keine Einstellung sind. */
+export interface KeyValue {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  /** undefined loescht. */
+  set(key: string, value: unknown): Promise<void>;
+}
+
+export interface StorageApi {
+  /** Pro Projekt, in den App-Daten gespeichert (landet nie in git). App-weite Daten: Dateien in `ctx.plugin.dataDir`. */
+  project(opts?: InProject): KeyValue;
+}
+
+// --- fs, process -----------------------------------------------------------------------------------------------------
+
+export interface FsApi {
+  /** Text mit LF, ohne BOM. */
+  read(path: string, opts?: InProject): Promise<string>;
+  /** Schreibt Text; ist die Datei im Editor offen, aktualisiert die App den Tab. Ordner werden angelegt. */
+  write(path: string, text: string, opts?: InProject): Promise<void>;
+  /** Eintraege eines Ordners ("" = Projektordner). */
+  list(dir: string, opts?: InProject): Promise<{ name: string; dir: boolean }[]>;
+  /** Alle Dateien des Projekts ohne von git ignorierte, wie Quick Open sie kennt. */
+  files(opts?: InProject): Promise<string[]>;
+  /** null: existiert nicht. mtime in Millisekunden seit 1970. */
+  stat(path: string, opts?: InProject): Promise<{ dir: boolean; size: number; mtime: number } | null>;
+}
+
+export interface SpawnOptions extends InProject {
+  /** Programmname (Suche wie bei `which` ohne dirs) oder absoluter Pfad, z. B. aus `which` oder unter `ctx.plugin.dataDir`. */
+  command: string;
+  args?: string[];
+  /** Relativ zum Projekt (Standard "") oder `ctx.plugin.dataDir` bzw. ein Ordner darin. */
+  cwd?: string;
+  /** Zusaetzlich zur Umgebung der App. */
+  env?: Record<string, string>;
+}
+
+/**
+ * Laufender Prozess. dispose() beendet den ganzen Prozessbaum; beim Ausschalten des Plugins beendet die App alle seine Prozesse.
+ * Ausgaben puffert die App bis zum ersten Listener, frueh startende Programme verlieren also nichts.
+ */
+export interface ProcessBase extends Disposable {
+  readonly onStderr: Listen<string>;
+  /** Exit-Code, null bei Abbruch per Signal oder dispose(). */
+  readonly exited: Promise<number | null>;
+}
+
+/** stdout/stdin als UTF-8-Text in Stuecken (nicht zeilenweise). */
+export interface TextProcess extends ProcessBase {
+  readonly onStdout: Listen<string>;
+  write(text: string): void;
+  /** Schliesst stdin (z. B. fuer Programme, die bis EOF lesen). */
+  end(): void;
+}
+
+/** stdio mit JSON-RPC und Content-Length-Rahmen (LSP); Rust rahmt, wie heute lsp.rs. Nachrichten sind JSON-Strings. */
+export interface RpcProcess extends ProcessBase {
+  readonly onMessage: Listen<string>;
+  send(json: string): void;
+}
+
+export interface ProcessApi {
+  /**
+   * Startet ein Programm ohne Shell. Rejected ohne permissions.process, ohne Projektfreigabe (siehe Manifest) oder wenn
+   * das Programm fehlt.
+   */
+  spawn(opts: SpawnOptions & { mode?: "text" }): Promise<TextProcess>;
+  spawn(opts: SpawnOptions & { mode: "jsonrpc" }): Promise<RpcProcess>;
+  /**
+   * Absoluter Pfad eines Programms oder null. Reihenfolge: `node_modules/.bin` des Projekts (nur mit erteilter
+   * Projektfreigabe), dann `dirs` (absolut, z. B. ~/.cargo/bin, GOBIN, ~/.dotnet/tools, LLVM; gibt das Plugin selbst an), dann PATH.
+   */
+  which(name: string, opts?: InProject & { dirs?: string[] }): Promise<string | null>;
+}
+
+// --- ui --------------------------------------------------------------------------------------------------------------
+
+/** Stabile CSS-Variablen (Theme-Vertrag), nutzbar als `var(--<name>)` in Plugin-CSS. Nur Doku, keine Laufzeitfunktion. */
+export type DesignToken =
+  | "background" | "foreground" | "card" | "card-foreground" | "popover" | "popover-foreground"
+  | "primary" | "primary-foreground" | "secondary" | "secondary-foreground" | "muted" | "muted-foreground"
+  | "accent" | "accent-foreground" | "destructive" | "destructive-foreground" | "border" | "input" | "ring"
+  | "chrome" | "success" | "warning" | "info" | "radius" | "editor" | "code-text"
+  | "syn-keyword" | "syn-string" | "syn-comment" | "syn-number" | "syn-type" | "syn-fn"
+  | "syn-prop" | "syn-const" | "syn-regexp" | "syn-meta" | "syn-operator";
+
+export type ButtonVariant = "default" | "outline" | "ghost" | "destructive";
+export type ButtonSize = "default" | "sm" | "icon-sm";
+
+export interface PickItem {
+  label: string;
+  description?: string;
+}
+
+/**
+ * Bausteine fuer Panels ohne Svelte: Klassen aus atelier-ui (Tailwind) und Standard-Dialoge.
+ * Diese Dialoge laufen im App-Fenster: Komfort, keine Sicherheitsgrenze (Freigaben kommen immer aus Rust, siehe Kopf).
+ */
+export interface UiApi {
+  readonly classes: {
+    button(opts?: { variant?: ButtonVariant; size?: ButtonSize }): string;
+    input: string;
+    /** Kopfleiste eines Panels. */
+    paneBar: string;
+  };
+  /** Kurzer Hinweis (Toast). */
+  notify(message: string, kind?: "info" | "warning" | "error"): void;
+  confirm(message: string, opts?: { title?: string; ok?: string; danger?: boolean }): Promise<boolean>;
+  /** undefined bei Abbruch. */
+  prompt(title: string, opts?: { value?: string; placeholder?: string }): Promise<string | undefined>;
+  /** Auswahlliste mit Unscharf-Suche wie Quick Open; undefined bei Abbruch. */
+  pick<T extends PickItem>(items: T[] | Promise<T[]>, opts?: { placeholder?: string }): Promise<T | undefined>;
+}
+
+// --- cm --------------------------------------------------------------------------------------------------------------
+
+export interface ExtensionHandle extends Disposable {
+  /** Fabrik fuer alle offenen Dokumente neu auswerten (z. B. nach Einstellungsaenderung). */
+  refresh(): void;
+}
+
+/**
+ * CodeMirror vom Host. Plugins buendeln kein eigenes @codemirror/* oder @lezer/* (zwei Instanzen brechen),
+ * sondern nehmen die Module von hier. Die CodeMirror-Hauptversion (6) ist Teil des API-Vertrags.
+ * @experimental Rohe Extensions koennen bei CodeMirror-Updates brechen.
+ */
+export interface CmApi {
+  readonly state: typeof cmState;
+  readonly view: typeof cmView;
+  readonly language: typeof cmLanguage;
+  readonly commands: typeof cmCommands;
+  readonly autocomplete: typeof cmAutocomplete;
+  readonly lint: typeof cmLint;
+  readonly search: typeof cmSearch;
+  readonly highlight: typeof lezerHighlight;
+  readonly lspClient: typeof cmLspClient;
+  /**
+   * Extension fuer jeden Text-Editor; als Fabrik pro Dokument (null: keine). Liegt in einem eigenen Compartment
+   * des Plugins und wird beim Ausschalten entfernt, auch aus gespeicherten Editor-Zustaenden.
+   */
+  registerExtension(ext: cmState.Extension | ((doc: Doc) => cmState.Extension | null)): ExtensionHandle;
+  /** Parser und Sprachdaten fuer eine Sprache aus contributes.languages; erst beim ersten passenden Dokument geladen. */
+  registerLanguage(id: string, load: () => cmLanguage.LanguageSupport | Promise<cmLanguage.LanguageSupport>): Disposable;
+}
+
+// --- mcp, preview ----------------------------------------------------------------------------------------------------
+
+export interface McpCall {
+  /** Projekt der Claude-Sitzung, die das Tool aufruft (Sitzung ohne Projekt: Home-Ordner; Aufrufe mit project scheitern dann). */
+  readonly project: string;
+}
+
+export interface McpApi {
+  /**
+   * Handler fuer ein Tool aus contributes.mcpTools. Rust prueft die Freigabe (siehe McpToolDecl) und nur, dass args ein Objekt
+   * ist; das Schema prueft das Plugin selbst. Rueckgabe ist der Text fuer Claude; ein Fehler (throw/reject) kommt als isError an.
+   */
+  registerTool(name: string, handler: (args: Record<string, unknown>, call: McpCall) => string | Promise<string>): Disposable;
+}
+
+export interface PreviewApi {
+  /**
+   * URL einer Projektdatei fuer <img src> und <iframe src> (Schema preview://). Liefert nur Dateien von Projekten mit offenem
+   * Editor. iframes ohne allow-same-origin einbetten: alle Projekte teilen sich einen Origin.
+   * `version` haengt ?v=... an, um den Cache nach Aenderungen zu umgehen.
+   */
+  url(path: string, opts?: InProject & { version?: number | string }): string;
+}
