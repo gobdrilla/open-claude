@@ -32,21 +32,6 @@ export function span(a: string, b: string): { from: number; to: number; insert: 
   return { from, to: a.length - end, insert: b.slice(from, b.length - end) };
 }
 
-/**
- * Eingabe im URL-Feld der Vorschau -> URL fuer den iframe; "" = Datei zeigen, null = abgelehnt.
- * Nur http(s): "javascript:" im iframe liefe mit den Rechten der App. Ohne Schema wird http:// ergaenzt ("localhost:5173").
- */
-export function devUrl(input: string): string | null {
-  const v = input.trim();
-  if (!v) return "";
-  try {
-    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `http://${v}`);
-    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Zu gross fuer Highlighting: ueber 1 MB oder eine Zeile ab 10 000 Zeichen (minifiziert); beides macht den Parser zaeh. */
 // A line scan, not /[^\n]{10000}/: the regex backtracks on lines just under the limit (seconds for 500 KB).
 export function huge(text: string) {

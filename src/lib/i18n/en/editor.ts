@@ -45,7 +45,6 @@ export default {
   "{name} schließen": "Close {name}",
   // EditorView
   Dateien: "Files",
-  Vorschau: "Preview",
   Suche: "Search",
   " (gelöscht)": " (deleted)",
   " – Vorschau, Doppelklick behält den Tab": " – preview, double-click keeps the tab",
@@ -78,25 +77,6 @@ export default {
   Umbenennen: "Rename",
   "Lokale Historie": "Local history",
   "Im {app} zeigen": "Show in {app}",
-  // PreviewPane
-  "Adresse eines laufenden Dev-Servers; leer = Datei anzeigen (Enter übernimmt)":
-    "Address of a running dev server; empty = show the file (Enter applies)",
-  "Adresse der Vorschau": "Preview address",
-  "Angeheftet: {path} – lösen, um der aktiven Datei zu folgen": "Pinned: {path} – unpin to follow the active file",
-  "Vorschau an diese Datei heften": "Pin the preview to this file",
-  Anheften: "Pin",
-  "Nur http://- oder https://-Adressen.": "Only http:// or https:// addresses.",
-  "Vorschau {url}": "Preview {url}",
-  "Keine Datei für die Vorschau. Datei öffnen oder Adresse eingeben.": "No file to preview. Open a file or enter an address.",
-  "Keine Vorschau für {path}.": "No preview for {path}.",
-  "Die WPF-Vorschau lädt XAML aus diesem Projekt. XAML kann dabei Code ausführen – nur für Projekte erlauben, denen du vertraust.":
-    "The WPF preview loads XAML from this project. XAML can run code while loading – only allow it for projects you trust.",
-  "WPF-Vorschau erlauben": "Allow WPF preview",
-  "WPF-Vorschau nur unter Windows.": "WPF preview only on Windows.",
-  "Für die WPF-Vorschau fehlt die .NET 8 Desktop Runtime.": "The WPF preview needs the .NET 8 Desktop Runtime.",
-  "Bei Microsoft herunterladen": "Download from Microsoft",
-  "WPF-Vorschau {path}": "WPF preview {path}",
-  "Rendert …": "Rendering …",
   // QuickOpen
   "Datei öffnen": "Open file",
   "Datei im Projekt suchen": "Search a file in the project",

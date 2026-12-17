@@ -1,24 +1,18 @@
-//! Vorschau des eingebauten Editors: URI-Schema `preview` (liefert Projektdateien an iframe/img),
-//! WPF-Vorschau ueber den C#-Helfer und die Rueckfrage vor dem Beenden bei ungespeicherten Aenderungen.
+//! URI-Schema `preview`: liefert Dateien freigegebener Projekte an iframe/img (genutzt von Plugins).
 
 use std::collections::HashSet;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
-use base64::Engine;
 use tauri::http::{header, Method, Request, Response, StatusCode};
 use tauri::Manager;
 
 use crate::files::within;
-use crate::git::blocking;
 
 /// Projekte, deren Editor gerade offen ist (kanonische Pfade). Nur daraus liefert das Schema Dateien,
 /// sonst koennte jede Seite in der WebView ueber die URL beliebige Pfade der Platte laden.
-/// Alle Projekte teilen sich einen Origin: die Vorschau-iframes laufen deshalb in einer Sandbox ohne
-/// allow-same-origin (PreviewPane) und koennen die Dateien einbinden, aber nicht per fetch lesen.
+/// Alle Projekte teilen sich einen Origin: Seiten im iframe sollten deshalb in einer Sandbox
+/// ohne allow-same-origin laufen: sie koennen die Dateien einbinden, aber nicht per fetch lesen.
 #[derive(Default)]
 pub struct PreviewRoots(Mutex<HashSet<PathBuf>>);
 
@@ -136,90 +130,6 @@ pub fn serve(app: &tauri::AppHandle, req: Request<Vec<u8>>, responder: tauri::Ur
     tauri::async_runtime::spawn_blocking(move || responder.respond(respond(&roots, &req)));
 }
 
-// ---------- WPF ----------
-
-const XAML_TIMEOUT: Duration = Duration::from_secs(15);
-/// Exit-Code des .NET-Apphosts, wenn die passende Runtime fehlt (FrameworkMissingFailure).
-const FRAMEWORK_MISSING: u32 = 0x8000_8096;
-
-/// Naechste App.xaml vom Ordner der Datei aufwaerts bis zum Projektordner: ihre Ressourcen (Styles, Farben) gelten mit.
-fn app_xaml(repo: &str, path: &str) -> Option<PathBuf> {
-    let file = within(repo, path).ok()?;
-    let root = Path::new(repo);
-    file.ancestors().skip(1).take_while(|d| d.starts_with(root)).map(|d| d.join("App.xaml")).find(|f| f.is_file())
-}
-
-/// Startet den Prozess, gibt `input` auf stdin und wartet hoechstens `timeout`; danach wird er beendet.
-fn run(cmd: &mut Command, input: Vec<u8>, timeout: Duration) -> Result<(ExitStatus, Vec<u8>, String), String> {
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    // Alle drei Pipes in eigenen Threads: sonst blockiert ein voller Puffer beide Seiten.
-    let mut stdin = child.stdin.take();
-    std::thread::spawn(move || stdin.as_mut().map(|s| s.write_all(&input)));
-    let (mut so, mut se) = (child.stdout.take(), child.stderr.take());
-    let out = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = so.as_mut().map(|s| s.read_to_end(&mut buf));
-        buf
-    });
-    let err = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = se.as_mut().map(|s| s.read_to_end(&mut buf));
-        String::from_utf8_lossy(&buf).trim().to_string()
-    });
-    let start = Instant::now();
-    let status = loop {
-        match child.try_wait().map_err(|e| e.to_string())? {
-            Some(s) => break s,
-            None if start.elapsed() > timeout => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(tr!("Zeitüberschreitung", "Timed out"));
-            }
-            None => std::thread::sleep(Duration::from_millis(20)),
-        }
-    };
-    Ok((status, out.join().unwrap_or_default(), err.join().unwrap_or_default()))
-}
-
-/// Ergebnis des Helfers -> Base64-PNG oder Fehlertext; fehlende .NET-Runtime als eigener Code.
-fn xaml_result(code: Option<i32>, png: &[u8], stderr: &str) -> Result<String, String> {
-    if code == Some(0) && !png.is_empty() {
-        return Ok(base64::engine::general_purpose::STANDARD.encode(png));
-    }
-    // Der Apphost meldet "You must install or update .NET to run this application."
-    if code.map(|c| c as u32) == Some(FRAMEWORK_MISSING) || stderr.contains("You must install") {
-        return Err("DOTNET_FEHLT".into());
-    }
-    Err(if stderr.is_empty() { tr!("WPF-Vorschau fehlgeschlagen (Code {code:?}).", "WPF preview failed (code {code:?}).") } else { stderr.to_string() })
-}
-
-fn render(helper: &Path, repo: &str, path: &str, content: String) -> Result<String, String> {
-    if !helper.is_file() {
-        return Err(tr!("WPF-Vorschau ist nicht installiert ({} fehlt).", "WPF preview is not installed ({} missing).", helper.display()));
-    }
-    let mut cmd = crate::quiet(&helper.to_string_lossy());
-    // Argument 1: Projektordner (nur daraus bindet der Helfer weitere XAML-Dateien ein), Argument 2: App.xaml.
-    cmd.arg(repo).args(app_xaml(repo, path));
-    // Relative Verweise im XAML (Bilder) gelten ab dem Ordner der Datei.
-    if let Some(dir) = within(repo, path).ok().and_then(|f| f.parent().map(Path::to_path_buf)).filter(|d| d.is_dir()) {
-        cmd.current_dir(dir);
-    }
-    let (status, png, stderr) = run(&mut cmd, content.into_bytes(), XAML_TIMEOUT)
-        .map_err(|e| tr!("WPF-Vorschau konnte nicht gestartet werden: {e}", "WPF preview could not be started: {e}"))?;
-    xaml_result(status.code(), &png, &stderr)
-}
-
-/// Rendert XAML (ungespeicherter Stand) ueber den mitgelieferten Helfer zu einem PNG (Base64).
-#[tauri::command]
-pub async fn xaml_render(app: tauri::AppHandle, repo: String, path: String, content: String) -> Result<String, String> {
-    if !cfg!(windows) {
-        return Err("NUR_WINDOWS".into());
-    }
-    // Gebuendelt wie im Dev-Modus: tauri-build kopiert die Ressourcen neben die exe.
-    let dir = app.path().resource_dir().map_err(|e| e.to_string())?;
-    blocking(move || render(&dir.join("xaml-preview").join("xaml-preview.exe"), &repo, &path, content)).await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,45 +223,5 @@ mod tests {
         assert_eq!(req("GET", "sub%20dir/.git/config").status(), StatusCode::FORBIDDEN);
         assert_eq!(content_type(Path::new("a/B.PNG")), "image/png");
         assert_eq!(content_type(Path::new("a/ohne")), "application/octet-stream");
-    }
-
-    #[test]
-    fn findet_app_xaml_aufwaerts() {
-        let repo = tmp("appxaml");
-        std::fs::create_dir_all(repo.join("App/Views/Tief")).unwrap();
-        let r = repo.to_string_lossy().into_owned();
-        assert_eq!(app_xaml(&r, "App/Views/Tief/Main.xaml"), None);
-        std::fs::write(repo.join("App/App.xaml"), "<Application/>").unwrap();
-        assert_eq!(app_xaml(&r, "App/Views/Tief/Main.xaml"), Some(repo.join("App/App.xaml")));
-        assert_eq!(app_xaml(&r, "App/Main.xaml"), Some(repo.join("App/App.xaml")));
-        // Nicht ueber den Projektordner hinaus und nicht aus einem Nachbarordner.
-        assert_eq!(app_xaml(&r, "Main.xaml"), None);
-        assert_eq!(app_xaml(&r, "sub dir/Main.xaml"), None);
-        assert_eq!(app_xaml(&r, "../x.xaml"), None);
-    }
-
-    #[test]
-    fn deutet_helfer_ergebnis() {
-        assert_eq!(xaml_result(Some(0), b"PNG", "").unwrap(), "UE5H");
-        assert_eq!(xaml_result(Some(1), b"", "Fehler in <Button> (Zeile 3): x").unwrap_err(), "Fehler in <Button> (Zeile 3): x");
-        assert_eq!(xaml_result(Some(FRAMEWORK_MISSING as i32), b"", "").unwrap_err(), "DOTNET_FEHLT");
-        let host = "You must install or update .NET to run this application.\n\nApp: x.exe";
-        assert_eq!(xaml_result(Some(-2147450749), b"", host).unwrap_err(), "DOTNET_FEHLT");
-        assert!(xaml_result(Some(0), b"", "").is_err());
-        let fehlt = render(Path::new("/gibt/es/nicht.exe"), "/tmp", "a.xaml", String::new()).unwrap_err();
-        assert!(fehlt.contains("nicht installiert"), "{fehlt}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn prozess_mit_stdin_und_zeitlimit() {
-        // Mehr als ein Pipe-Puffer, damit ein Deadlock auffiele.
-        let big = vec![b'x'; 300_000];
-        let (status, out, err) = run(&mut Command::new("cat"), big.clone(), XAML_TIMEOUT).unwrap();
-        assert!(status.success() && out == big && err.is_empty());
-        let (status, _, err) = run(Command::new("sh").args(["-c", "echo kaputt >&2; exit 3"]), big, XAML_TIMEOUT).unwrap();
-        assert_eq!((status.code(), err.as_str()), (Some(3), "kaputt"));
-        let slow = run(Command::new("sleep").arg("5"), Vec::new(), Duration::from_millis(100));
-        assert_eq!(slow.unwrap_err(), "Zeitüberschreitung");
     }
 }

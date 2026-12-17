@@ -7,7 +7,6 @@
   import SaveIcon from "@lucide/svelte/icons/save";
   import EllipsisIcon from "@lucide/svelte/icons/ellipsis";
   import PanelLeftIcon from "@lucide/svelte/icons/panel-left";
-  import PanelRightIcon from "@lucide/svelte/icons/panel-right";
   import LayoutDashboardIcon from "@lucide/svelte/icons/layout-dashboard";
   import FileCodeIcon from "@lucide/svelte/icons/file-code";
   import FolderTreeIcon from "@lucide/svelte/icons/folder-tree";
@@ -15,7 +14,7 @@
   import SearchIcon from "@lucide/svelte/icons/search";
   import { tick } from "svelte";
   import HistoryDialog from "./HistoryDialog.svelte";
-  import { FILES, PREVIEW, PROBLEMS, SEARCH, activate, groupOf, panelPath, type PanelId } from "$lib/dock";
+  import { FILES, PROBLEMS, SEARCH, activate, groupOf, panelPath, type PanelId } from "$lib/dock";
   import { closeTab, editor, focus, permanent, resetLayout, save, setLayout, togglePanel, watch } from "$lib/editor.svelte";
   import { MOD, SHIFT } from "$lib/editor.logic";
   import Dock, { type TabInfo } from "./Dock.svelte";
@@ -23,7 +22,6 @@
   import CodePane from "./CodePane.svelte";
   import QuickOpen from "./QuickOpen.svelte";
   import TabSwitcher from "./TabSwitcher.svelte";
-  import PreviewPane from "./PreviewPane.svelte";
   import ProblemsPane from "./ProblemsPane.svelte";
   import SearchPane from "./SearchPane.svelte";
   import { lsp } from "$lib/lsp.svelte";
@@ -46,7 +44,6 @@
   function info(id: PanelId): TabInfo {
     // Panels close via their toolbar toggle; only file tabs carry an x.
     if (id === FILES) return { title: t("Dateien"), icon: FolderTreeIcon, closable: false };
-    if (id === PREVIEW) return { title: t("Vorschau"), icon: PanelRightIcon, closable: false };
     if (id === PROBLEMS) return { title: t("Probleme"), icon: CircleAlertIcon, closable: false };
     if (id === SEARCH) return { title: t("Suche"), icon: SearchIcon, closable: false };
     const path = panelPath(id) ?? "";
@@ -105,8 +102,6 @@
 {#snippet panel(id: PanelId)}
   {#if id === FILES}
     <FileTree {repo} />
-  {:else if id === PREVIEW}
-    <PreviewPane {repo} />
   {:else if id === PROBLEMS}
     <ProblemsPane {repo} />
   {:else if id === SEARCH}
@@ -120,7 +115,7 @@
   <Empty icon={FileCodeIcon} hint="{MOD}+P">{t("Datei im Baum wählen oder schnell öffnen.")}</Empty>
 {/snippet}
 
-{#snippet toggle(id: "files" | "preview" | "search" | "problems", label: string, Icon: typeof SaveIcon, title = label)}
+{#snippet toggle(id: "files" | "search" | "problems", label: string, Icon: typeof SaveIcon, title = label)}
   <!-- Pressed only while visible: a tab behind another one in its group is not -->
   {@const on = groupOf(s.layout, id)?.active === id}
   <!-- Narrow window: icon only, the tooltip keeps the name. -->
@@ -163,7 +158,6 @@
     <span class="bg-muted/60 flex items-center gap-0.5 rounded-md p-0.5">
       {@render toggle("files", t("Dateien"), PanelLeftIcon)}
       {@render toggle("search", t("Suche"), SearchIcon, t("Suche ({key})", { key: `${MOD}+${SHIFT}+F` }))}
-      {@render toggle("preview", t("Vorschau"), PanelRightIcon)}
       {@render toggle("problems", t("Probleme"), CircleAlertIcon, t("Probleme ({key})", { key: `${MOD}+${SHIFT}+M` }))}
     </span>
     <DropdownMenu.Root>

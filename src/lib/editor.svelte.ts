@@ -1,6 +1,6 @@
 // Zustand des eingebauten Editors je Projekt. Lebt auf Modulebene, nicht in Komponenten: Panels werden beim
 // Andocken neu gemountet und die Editor-Ansicht beim Wechsel zu Terminal/Git abgebaut, Puffer bleiben trotzdem.
-// Gespeichert (localStorage "editor:<repo>", JSON, try/catch): layout, active, expanded, pin, url, wpf, lsp, noLsp, preview.
+// Gespeichert (localStorage "editor:<repo>", JSON, try/catch): layout, active, expanded, lsp, noLsp, preview (Vorschau-Tab, kursiv). Alte Felder pin/url/wpf werden beim Laden ignoriert.
 // Ungespeicherte Inhalte ueberleben keinen Neustart der App.
 import { t } from "./i18n.ts";
 import { confirm } from "./confirm.svelte";
@@ -8,7 +8,6 @@ import { untrack } from "svelte";
 import type { EditorState, StateEffect } from "@codemirror/state";
 import {
   FILES,
-  PREVIEW,
   PROBLEMS,
   SEARCH,
   activate,
@@ -29,7 +28,7 @@ import {
   type Parked,
 } from "./dock.ts";
 import { record } from "./history.ts";
-import { KONFLIKT, fs, isBinaryImage, previewAllow } from "./files.ts";
+import { KONFLIKT, fs, previewAllow } from "./files.ts";
 import { moved, pushNav, under, verdict, type Spot } from "./editor.logic.ts";
 import { follow, touch } from "./mru.logic.ts";
 // Zirkulaer (lsp.svelte.ts nutzt open/peek/setText): beide Seiten greifen erst zur Laufzeit zu, nie auf Modulebene.
@@ -65,16 +64,10 @@ export type RepoEditor = {
   parked: Parked;
   /** Geladene Dateien nach Pfad. Ein Datei-Panel ohne Eintrag hier laedt noch. */
   files: Record<string, OpenFile>;
-  /** Zuletzt aktivierte Datei: Ziel von Strg+S, Markierung im Baum, Quelle der Vorschau. Neue Dateien oeffnen in ihrer Gruppe. */
+  /** Zuletzt aktivierte Datei: Ziel von Strg+S, Markierung im Baum. Neue Dateien oeffnen in ihrer Gruppe. */
   active: string | null;
-  /** Vorschau an diese Datei geheftet; null = folgt active. */
-  pin: string | null;
   /** File in the preview tab (italic, like VS Code): the next single click in the tree replaces it; null = none. */
   preview: string | null;
-  /** Dev-Server-URL der Vorschau; "" = Datei anzeigen. */
-  url: string;
-  /** WPF-Vorschau fuer dieses Projekt erlaubt: XAML laden kann Code ausfuehren, darum erst nach Rueckfrage. */
-  wpf: boolean;
   /** Language-Server fuer dieses Projekt erlaubt: sie fuehren Projektcode aus (build.rs, Proc-Macros, Plugins), darum erst nach Klick. */
   lsp: boolean;
   /** "Nicht fuer dieses Projekt": Rueckfrage zum Language-Server nicht mehr zeigen. */
@@ -119,9 +112,9 @@ const NEVER = "\0";
 
 function persist(s: RepoEditor) {
   try {
-    const { layout, parked, active, expanded, pin, preview, url, wpf, lsp, noLsp } = s;
+    const { layout, parked, active, expanded, preview, lsp, noLsp } = s;
     // v = Format-Version; fehlt v, ist es Version 0 (gleiche Form, nur ohne parked).
-    localStorage.setItem(`editor:${s.repo}`, JSON.stringify({ v: 1, layout, parked, active, expanded, pin, preview, url, wpf, lsp, noLsp }));
+    localStorage.setItem(`editor:${s.repo}`, JSON.stringify({ v: 1, layout, parked, active, expanded, preview, lsp, noLsp }));
   } catch {
     // Ohne localStorage gilt das Layout nur fuer diese Sitzung.
   }
@@ -164,7 +157,6 @@ function forget(s: RepoEditor, path: string) {
   s.recent = s.recent.filter((p) => p !== path);
   snapshots.delete(snapKey(s.repo, path));
   closed(s.repo, path);
-  if (s.pin === path) s.pin = null;
   if (s.preview === path) s.preview = null;
   if (s.active === path) {
     const next = [groups(s.layout).find((g) => g.id === group)?.active, ...panels(s.layout)].find(
@@ -208,10 +200,7 @@ export function editor(repo: string): RepoEditor {
     parked,
     files: {},
     active: active !== null && paths.includes(active) ? active : (paths[0] ?? null),
-    pin: str(p.pin),
     preview: preview !== null && paths.includes(preview) ? preview : null,
-    url: str(p.url) ?? "",
-    wpf: p.wpf === true,
     lsp: p.lsp === true,
     noLsp: p.noLsp === true,
     expanded: Array.isArray(p.expanded) ? p.expanded.filter((d) => typeof d === "string") : [],
@@ -250,9 +239,9 @@ export function editor(repo: string): RepoEditor {
 }
 
 /**
- * Datei als Tab zeigen (laedt sie beim ersten Mal) und zur aktiven machen; line = dorthin springen. Binaere Bilder (files.isBinaryImage)
- * bekommen keinen Tab: sie werden an die Vorschau geheftet und die Vorschau geoeffnet. Fehler landen in error.
- * Neue Tabs kommen in die Gruppe der aktiven Datei, sonst in die main-Gruppe (nie zu Baum oder Vorschau).
+ * Datei als Tab zeigen (laedt sie beim ersten Mal) und zur aktiven machen; line = dorthin springen. Nicht lesbare Dateien
+ * (z. B. Binaerdateien, fs.read lehnt sie ab) bekommen keinen Tab; der Fehler landet in error.
+ * Neue Tabs kommen in die Gruppe der aktiven Datei, sonst in die main-Gruppe (nie zum Baum).
  * preview: a new tab becomes the preview tab and takes the place of the current one (single click in the tree);
  * an already open tab keeps its kind. Without it the file's tab becomes permanent.
  */
@@ -290,14 +279,6 @@ export function cursorAt(repo: string, path: string, line: number, col: number):
 async function go(s: RepoEditor, path: string, line?: number, col?: number, preview = false): Promise<void> {
   s.error = "";
   if (line !== undefined) s.reveal = { path, line, col };
-  if (isBinaryImage(path)) {
-    s.pin = path;
-    // Eine Dev-Server-URL haette Vorrang und verdeckte das Bild.
-    s.url = "";
-    s.layout = groupOf(s.layout, PREVIEW) ? activate(s.layout, PREVIEW) : splitAt(s.layout, PREVIEW, null, "right");
-    persist(s);
-    return;
-  }
   // A new preview tab replaces the old one only once the file could be read: an unreadable one keeps the old.
   let read: ReturnType<typeof fs.read> | undefined;
   if (preview && !groupOf(s.layout, filePanel(path))) {
@@ -529,11 +510,10 @@ export function focus(repo: string, panel: PanelId): void {
 }
 
 /**
- * "files", "preview", "search" bzw. "problems" ein-/ausblenden. Neu: files an die linke, preview an die rechte
- * Kante des Layouts, search als Tab neben files (wie die Seitenleiste in VS Code), ohne files an die linke Kante;
+ * "files", "search" bzw. "problems" ein-/ausblenden. Neu: files an die linke Kante des Layouts, search als Tab neben files (wie die Seitenleiste in VS Code), ohne files an die linke Kante;
  * problems unter die main-Gruppe (wie das Panel unten in VS Code).
  */
-export function togglePanel(repo: string, panel: "files" | "preview" | "search" | "problems"): void {
+export function togglePanel(repo: string, panel: "files" | "search" | "problems"): void {
   const s = editor(repo);
   const files = groupOf(s.layout, FILES)?.id;
   const g = groupOf(s.layout, panel);
@@ -546,7 +526,7 @@ export function togglePanel(repo: string, panel: "files" | "preview" | "search" 
       ? openPanel(s.layout, panel, files)
       : panel === PROBLEMS
         ? splitAt(s.layout, panel, mainGroup(s.layout).id, "bottom")
-        : splitAt(s.layout, panel, null, panel === PREVIEW ? "right" : "left");
+        : splitAt(s.layout, panel, null, "left");
   persist(s);
 }
 
@@ -576,20 +556,6 @@ export function permanent(repo: string, path: string): void {
   persist(s);
 }
 
-/** Vorschau anheften (null = folgt der aktiven Datei) und speichern. */
-export function setPin(repo: string, path: string | null): void {
-  const s = editor(repo);
-  s.pin = path;
-  persist(s);
-}
-
-/** Dev-Server-URL der Vorschau setzen und speichern. */
-export function setUrl(repo: string, url: string): void {
-  const s = editor(repo);
-  s.url = url;
-  persist(s);
-}
-
 /** Language-Server fuer das Projekt erlauben (oder ablehnen) und speichern. */
 export function allowLsp(repo: string, yes = true): void {
   const s = editor(repo);
@@ -598,14 +564,7 @@ export function allowLsp(repo: string, yes = true): void {
   persist(s);
 }
 
-/** WPF-Vorschau fuer das Projekt erlauben und speichern. */
-export function allowWpf(repo: string): void {
-  const s = editor(repo);
-  s.wpf = true;
-  persist(s);
-}
-
-/** Nach fs.rename (Datei oder Ordner): offene Dateien, Panels, active, pin und expanded ziehen mit, Puffer bleiben. */
+/** Nach fs.rename (Datei oder Ordner): offene Dateien, Panels, active und expanded ziehen mit, Puffer bleiben. */
 export function renamed(repo: string, from: string, to: string): void {
   const s = editor(repo);
   for (const old of openPaths(s)) {
@@ -622,7 +581,6 @@ export function renamed(repo: string, from: string, to: string): void {
     closed(repo, old);
   }
   if (s.active !== null) s.active = moved(s.active, from, to) ?? s.active;
-  if (s.pin !== null) s.pin = moved(s.pin, from, to) ?? s.pin;
   if (s.preview !== null) s.preview = moved(s.preview, from, to) ?? s.preview;
   s.expanded = s.expanded.map((d) => moved(d, from, to) ?? d);
   const move = (p: Spot) => ({ ...p, path: moved(p.path, from, to) ?? p.path });
@@ -633,11 +591,10 @@ export function renamed(repo: string, from: string, to: string): void {
   persist(s);
 }
 
-/** Nach fs.delete (Datei oder Ordner): betroffene Tabs ohne Rueckfrage schliessen, pin/expanded bereinigen. */
+/** Nach fs.delete (Datei oder Ordner): betroffene Tabs ohne Rueckfrage schliessen, expanded bereinigen. */
 export function removed(repo: string, path: string): void {
   const s = editor(repo);
   for (const p of openPaths(s)) if (under(p, path)) forget(s, p);
-  if (s.pin !== null && under(s.pin, path)) s.pin = null;
   s.expanded = s.expanded.filter((d) => !under(d, path));
   persist(s);
 }

@@ -155,7 +155,7 @@ export default {
   "Diese Übersicht": "This overview",
   "Zoom größer / kleiner / zurücksetzen": "Zoom in / out / reset",
   "{mod} + Mausrad": "{mod} + mouse wheel",
-  "Zoom (Fokus und Maus außerhalb der Vorschau)": "Zoom (focus and mouse outside the preview)",
+  Zoom: "Zoom",
   "Startseite": "Start page",
   "{enter} / Klick": "{enter} / click",
   "Claude im Projekt öffnen": "Open Claude in the project",

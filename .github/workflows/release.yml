@@ -91,15 +91,6 @@ jobs:
             echo NOTES_EOF
           } >> "$GITHUB_OUTPUT"
 
-      # WPF-Vorschau: der C#-Helfer liegt nur im Windows-Bundle (tauri.windows.conf.json erwartet ihn in publish/)
-      - uses: actions/setup-dotnet@v6
-        if: matrix.name == 'windows'
-        with:
-          dotnet-version: 8.0.x
-      - name: XAML-Helfer
-        if: matrix.name == 'windows'
-        run: dotnet publish src-tauri/xaml-preview -c Release -o src-tauri/xaml-preview/publish
-
       # Festes selbstsigniertes Zertifikat statt ad-hoc: sonst vergisst macOS Freigaben (Bildschirmaufnahme usw.)
       # bei jedem Update. codesign nimmt es nur vertraut an, darum add-trusted-cert statt APPLE_CERTIFICATE.
       - name: Signier-Zertifikat

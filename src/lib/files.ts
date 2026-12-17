@@ -1,4 +1,4 @@
-// Vertrag zwischen Frontend und src-tauri/src/files.rs + preview.rs.
+// Vertrag zwischen Frontend und src-tauri/src/files.rs; preview.rs liefert das preview-Schema (previewAllow/previewUrl) fuer Plugins.
 // Alle Pfade sind relativ zum Repo, mit "/" getrennt; "" = Projektordner.
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 
@@ -20,10 +20,6 @@ export type FileText = {
 
 /** Fehlertext von fs.write, wenn die Datei seit `expected` geaendert oder geloescht wurde. */
 export const KONFLIKT = "KONFLIKT";
-/** Fehlertexte von xamlRender: falsche Plattform bzw. .NET 8 Desktop Runtime fehlt. Alles andere ist eine lesbare Meldung. */
-export const NUR_WINDOWS = "NUR_WINDOWS";
-export const DOTNET_FEHLT = "DOTNET_FEHLT";
-export const DOTNET_URL = "https://dotnet.microsoft.com/download/dotnet/8.0";
 
 const call = <T>(cmd: string, args: Record<string, unknown>) => invoke<T>(cmd, args);
 
@@ -68,15 +64,8 @@ export type Blame = { commits: BlameCommit[]; lines: number[] };
 /** line ab 1, col in UTF-16 (wie CodeMirror), text getrimmt und auf 200 Zeichen gekuerzt. */
 export type Hit = { path: string; line: number; col: number; text: string };
 
-/** Projekt fuer das preview-Schema freigeben (on false: wieder sperren); ohne das liefert previewUrl 403. Beliebig oft aufrufbar. */
+/** Projekt fuer das preview-Schema freigeben (on false: wieder sperren; der Editor ruft es beim Oeffnen/Schliessen); ohne das liefert previewUrl 403. Beliebig oft aufrufbar. */
 export const previewAllow = (repo: string, on = true) => call<void>("preview_allow", { repo, on });
-
-/**
- * XAML (ungespeicherter Stand) als PNG rendern; liefert Base64 ohne Praefix.
- * path = Datei im Repo, von dort aus wird App.xaml gesucht. Fehler: NUR_WINDOWS, DOTNET_FEHLT oder lesbarer Text.
- */
-export const xamlRender = (repo: string, path: string, content: string) =>
-  call<string>("xaml_render", { repo, path, content });
 
 export const ptyClose = (id: string) => call<void>("pty_close", { id });
 export const ptyWrite = (id: string, data: string) => call<void>("pty_write", { id, data });
@@ -86,12 +75,12 @@ export const ptyResize = (id: string, cols: number, rows: number) => call<void>(
 export const editorDirty = (dirty: boolean) => call<void>("editor_dirty", { dirty });
 
 /**
- * URL einer Repo-Datei im preview-Schema, fuer <iframe src> und <img src>:
+ * URL einer Repo-Datei im preview-Schema (fuer Plugins), fuer <iframe src> und <img src>:
  *   macOS/Linux: preview://localhost/<encodeURIComponent(repo)>/<pfad, je Segment kodiert>
  *   Windows:     http://preview.localhost/<encodeURIComponent(repo)>/<pfad, je Segment kodiert>
  * Das Repo ist EIN Segment, der Pfad behaelt seine "/": relative Verweise (css/x.css, ../img/a.png) loesen
- * im Projekt auf. Verweise ab Wurzel ("/x.css") gehen nicht, ebenso wenig fetch und ES-Module (der iframe laeuft
- * in einer Sandbox ohne eigenen Origin, wie eine Seite von file://); dafuer ist das URL-Feld fuer Dev-Server da.
+ * im Projekt auf. Verweise ab Wurzel ("/x.css") gehen nicht, ebenso wenig fetch und ES-Module (der iframe soll
+ * in einer Sandbox ohne eigenen Origin laufen, wie eine Seite von file://).
  * v haengt "?v=<v>" an (mtime oder Zaehler), damit die WebView nach dem Speichern neu laedt; Rust ignoriert die Query.
  */
 export function previewUrl(repo: string, path: string, v?: number | string): string {
@@ -100,33 +89,6 @@ export function previewUrl(repo: string, path: string, v?: number | string): str
   const rel = path.split("/").map(encodeURIComponent).join("/");
   return `${origin}${encodeURIComponent(repo)}/${rel}${v === undefined ? "" : `?v=${v}`}`;
 }
-
-export type PreviewKind = "web" | "markdown" | "image" | "xaml";
-
-/** Renderer der Vorschau nach Dateiendung (klein geschrieben). */
-export const PREVIEW_KINDS: Record<string, PreviewKind> = {
-  html: "web",
-  htm: "web",
-  md: "markdown",
-  markdown: "markdown",
-  png: "image",
-  jpg: "image",
-  jpeg: "image",
-  gif: "image",
-  webp: "image",
-  avif: "image",
-  bmp: "image",
-  ico: "image",
-  svg: "image",
-  xaml: "xaml",
-};
-
-/** null = keine Vorschau fuer diese Datei. */
-export const previewKind = (path: string): PreviewKind | null =>
-  PREVIEW_KINDS[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? null;
-
-/** Bilder, die fs.read ablehnt: sie oeffnen nur in der Vorschau, nie als Editor-Tab. svg ist Text und beides. */
-export const isBinaryImage = (path: string) => previewKind(path) === "image" && !/\.svg$/i.test(path);
 
 /** Image from git as data: URL; rev "HEAD", "" (index) or a commit, null = working tree. png/jpg/gif/webp only. */
 export const gitImage = (repo: string, rev: string | null, path: string) => call<string>("git_image", { repo, rev, path });

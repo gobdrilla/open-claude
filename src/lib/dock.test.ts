@@ -67,7 +67,7 @@ test("defaultLayout: Dateien links, leere main-Gruppe rechts", () => {
   assert.deepEqual(tabs(l), ["g1 files", "g2"]);
   assert.deepEqual((l as Split).sizes, [0.22, 0.78]);
   assert.equal(mainGroup(l).id, "g2");
-  assert.equal(groupOf(l, "preview"), null);
+  assert.equal(groupOf(l, "problems"), null);
 });
 
 test("openPanel: neu in die main-Gruppe oder die genannte Gruppe, vorhandenes wird nur aktiv", () => {
@@ -78,8 +78,8 @@ test("openPanel: neu in die main-Gruppe oder die genannte Gruppe, vorhandenes wi
   l = openPanel(l, a, "g1");
   assert.deepEqual(tabs(l), ["g1 files", `g2 ${a} ${b} ${c}`]);
   assert.equal(mainGroup(l).active, a);
-  l = openPanel(l, "preview", "g1");
-  assert.deepEqual(tabs(l)[0], "g1 files preview");
+  l = openPanel(l, "problems", "g1");
+  assert.deepEqual(tabs(l)[0], "g1 files problems");
   assert.equal(groupOf(openPanel(l, "x", "gibtsnicht"), "x")?.id, "g2");
 });
 
@@ -112,7 +112,7 @@ test("moveTab: zwischen Gruppen, Quelle aktiviert den Nachbarn, leere Quelle fae
   assert.equal(l.kind, "group");
   assert.deepEqual(tabs(l), [`g2 ${c} ${a} ${b} files`]);
   // Neues Panel einfuegen
-  assert.deepEqual(mainGroup(moveTab(l, "preview", "g2", 1)).tabs, [c, "preview", a, b, "files"]);
+  assert.deepEqual(mainGroup(moveTab(l, "problems", "g2", 1)).tabs, [c, "problems", a, b, "files"]);
 });
 
 test("splitAt: jede Kante einer Gruppe, neue Gruppe bekommt die Haelfte", () => {
@@ -138,11 +138,11 @@ test("splitAt: jede Kante einer Gruppe, neue Gruppe bekommt die Haelfte", () => 
 });
 
 test("splitAt: Kante des ganzen Layouts gibt 0.25, der Rest skaliert auf 0.75", () => {
-  let l = splitAt(defaultLayout(), "preview", null, "right") as Split;
+  let l = splitAt(defaultLayout(), "problems", null, "right") as Split;
   valid(l);
-  assert.deepEqual(tabs(l), ["g1 files", "g2", "g3 preview"]);
+  assert.deepEqual(tabs(l), ["g1 files", "g2", "g3 problems"]);
   [0.22 * 0.75, 0.78 * 0.75, 0.25].forEach((s, i) => near(l.sizes[i], s));
-  l = splitAt(defaultLayout(), "preview", null, "top") as Split;
+  l = splitAt(defaultLayout(), "problems", null, "top") as Split;
   valid(l);
   assert.equal(l.axis, "y");
   assert.deepEqual(l.sizes, [0.25, 0.75]);
@@ -215,7 +215,7 @@ test("normalize: leere Gruppen raus, gleiche Achse einziehen, Anteile auf 1", ()
 });
 
 test("resize: Anteil des Paars, begrenzt, Summe bleibt; ungueltig = unveraendert", () => {
-  const l = splitAt(defaultLayout(), "preview", null, "right") as Split; // 0.165, 0.585, 0.25
+  const l = splitAt(defaultLayout(), "problems", null, "right") as Split; // 0.165, 0.585, 0.25
   const r = resize(l, [], 1, 0.5) as Split;
   valid(r);
   [0.165, 0.4175, 0.4175].forEach((s, i) => near(r.sizes[i], s));
@@ -275,7 +275,7 @@ test("parse: Muell faellt auf das Standardlayout zurueck", () => {
 });
 
 test("parse: gueltiges kommt normalisiert und ohne fremde Felder zurueck", () => {
-  const l = splitAt(splitAt(abc(), c, "g2", "bottom"), "preview", null, "right");
+  const l = splitAt(splitAt(abc(), c, "g2", "bottom"), "problems", null, "right");
   assert.deepEqual(parse(JSON.stringify(l)), l);
   const extra = JSON.parse(JSON.stringify(defaultLayout()));
   extra.fremd = 1;
@@ -338,7 +338,7 @@ test("keine Funktion veraendert ihre Eingabe", () => {
   moveTab(l, a, "g1", 0);
   moveTab(l, a, "g2", 9);
   splitAt(l, a, "g1", "top");
-  splitAt(l, "preview", null, "left");
+  splitAt(l, "problems", null, "left");
   closePanel(l, c);
   renamePanel(l, a, "file:z");
   normalize(l);
@@ -349,7 +349,7 @@ test("keine Funktion veraendert ihre Eingabe", () => {
 test("Zufallsfolgen halten die Invarianten", () => {
   let seed = 7;
   const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
-  const ps = ["files", "preview", a, b, c, filePanel("d")];
+  const ps = ["files", "problems", a, b, c, filePanel("d")];
   const edges: Edge[] = ["left", "right", "top", "bottom"];
   let l = defaultLayout();
   for (let i = 0; i < 3000; i++) {

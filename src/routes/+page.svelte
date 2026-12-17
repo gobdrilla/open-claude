@@ -403,7 +403,7 @@
     return () => off.then((f) => f());
   });
 
-  // Zoom in Prozent ueber den nativen Webview-Zoom: skaliert alle Ansichten, Dialoge und die Vorschau gleich.
+  // Zoom in Prozent ueber den nativen Webview-Zoom: skaliert alle Ansichten und Dialoge gleich.
   let zoom = $state(100);
   function applyZoom(pct: number) {
     zoom = pct;
@@ -544,7 +544,7 @@
   const sessionsLost = () =>
     sessions.length === 1 ? t("1 laufende Claude-Sitzung wird dabei beendet.") : t("{n} laufende Claude-Sitzungen werden dabei beendet.", { n: sessions.length });
 
-  /** Ohne Tray beendet Schliessen die App (lib.rs, on_window_event); Rust fragt bei laufenden Sitzungen und ungespeicherten Dateien (preview::quit). */
+  /** Ohne Tray beendet Schliessen die App (lib.rs, on_window_event); Rust fragt bei laufenden Sitzungen und ungespeicherten Dateien. */
   /**
    * byKey: per Esc ausgeloest; das beendet ohne Tray die App, darum immer hier fragen. Die native Rueckfrage in Rust
    * waehlt "Beenden" vor, ein zweites Enter beendete alle Sitzungen; hier hat Abbrechen den Fokus.
@@ -997,7 +997,7 @@
     editRepo = repo;
   }
 
-  // Beenden mit laufenden Sitzungen oder Ungespeichertem (preview::quit): eigener Dialog statt des nativen.
+  // Beenden mit laufenden Sitzungen oder Ungespeichertem (lib.rs, on_window_event): eigener Dialog statt des nativen.
   onMount(() => {
     const off = listen<string>("quit-ask", async (e) => {
       if (await confirm(e.payload, t("Beenden"), t("L'Atelier de Claude beenden?"))) await invoke("quit_now");
@@ -2040,7 +2040,7 @@
         [`${SHIFT} + Esc / ${mod} + ${SHIFT} + W`, t("Zurück zu den Projekten, Sitzung läuft weiter")],
         [`F1 / ${mod} + /`, t("Diese Übersicht")],
         [`${mod} + + / − / 0`, t("Zoom größer / kleiner / zurücksetzen")],
-        [t("{mod} + Mausrad", { mod }), t("Zoom (Fokus und Maus außerhalb der Vorschau)")],
+        [t("{mod} + Mausrad", { mod }), t("Zoom")],
       ])}
       {@render keys(t("Startseite"), [
         [t("{enter} / Klick", { enter }), t("Claude im Projekt öffnen")],

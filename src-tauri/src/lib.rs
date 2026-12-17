@@ -36,7 +36,7 @@ mod lsp;
 mod awake;
 #[cfg(target_os = "macos")]
 pub use awake::lid_guard;
-// Vorschau des Editors: preview-Schema, WPF-Helfer.
+// preview-Schema: Projektdateien fuer iframe/img (Plugins).
 mod preview;
 // Rueckfrage vor dem Beenden (laufende Sitzungen, ungespeicherte Aenderungen).
 mod quit;
@@ -913,7 +913,6 @@ pub fn run() {
             files::git_blame,
             files::fs_search,
             preview::preview_allow,
-            preview::xaml_render,
             quit::editor_dirty,
             quit::quit_now,
             skills::skills_list,

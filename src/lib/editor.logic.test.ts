@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { abs, rel, atRef, cite, detectIndent, devUrl, ghostText, indentBlock, gutterMarks, huge, moved, pasteFrame, pushNav, span, under, verdict } from "./editor.logic.ts";
+import { abs, rel, atRef, cite, detectIndent, ghostText, indentBlock, gutterMarks, huge, moved, pasteFrame, pushNav, span, under, verdict } from "./editor.logic.ts";
 import { parseDiff } from "./diff.ts";
 
 test("unveraenderte Platte: nichts tun, egal ob lokal geaendert", () => {
@@ -47,15 +47,6 @@ test("span ersetzt nur die geaenderte Mitte", () => {
   assert.deepEqual(span("aaa", "aa"), { from: 2, to: 3, insert: "" });
   for (const [a, b] of [["", "x"], ["x", ""], ["abab", "ab"], ["ab", "abab"], ["xay", "xby"], ["a\n", "b\n"], ["ab", "ba"]])
     assert.equal(apply(a, b), b, `${a} -> ${b}`);
-});
-
-test("devUrl: nur http(s), Schema wird ergaenzt", () => {
-  assert.equal(devUrl("  "), "");
-  assert.equal(devUrl("localhost:5173"), "http://localhost:5173/");
-  assert.equal(devUrl("https://example.com/a?b=1"), "https://example.com/a?b=1");
-  assert.equal(devUrl("javascript:alert(1)"), null);
-  assert.equal(devUrl("file:///etc/passwd"), null);
-  assert.equal(devUrl("http://"), null);
 });
 
 test("huge: Groesse und minifizierte Zeilen", () => {

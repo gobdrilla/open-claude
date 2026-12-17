@@ -107,8 +107,8 @@ Kriterien überall: nichts abgeschnitten, überlappend oder aus dem Rahmen; einz
 - [ ] Menüs: Pull ▾ (Häkchen am Standard), Push ▾, Konto ▾, Rechtsklick auf einen Branch („Löschen …“).
 
 **Editor** (Strg+2)
-- [ ] Werkzeugleiste: Panel-Schalter mit Text (Dateien, Suche, Vorschau, Probleme mit Zähler), ⋯-Menü mit Layout. *(schmal: Texte verschwinden einheitlich, nicht einzelne)*
-- [ ] Panels: Dateibaum, Suche (Zeilennummern einzeilig), Vorschau, Probleme; jedes einmal fotografieren. Ein Panel-Schalter zeigt nur „aktiv“, wenn sein Panel sichtbar ist.
+- [ ] Werkzeugleiste: Panel-Schalter mit Text (Dateien, Suche, Probleme mit Zähler), ⋯-Menü mit Layout. *(schmal: Texte verschwinden einheitlich, nicht einzelne)*
+- [ ] Panels: Dateibaum, Suche (Zeilennummern einzeilig), Probleme; jedes einmal fotografieren. Ein Panel-Schalter zeigt nur „aktiv“, wenn sein Panel sichtbar ist.
 - [ ] Datei öffnen (Strg+P), Tabs der Dateien lesbar.
 
 ## 5. Tastatur- und Plattform-Checks
