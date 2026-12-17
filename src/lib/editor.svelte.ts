@@ -12,7 +12,6 @@ import {
   PROBLEMS,
   RUN,
   SEARCH,
-  TESTS,
   activate,
   closePanel,
   defaultLayout,
@@ -36,7 +35,6 @@ import { moved, pushNav, under, verdict, type Spot } from "./editor.logic.ts";
 import { follow, touch } from "./mru.logic.ts";
 import { pushRunState, redetect, run as runOf, runStop } from "./run.svelte.ts";
 import { BUILTIN, type CustomRun, type Profile } from "./run.logic.ts";
-import { rescan, testCancel } from "./testing.svelte.ts";
 // Zirkulaer (lsp.svelte.ts nutzt open/peek/setText): beide Seiten greifen erst zur Laufzeit zu, nie auf Modulebene.
 import { closed, disk, formatFile, stop as stopLsp } from "./lsp.svelte.ts";
 import { pushEditor } from "./ide.svelte.ts";
@@ -404,8 +402,6 @@ export async function save(repo: string, path?: string, force = false): Promise<
     f.conflict = null;
     s.error = "";
     void disk(repo, p);
-    // Test-Explorer: Tests der Datei neu einlesen (nur wenn er schon gesucht hat).
-    void rescan(repo, [p]);
     redetect(repo, p);
     return true;
   } catch (e) {
@@ -556,11 +552,11 @@ export function focus(repo: string, panel: PanelId): void {
 }
 
 /**
- * "files", "preview", "tests", "search" bzw. "problems" ein-/ausblenden. Neu: files an die linke, preview an die rechte
- * Kante des Layouts, tests und search als Tab neben files (wie die Seitenleiste in VS Code), ohne files an die linke Kante;
+ * "files", "preview", "search" bzw. "problems" ein-/ausblenden. Neu: files an die linke, preview an die rechte
+ * Kante des Layouts, search als Tab neben files (wie die Seitenleiste in VS Code), ohne files an die linke Kante;
  * problems als Tab neben der Ausgabe, ohne sie unter die main-Gruppe (wie das Panel unten in VS Code).
  */
-export function togglePanel(repo: string, panel: "files" | "preview" | "tests" | "search" | "problems"): void {
+export function togglePanel(repo: string, panel: "files" | "preview" | "search" | "problems"): void {
   const s = editor(repo);
   const files = groupOf(s.layout, FILES)?.id;
   const run = groupOf(s.layout, RUN)?.id;
@@ -570,7 +566,7 @@ export function togglePanel(repo: string, panel: "files" | "preview" | "tests" |
     ? g.active === panel
       ? closePanel(s.layout, panel)
       : activate(s.layout, panel)
-    : (panel === TESTS || panel === SEARCH) && files
+    : panel === SEARCH && files
       ? openPanel(s.layout, panel, files)
       : panel === PROBLEMS
         ? run
@@ -780,7 +776,6 @@ export async function drop(repo: string, force = false): Promise<boolean> {
   if (!store.has(repo)) return true;
   if (!force && isDirty(repo) && !(await confirm(t("Ungespeicherte Änderungen im Editor verwerfen?"), t("Verwerfen")))) return false;
   void runStop(repo);
-  void testCancel(repo);
   redetect(repo);
   stopLsp(repo);
   for (const key of [...snapshots.keys()]) if (key.startsWith(snapKey(repo, ""))) snapshots.delete(key);
@@ -788,7 +783,7 @@ export async function drop(repo: string, force = false): Promise<boolean> {
   unwatch.get(repo)?.();
   unwatch.delete(repo);
   pushEditor(repo, null);
-  // Ohne Editor-Store schickt der Push null (auch wenn testRun danach noch endet).
+  // Ohne Editor-Store schickt der Push null (auch wenn ein Lauf danach noch endet).
   pushRunState(repo);
   previewAllow(repo, false).catch(() => {});
   count++;

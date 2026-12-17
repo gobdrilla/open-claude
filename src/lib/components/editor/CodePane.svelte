@@ -12,7 +12,7 @@
   import TriangleAlertIcon from "@lucide/svelte/icons/triangle-alert";
   import { allowLsp, cursorAt, diff, edited, editor, flush, keep, navigate, peek, gitHook, prefs, reload, save, snapKey, snapshots, togglePanel, toggleWrap } from "$lib/editor.svelte";
   import { detectIndent, gutterMarks, huge, span } from "$lib/editor.logic";
-  import { foldArrows, gitGutter, indentFolding, indentGuides, indentOf, lang, language, lspExt, setGitMarks, setRunMarks, setTestMarks, testGutter, theme, wrap } from "./cm";
+  import { foldArrows, gitGutter, indentFolding, indentGuides, indentOf, lang, language, lspExt, setGitMarks, setRunMarks, runGutter, theme, wrap } from "./cm";
   import { allConfigs, detect, run, runStart } from "$lib/run.svelte";
   import { runLines } from "$lib/run.logic";
   import { ghost } from "./ghost";
@@ -24,8 +24,6 @@
   import { ruler } from "./ruler";
   import { stickyScroll } from "./sticky";
   import { inlineBlame, syncBlame } from "./blame";
-  import { peek as peekTests, testRun } from "$lib/testing.svelte";
-  import { fails, marks } from "$lib/testing.logic";
   import { mention, selectionChanged } from "$lib/ide.svelte";
   import { attach, dismiss, lsp, lspDiagnostics, retry } from "$lib/lsp.svelte";
   import { serverFor } from "$lib/lsp.logic";
@@ -109,13 +107,10 @@
         lens,
         ruler,
         wrap.of(prefs.wrap ? EditorView.lineWrapping : []),
-        testGutter(
-          (id) => void testRun(repo, id),
-          (label) => {
-            const c = allConfigs(repo).find((c) => c.label === label);
-            if (c) void runStart(repo, c);
-          },
-        ),
+        runGutter((label) => {
+          const c = allConfigs(repo).find((c) => c.label === label);
+          if (c) void runStart(repo, c);
+        }),
         // The state outlives this component (snapshots): reach the current one through a DOM event.
         gitGutter((v) => v.dom.dispatchEvent(new CustomEvent("gitdiff", { bubbles: true }))),
         ghost(path, () => prefs.ai),
@@ -210,24 +205,15 @@
     return () => void (live = false);
   });
 
-  // Test-Explorer (Marken, Fehler) und Language-Server zusammen: setDiagnostics ersetzt immer alles, darum eine Quelle.
+  // Befunde des Language-Servers; setDiagnostics ersetzt immer alles.
   let marked = false;
   $effect(() => {
-    const t = peekTests(repo);
     const v = view;
     if (!v) return;
-    const m = t ? marks(t.nodes, t.states, path) : [];
-    const d = t ? fails(t.nodes, t.results, path) : [];
     const ld = lspDiagnostics(repo, path, v);
-    if (!m.length && !d.length && !ld.length && !marked) return;
-    marked = m.length > 0 || d.length > 0 || ld.length > 0;
-    untrack(() => {
-      const doc = v.state.doc;
-      const diags = d
-        .filter((x) => x.line <= doc.lines)
-        .map((x) => ({ from: doc.line(x.line).from, to: doc.line(x.line).to, severity: "error" as const, message: x.msg }));
-      v.dispatch(setDiagnostics(v.state, [...diags, ...ld]), { effects: setTestMarks.of(m) });
-    });
+    if (!ld.length && !marked) return;
+    marked = ld.length > 0;
+    untrack(() => v.dispatch(setDiagnostics(v.state, ld)));
   });
 
   // ▶ at entry points (package.json scripts, Main, fn main), 500 ms after the last change. Own derived: a RepoRun

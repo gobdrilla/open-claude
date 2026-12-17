@@ -55,7 +55,6 @@
   import { stop as stopLsp } from "$lib/lsp.svelte";
   import { claudeTarget, ide, listenIde } from "$lib/ide.svelte";
   import { listenAgent } from "$lib/agent.svelte";
-  import { testCancel } from "$lib/testing.svelte";
   import { listen } from "@tauri-apps/api/event";
   import IdeDiff from "$lib/components/IdeDiff.svelte";
   import { runStop } from "$lib/run.svelte";
@@ -1176,12 +1175,11 @@
     try {
       // Erst pruefen, ob geloescht werden darf: sonst stuerben die Prozesse unten umsonst.
       await invoke("trash_check", { path: repo.path, root });
-      // Laufende Sitzung, Run-Prozess, Testlauf und Language-Server zuerst beenden, unter Windows sperrt ihr cwd sonst den Ordner.
+      // Laufende Sitzung, Run-Prozess und Language-Server zuerst beenden, unter Windows sperrt ihr cwd sonst den Ordner.
       for (const s of sessions) if (s.repo.path === repo.path) forget(s.id);
       sessions = sessions.filter((s) => s.repo.path !== repo.path);
       await tick();
       await runStop(repo.path);
-      await testCancel(repo.path);
       await stopLsp(repo.path);
       await invoke("trash_repo", { path: repo.path, root });
       // Der Dialog hat das Loeschen schon bestaetigt: Puffer des Projekts ohne zweite Frage verwerfen.

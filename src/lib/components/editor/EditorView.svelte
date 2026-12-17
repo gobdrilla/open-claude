@@ -10,7 +10,6 @@
   import PanelRightIcon from "@lucide/svelte/icons/panel-right";
   import RotateCcwIcon from "@lucide/svelte/icons/rotate-ccw";
   import LayoutDashboardIcon from "@lucide/svelte/icons/layout-dashboard";
-  import FlaskConicalIcon from "@lucide/svelte/icons/flask-conical";
   import PlayIcon from "@lucide/svelte/icons/play";
   import SquareIcon from "@lucide/svelte/icons/square";
   import FileCodeIcon from "@lucide/svelte/icons/file-code";
@@ -24,7 +23,7 @@
   import RunConfigsDialog from "./RunConfigsDialog.svelte";
   import HistoryDialog from "./HistoryDialog.svelte";
   import ListPlusIcon from "@lucide/svelte/icons/list-plus";
-  import { FILES, PREVIEW, PROBLEMS, RUN, SEARCH, TESTS, activate, groupOf, mainGroup, panelPath, splitAt, type PanelId } from "$lib/dock";
+  import { FILES, PREVIEW, PROBLEMS, RUN, SEARCH, activate, groupOf, mainGroup, panelPath, splitAt, type PanelId } from "$lib/dock";
   import { closeTab, editor, focus, permanent, resetLayout, save, setLayout, setProfile, setRun, togglePanel, watch } from "$lib/editor.svelte";
   import { allConfigs, chosen, detect, run, runRestart, runStart, runStop } from "$lib/run.svelte";
   import { BUILTIN, type RunConfig } from "$lib/run.logic";
@@ -35,7 +34,6 @@
   import QuickOpen from "./QuickOpen.svelte";
   import TabSwitcher from "./TabSwitcher.svelte";
   import PreviewPane from "./PreviewPane.svelte";
-  import TestPane from "./TestPane.svelte";
   import RunPane from "./RunPane.svelte";
   import ProblemsPane from "./ProblemsPane.svelte";
   import SearchPane from "./SearchPane.svelte";
@@ -81,7 +79,6 @@
     // Panels close via their toolbar toggle; only file tabs carry an x.
     if (id === FILES) return { title: t("Dateien"), icon: FolderTreeIcon, closable: false };
     if (id === PREVIEW) return { title: t("Vorschau"), icon: PanelRightIcon, closable: false };
-    if (id === TESTS) return { title: "Tests", icon: FlaskConicalIcon, closable: false };
     if (id === RUN) return { title: t("Ausgabe"), icon: SquareTerminalIcon, closable: false };
     if (id === PROBLEMS) return { title: t("Probleme"), icon: CircleAlertIcon, closable: false };
     if (id === SEARCH) return { title: t("Suche"), icon: SearchIcon, closable: false };
@@ -160,8 +157,6 @@
     <FileTree {repo} />
   {:else if id === PREVIEW}
     <PreviewPane {repo} />
-  {:else if id === TESTS}
-    <TestPane {repo} />
   {:else if id === RUN}
     <RunPane {repo} />
   {:else if id === PROBLEMS}
@@ -177,7 +172,7 @@
   <Empty icon={FileCodeIcon} hint="{MOD}+P">{t("Datei im Baum wählen oder schnell öffnen.")}</Empty>
 {/snippet}
 
-{#snippet toggle(id: "files" | "preview" | "tests" | "search" | "problems" | "run", label: string, Icon: typeof SaveIcon, title = label)}
+{#snippet toggle(id: "files" | "preview" | "search" | "problems" | "run", label: string, Icon: typeof SaveIcon, title = label)}
   <!-- Pressed only while visible: a tab behind another one in its group is not -->
   {@const on = groupOf(s.layout, id)?.active === id}
   <!-- Narrow window: icon only, the tooltip keeps the name. -->
@@ -272,7 +267,6 @@
     <span class="bg-muted/60 flex items-center gap-0.5 rounded-md p-0.5">
       {@render toggle("files", t("Dateien"), PanelLeftIcon)}
       {@render toggle("search", t("Suche"), SearchIcon, t("Suche ({key})", { key: `${MOD}+${SHIFT}+F` }))}
-      {@render toggle("tests", "Tests", FlaskConicalIcon)}
       {@render toggle("preview", t("Vorschau"), PanelRightIcon)}
       {@render toggle("problems", t("Probleme"), CircleAlertIcon, t("Probleme ({key})", { key: `${MOD}+${SHIFT}+M` }))}
       {#if r.current || groupOf(s.layout, RUN)}{@render toggle("run", t("Ausgabe"), SquareTerminalIcon)}{/if}

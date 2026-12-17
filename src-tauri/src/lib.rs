@@ -47,8 +47,6 @@ mod history;
 mod images;
 mod accounts;
 mod workflows;
-// Test-Explorer: Testlaeufe ohne PTY, Output zeilenweise ueber einen Channel.
-mod runner;
 // Sitzung teilen: PTY und Aktivitaets-Panel per iroh an Gaeste.
 mod share;
 // App extensions (declarative manifests).
@@ -399,7 +397,6 @@ fn shutdown(app: &tauri::AppHandle) {
     app.state::<lsp::Lsps>().kill_all();
     awake::stop(app);
     unity::kill_all();
-    app.state::<runner::Runs>().kill_all();
 }
 
 /// Current branch of each repo from .git/HEAD (file read only, cheap enough to poll).
@@ -783,7 +780,6 @@ pub fn run() {
         .manage(pty::Ptys::default())
         .manage(complete::Completer::default())
         .manage(preview::PreviewRoots::default())
-        .manage(runner::Runs::default())
         .manage(ide::Ides::<tauri::Wry>::default())
         .manage(lsp::Lsps::default())
         .register_asynchronous_uri_scheme_protocol("preview", |ctx, req, responder| {
@@ -941,8 +937,6 @@ pub fn run() {
             workflows::workflows_list,
             workflows::workflows_save,
             workflows::workflows_delete,
-            runner::test_run,
-            runner::test_cancel,
             ide::ide_notify,
             ide::ide_reply,
             ide::ide_answer,

@@ -25,7 +25,7 @@ If the change is only docs, comments, formatting or config without runtime effec
 
 ## 3. Run targeted
 
-In L'Atelier de Claude: call the `run_state` tool first. It returns the last run output and failing tests from the app's Run/Test panel, so you may not need to rerun anything.
+Run the tests from the command line (Bash tool); pick the command from the table below.
 
 | Stack | Targeted run |
 |---|---|

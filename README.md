@@ -4,7 +4,7 @@ Die Werkstatt für Claude Code: Repo-Liste, eigenes Terminal, Mini-IDE und Git-C
 `claude` im gewählten Projekt in einem eingebauten Terminal, daneben ein Aktivitäts-Panel mit
 Session, Workflows und Agents. Dazu kommen ein Git-Client (Änderungen stagen und committen, Verlauf
 mit Graph, Branches, Stashes, Tags, Merge-Editor, Klonen von GitHub und GitLab) und ein Editor mit
-Dateibaum, Vorschau, Run-Leiste und Test-Explorer.
+Dateibaum, Vorschau, Run-Leiste.
 
 Tauri v2 (Rust) + SvelteKit + shadcn-svelte.
 
@@ -134,8 +134,6 @@ Zeilenenden (LF/CRLF) und BOM bleiben erhalten, Löschen geht in den Papierkorb.
   Freigabe pro Projekt).
 - **Run-Leiste:** startet Skripte aus `package.json` (npm, pnpm, yarn, bun) sowie `cargo` und
   `dotnet` mit Build-Profilen (Debug/Release, Zusatzargumente).
-- **Tests:** erkennt vitest, jest, `node --test`, `cargo test`, dotnet und pytest und zeigt
-  Ergebnisse je Test; einzelne Dateien oder Tests lassen sich gezielt starten.
 
 ## Git-Ansicht
 

@@ -270,7 +270,7 @@ pub fn ide_editor_state(repo: String, state: Value) {
     }
 }
 
-/// Letzte Run-Ausgabe + rote Tests je Projekt fuer das Tool run_state; Text, weil das Frontend ihn fertig formatiert.
+/// Letzte Run-Ausgabe je Projekt fuer das Tool run_state; Text, weil das Frontend ihn fertig formatiert.
 static RUNS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
 
 fn runs() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
@@ -572,10 +572,10 @@ fn tools<R: Runtime>(ctx: &Ctx<R>) -> Value {
         },
         {
             "name": "run_state",
-            "description": tr!("Letzte Ausgabe des Run-Panels (Befehl, Status, exit, 200 Zeilen ohne ANSI) und fehlgeschlagene Tests. \
-                Vor dem Fragen nach Logs oder Testfehlern aufrufen.",
-                "Latest output of the run panel (command, status, exit, 200 lines without ANSI) and failed tests. \
-                Call before asking for logs or test failures."),
+            "description": tr!("Letzte Ausgabe des Run-Panels (Befehl, Status, exit, 200 Zeilen ohne ANSI). \
+                Vor dem Fragen nach Logs aufrufen.",
+                "Latest output of the run panel (command, status, exit, 200 lines without ANSI). \
+                Call before asking for logs."),
             "inputSchema": obj(json!({}), &[]),
             "annotations": { "readOnlyHint": true },
         },
@@ -639,7 +639,7 @@ async fn call<R: Runtime>(ctx: &Ctx<R>, name: &str, a: &Value) -> Result<Vec<Val
         }
         "lsp" | "run" => ask(ctx, name, a).await?,
         "editor_state" => editors().get(&ctx.repo).map_or_else(|| tr!("Editor für dieses Projekt nicht geöffnet.", "Editor not open for this project."), Value::to_string),
-        "run_state" => runs().get(&ctx.repo).cloned().unwrap_or_else(|| tr!("Kein Run/Test für dieses Projekt.", "No run/test for this project.")),
+        "run_state" => runs().get(&ctx.repo).cloned().unwrap_or_else(|| tr!("Kein Run für dieses Projekt.", "No run for this project.")),
         _ => return Err(tr!("Tool unbekannt: {name}", "Unknown tool: {name}")),
     };
     Ok(vec![text(&clip(&out))])
@@ -749,14 +749,14 @@ mod tests {
             assert!(es().await.contains("nicht geöffnet"));
             assert!(list.contains("\"run_state\""), "{list}");
             let rs = || post(&http_port, &bearer, call(5, "run_state", json!({})));
-            assert!(rs().await.contains("Kein Run/Test für dieses Projekt."));
+            assert!(rs().await.contains("Kein Run für dieses Projekt."));
             ide_run_state("/anderes-repo".into(), Some("fremd-log".into()));
-            assert!(rs().await.contains("Kein Run/Test"));
+            assert!(rs().await.contains("Kein Run"));
             ide_run_state(repo_s.clone(), Some("$ npm test\nexit 1".into()));
             let r = rs().await;
             assert!(r.contains("npm test") && !r.contains("fremd"), "{r}");
             ide_run_state(repo_s.clone(), None);
-            assert!(rs().await.contains("Kein Run/Test"));
+            assert!(rs().await.contains("Kein Run"));
 
             // Editor tools go to the frontend ("ide-ask") and come back via ide_answer, errors as isError.
             assert!(list.contains("\"lsp\"") && !list.contains("\"debugger\"") && list.contains("\"run\""), "{list}");

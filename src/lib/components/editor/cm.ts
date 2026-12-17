@@ -19,7 +19,6 @@ import { foldsChanged } from "./setup.ts";
 import { indentationMarkers } from "@replit/codemirror-indentation-markers";
 import { languages } from "@codemirror/language-data";
 import { styleTags, tags as t } from "@lezer/highlight";
-import type { St } from "../../testing.logic.ts";
 import { indentBlock, type GitMark } from "../../editor.logic.ts";
 // tr: t is @lezer/highlight's tags here.
 import { t as tr } from "../../i18n.ts";
@@ -286,45 +285,7 @@ export async function language(path: string): Promise<Extension | null> {
   return (await desc?.load()) ?? null;
 }
 
-// --- Test-Explorer: Marken an Testdefinitionen ---
-
-
-class TestMarker extends GutterMarker {
-  readonly id: string;
-  readonly state: St;
-  constructor(id: string, state: St) {
-    super();
-    this.id = id;
-    this.state = state;
-  }
-  eq(o: TestMarker) {
-    return o.id === this.id && o.state === this.state;
-  }
-  toDOM() {
-    const s = document.createElement("span");
-    s.className = `cm-test-${this.state}`;
-    s.textContent = this.state === "passed" ? "✓" : this.state === "failed" ? "✗" : this.state === "running" || this.state === "queued" ? "◌" : "▶";
-    s.title = this.state === "running" || this.state === "queued" ? tr("Läuft …") : this.state === "idle" ? tr("Test ausführen") : tr("Erneut ausführen");
-    return s;
-  }
-}
-
-/** Marken ersetzen (Zeilen 1-basiert); danach wandern sie mit den Aenderungen mit. */
-export const setTestMarks = StateEffect.define<{ line: number; id: string; state: St }[]>();
-
-const testMarks = StateField.define<RangeSet<GutterMarker>>({
-  create: () => RangeSet.empty,
-  update(set, tr) {
-    set = set.map(tr.changes);
-    for (const e of tr.effects) {
-      if (!e.is(setTestMarks)) continue;
-      const doc = tr.state.doc;
-      const ranges = e.value.filter((m) => m.line <= doc.lines).map((m) => new TestMarker(m.id, m.state).range(doc.line(m.line).from));
-      set = RangeSet.of(ranges, true);
-    }
-    return set;
-  },
-});
+// --- Run-Gutter: Startpunkte ---
 
 /** ▶ at an entry point (script, Main, fn main): starts the run config with this label. */
 class RunMarker extends GutterMarker {
@@ -340,7 +301,7 @@ class RunMarker extends GutterMarker {
   }
   toDOM() {
     const s = document.createElement("span");
-    s.className = this.running ? "cm-run-on" : "cm-test-idle";
+    s.className = this.running ? "cm-run-on" : "cm-run-idle";
     s.textContent = "▶";
     s.title = this.running ? tr("{name} läuft – Ausgabe zeigen", { name: this.label }) : tr("{name} starten", { name: this.label });
     return s;
@@ -363,33 +324,26 @@ const runMarks = StateField.define<RangeSet<GutterMarker>>({
   },
 });
 
-/** Gutter mit ▶/✓/✗ an Testdefinitionen (Klick: run(id)) und ▶ an Startpunkten (Klick: start(label)). */
-export function testGutter(run: (id: string) => void, start: (label: string) => void): Extension {
+/** Gutter mit ▶ an Startpunkten (Klick: start(label)). */
+export function runGutter(start: (label: string) => void): Extension {
   return [
-    testMarks,
     runMarks,
     gutter({
-      class: "cm-test-gutter",
-      markers: (v) => [v.state.field(testMarks), v.state.field(runMarks)],
+      class: "cm-run-gutter",
+      markers: (v) => [v.state.field(runMarks)],
       domEventHandlers: {
         mousedown(view, line) {
-          let id: string | null = null;
           let label: string | null = null;
-          view.state.field(testMarks).between(line.from, line.from, (_a, _b, m) => void (id = (m as TestMarker).id));
           view.state.field(runMarks).between(line.from, line.from, (_a, _b, m) => void (label = (m as RunMarker).label));
-          if (id !== null) run(id);
-          else if (label !== null) start(label);
-          else return false;
+          if (label === null) return false;
+          start(label);
           return true;
         },
       },
     }),
     EditorView.theme({
-      ".cm-test-gutter .cm-gutterElement": { cursor: "pointer", padding: "0 2px", fontSize: "11px" },
-      ".cm-test-idle, .cm-test-queued, .cm-test-running": { color: "var(--muted-foreground)" },
-      ".cm-test-skipped": { color: "var(--warning)" },
-      ".cm-test-passed": { color: "var(--success)" },
-      ".cm-test-failed": { color: "var(--destructive)" },
+      ".cm-run-gutter .cm-gutterElement": { cursor: "pointer", padding: "0 2px", fontSize: "11px" },
+      ".cm-run-idle": { color: "var(--muted-foreground)" },
       ".cm-run-on": { color: "var(--success)" },
     }),
   ];

@@ -221,7 +221,7 @@
               onkeydown={(e) => key(e, n, id)}
             >
               {#if t.icon}<t.icon class="size-3.5 shrink-0 {t.tint ?? ''}" />{/if}
-              <!-- Narrow bar: fixed panels (Dateien, Suche, Tests) show only their icon unless active, and even then when very narrow; the hidden scrollbar would cut them off. -->
+              <!-- Narrow bar: fixed panels (Dateien, Suche) show only their icon unless active, and even then when very narrow; the hidden scrollbar would cut them off. -->
               <span
                 class="whitespace-nowrap {t.preview ? 'italic' : ''} {t.icon && t.closable === false
                   ? n.active === id

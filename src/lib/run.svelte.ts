@@ -10,9 +10,7 @@ import { fs, ptyClose, ptyWrite, runMissing, runStart as startCmd } from "./file
 import { confirm } from "./confirm.svelte.ts";
 import { serverUrl } from "./editor.logic.ts";
 import { configs, customConfig, markers, pickDefault, profileOf, scan, tailText, type RunConfig } from "./run.logic.ts";
-import { codeBlock, failuresReport } from "./testing.logic.ts";
 import { editor, peek, setLayout } from "./editor.svelte.ts";
-import { failedItems } from "./testing.svelte.ts";
 
 export type Run = { cfg: RunConfig; id: string; state: "running" | "exited" | "idle"; exit: number | null; started: number; url: string };
 type Sink = (b: Uint8Array) => void;
@@ -162,8 +160,14 @@ export function tailOutput(repo: string, n = 200, label = store.get(repo)?.curre
 
 const runTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+/** Markdown-Codeblock; der Zaun ist laenger als jede Backtick-Folge im Inhalt. */
+function codeBlock(s: string): string {
+  const f = "`".repeat(Math.max(3, ...(s.match(/`+/g) ?? []).map((m) => m.length + 1)));
+  return `${f}\n${s}\n${f}`;
+}
+
 /**
- * Ausgaben aller Laeufe und rote Tests fuer das MCP-Tool run_state (ide.rs). Trailing 1 s, der Timer wird bei neuen
+ * Ausgaben aller Laeufe fuer das MCP-Tool run_state (ide.rs). Trailing 1 s, der Timer wird bei neuen
  * Chunks nicht neu gestartet: bei Dauer-Log hoechstens ein invoke je Sekunde. Projekt geschlossen (drop): null.
  */
 export function pushRunState(repo: string): void {
@@ -174,9 +178,7 @@ export function pushRunState(repo: string): void {
       runTimers.delete(repo);
       let text = "";
       if (peek(repo)) {
-        const failed = failedItems(repo);
         text = (store.get(repo)?.runs ?? []).map((x) => tailOutput(repo, 200, x.cfg.label)).join("\n");
-        text += failed.length ? failuresReport(failed, 20) : "";
       }
       invoke("ide_run_state", { repo, state: text || null }).catch(() => {});
     }, 1000),
