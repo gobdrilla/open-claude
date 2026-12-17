@@ -630,7 +630,7 @@
             .filter(Boolean)
             .join(" · ")}
           <section class="border-border/60 mb-2 rounded-lg border p-2">
-            {@render gauge(t("Kontext"), p, sub, true)}
+            {@render gauge(t("Kontext"), p, sub)}
           </section>
         {/if}
       {/if}
@@ -987,9 +987,9 @@
   {/each}
 {/snippet}
 
-{#snippet gauge(label: string, p: number, sub: string, big = false)}
+{#snippet gauge(label: string, p: number, sub: string)}
   <div class="flex items-baseline justify-between">
-    <span class="text-muted-foreground">{label}</span><span class="{big ? 'text-title' : 'text-body'} font-semibold tabular-nums {txt(p)}">{Math.round(p)} %</span>
+    <span class="text-muted-foreground">{label}</span><span class="text-title font-semibold tabular-nums {txt(p)}">{Math.round(p)} %</span>
   </div>
   <div class="my-1 h-1 overflow-hidden rounded-full bg-foreground/5">
     <div class="h-full rounded-full {lvl(p)}" style:width="{Math.min(100, Math.max(0, p))}%"></div>
