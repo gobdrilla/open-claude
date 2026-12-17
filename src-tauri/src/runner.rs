@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+
+use crate::lsp::local_bin;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
@@ -261,15 +263,6 @@ pub(crate) fn sdk(tool: &str) -> String {
         _ => home.join(".dotnet").join(exe),
     };
     if local.is_file() { local.to_string_lossy().into_owned() } else { tool.into() }
-}
-
-pub(crate) fn local_bin(repo: &Path, cwd: &Path, tool: &str, windows: bool, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    // Windows: npm/pnpm legen .cmd-Shims an, bun .exe
-    let exes: Vec<String> = if windows { vec![format!("{tool}.cmd"), format!("{tool}.exe")] } else { vec![tool.into()] };
-    cwd.ancestors()
-        .take_while(|d| d.starts_with(repo))
-        .flat_map(|d| exes.iter().map(move |e| d.join("node_modules").join(".bin").join(e)))
-        .find(|p| exists(p))
 }
 
 /// Reporter ins Cache-Verzeichnis schreiben (nur wenn anders) und den Ordner liefern.
@@ -575,15 +568,6 @@ mod tests {
         let repo = Path::new("/r");
         let found = local_bin(repo, Path::new("/r/pkg"), "vitest", true, |p| p == Path::new("/r/node_modules/.bin/vitest.cmd"));
         assert_eq!(found.as_deref(), Some(Path::new("/r/node_modules/.bin/vitest.cmd")));
-    }
-
-    #[test]
-    fn lokales_binary_nur_im_projekt() {
-        let repo = Path::new("/r");
-        let any = |_: &Path| true;
-        assert_eq!(local_bin(repo, Path::new("/r/a/b"), "jest", false, any).unwrap(), Path::new("/r/a/b/node_modules/.bin/jest"));
-        let only_home = |p: &Path| p == Path::new("/node_modules/.bin/jest");
-        assert_eq!(local_bin(repo, Path::new("/r/a"), "jest", false, only_home), None);
     }
 
     #[test]

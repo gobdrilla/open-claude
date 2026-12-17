@@ -37,8 +37,10 @@ mod lsp;
 mod awake;
 #[cfg(target_os = "macos")]
 pub use awake::lid_guard;
-// Vorschau des Editors: preview-Schema, WPF-Helfer, Rueckfrage vor dem Beenden.
+// Vorschau des Editors: preview-Schema, WPF-Helfer.
 mod preview;
+// Rueckfrage vor dem Beenden (laufende Sitzungen, ungespeicherte Aenderungen).
+mod quit;
 mod deps;
 mod activity;
 // Sitzungen eines Projekts wie /resume (Verlauf im Panel, Tab-Titel).
@@ -580,7 +582,7 @@ fn reopen(app: &tauri::AppHandle) {
     }
 }
 
-/// Standardmenue, aber "Beenden" (Cmd+Q) laeuft ueber preview::quit und fragt bei ungespeicherten Aenderungen.
+/// Standardmenue, aber "Beenden" (Cmd+Q) laeuft ueber quit::quit und fragt bei ungespeicherten Aenderungen.
 /// Das vordefinierte Beenden ruft terminate: und kaeme ohne Rueckfrage daran vorbei.
 // ponytail: Dock > Beenden und Abmelden rufen ebenfalls terminate:. Abfangen hiesse applicationShouldTerminate
 // im App-Delegate, das tao nicht anbietet.
@@ -691,7 +693,7 @@ fn tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "oeffnen" => reopen(app),
-            "beenden" => preview::quit(app),
+            "beenden" => quit::quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -762,7 +764,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu).on_menu_event(|app, event| {
         if event.id().as_ref() == "quit" {
-            preview::quit(app);
+            quit::quit(app);
         }
     });
     // Muss als erstes Plugin rein. Zweiter Start (z.B. neben Autostart) holt nur das Fenster vor.
@@ -919,8 +921,8 @@ pub fn run() {
             files::fs_search,
             preview::preview_allow,
             preview::xaml_render,
-            preview::editor_dirty,
-            preview::quit_now,
+            quit::editor_dirty,
+            quit::quit_now,
             skills::skills_list,
             skills::skills_write_local,
             skills::claude_settings_read,
@@ -1021,7 +1023,7 @@ pub fn run() {
                 if cfg!(target_os = "macos") && TRAY.load(Ordering::Relaxed) {
                     hide(window);
                 } else {
-                    preview::quit(window.app_handle());
+                    quit::quit(window.app_handle());
                 }
             }
         })

@@ -154,9 +154,19 @@ fn remember(diags: &Mutex<HashMap<String, Value>>, msg: &str) {
     }
 }
 
+/// node_modules/.bin/<tool> ab cwd aufwaerts bis zum Projektordner (Windows: .cmd/.exe).
+pub(crate) fn local_bin(repo: &Path, cwd: &Path, tool: &str, windows: bool, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    // Windows: npm/pnpm legen .cmd-Shims an, bun .exe
+    let exes: Vec<String> = if windows { vec![format!("{tool}.cmd"), format!("{tool}.exe")] } else { vec![tool.into()] };
+    cwd.ancestors()
+        .take_while(|d| d.starts_with(repo))
+        .flat_map(|d| exes.iter().map(move |e| d.join("node_modules").join(".bin").join(e)))
+        .find(|p| exists(p))
+}
+
 /// Projekt-node_modules, PATH, dann die Ordner, in die install() legt (App-eigenes npm-Prefix, cargo, go, dotnet).
 fn resolve(root: &Path, cmd: &str, npm: bool, own: &Path) -> Option<PathBuf> {
-    let local = npm.then(|| crate::runner::local_bin(root, root, cmd, cfg!(windows), Path::is_file)).flatten();
+    let local = npm.then(|| local_bin(root, root, cmd, cfg!(windows), Path::is_file)).flatten();
     let home = PathBuf::from(std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default());
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     let gobin = env("GOBIN").unwrap_or_else(|| env("GOPATH").unwrap_or_else(|| home.join("go")).join("bin"));
@@ -457,6 +467,15 @@ fn stop<R: Runtime>(app: &AppHandle<R>, repo: &str, server: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lokales_binary_nur_im_projekt() {
+        let repo = Path::new("/r");
+        let any = |_: &Path| true;
+        assert_eq!(local_bin(repo, Path::new("/r/a/b"), "jest", false, any).unwrap(), Path::new("/r/a/b/node_modules/.bin/jest"));
+        let only_home = |p: &Path| p == Path::new("/node_modules/.bin/jest");
+        assert_eq!(local_bin(repo, Path::new("/r/a"), "jest", false, only_home), None);
+    }
 
     fn msg(body: &str) -> Vec<u8> {
         format!("Content-Length: {}\r\n\r\n{body}", body.len()).into_bytes()
