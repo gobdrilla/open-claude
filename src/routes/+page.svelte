@@ -57,7 +57,6 @@
   import { listenAgent } from "$lib/agent.svelte";
   import { listen } from "@tauri-apps/api/event";
   import IdeDiff from "$lib/components/IdeDiff.svelte";
-  import { runStop } from "$lib/run.svelte";
   import { editorDirty } from "$lib/files";
   import FileCodeIcon from "@lucide/svelte/icons/file-code";
   import CloneDialog from "$lib/components/git/CloneDialog.svelte";
@@ -1026,7 +1025,7 @@
     });
     return () => void off.then((f) => f());
   });
-  // Claude's editor tools (lsp, run).
+  // Claude's editor tools (lsp).
   onMount(() => {
     const off = listenAgent();
     return () => void off.then((f) => f());
@@ -1175,11 +1174,10 @@
     try {
       // Erst pruefen, ob geloescht werden darf: sonst stuerben die Prozesse unten umsonst.
       await invoke("trash_check", { path: repo.path, root });
-      // Laufende Sitzung, Run-Prozess und Language-Server zuerst beenden, unter Windows sperrt ihr cwd sonst den Ordner.
+      // Laufende Sitzung und Language-Server zuerst beenden, unter Windows sperrt ihr cwd sonst den Ordner.
       for (const s of sessions) if (s.repo.path === repo.path) forget(s.id);
       sessions = sessions.filter((s) => s.repo.path !== repo.path);
       await tick();
-      await runStop(repo.path);
       await stopLsp(repo.path);
       await invoke("trash_repo", { path: repo.path, root });
       // Der Dialog hat das Loeschen schon bestaetigt: Puffer des Projekts ohne zweite Frage verwerfen.
@@ -1199,8 +1197,6 @@
     if (gitRepo && gitView && !(await gitView.canLeave())) return;
     // Zurueck zur Liste schliesst den Editor des Projekts: bei ungespeicherten Aenderungen fragt drop nach.
     if (editRepo && !(await drop(editRepo.path))) return;
-    // Aus Terminal oder Git heraus bleibt der Editor-Zustand, aber kein Prozess ohne sichtbaren Stopp-Knopf.
-    if (viewRepo) void runStop(viewRepo.path);
     // Back on the list the project just left is selected, so Strg+D/Enter act on it and not on a stale hover.
     const from = viewRepo?.path;
     editRepo = null;

@@ -288,15 +288,12 @@ test("parse: gueltiges kommt normalisiert und ohne fremde Felder zurueck", () =>
   // Suche als Tab neben dem Dateibaum.
   const t = openPanel(defaultLayout(), "search", "g1");
   assert.deepEqual(tabs(parse(JSON.stringify(t))), ["g1 files search", "g2"]);
-  // Ausgabe der Run-Leiste unter dem Editor.
-  const r = splitAt(defaultLayout(), "run", "g2", "bottom");
-  assert.deepEqual(tabs(parse(JSON.stringify(r))), ["g1 files", "g2", "g3 run"]);
-  // Problems-Panel als Tab neben der Ausgabe.
-  const pr = openPanel(r, "problems", "g3");
-  assert.deepEqual(tabs(parse(JSON.stringify(pr))), ["g1 files", "g2", "g3 run problems"]);
+  // Problems-Panel unter dem Editor.
+  const pr = splitAt(defaultLayout(), "problems", "g2", "bottom");
+  assert.deepEqual(tabs(parse(JSON.stringify(pr))), ["g1 files", "g2", "g3 problems"]);
   // Suche als Tab neben den Dateien.
   const se = openPanel(pr, "search", "g1");
-  assert.deepEqual(tabs(parse(JSON.stringify(se))), ["g1 files search", "g2", "g3 run problems"]);
+  assert.deepEqual(tabs(parse(JSON.stringify(se))), ["g1 files search", "g2", "g3 problems"]);
 });
 
 test("restore: unbekanntes Panel bleibt aussen vor, Rest des Layouts bleibt, Panel ist geparkt", () => {

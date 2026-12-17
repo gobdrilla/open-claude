@@ -1,17 +1,8 @@
 // English UI texts, keyed by the German text in the code (see i18n.ts).
 export default {
   läuft: "running",
-  beendet: "ended",
-  // BuildProfilesDialog
-  "Argumente ohne Leerzeichen, Quotes oder Shell-Zeichen (; & | $ % …)": "Arguments without spaces, quotes or shell characters (; & | $ % …)",
+  // SettingsDialog
   "Name gibt es schon": "Name already exists",
-  "Build-Profile": "Build profiles",
-  "Release hängt bei Cargo {0} und bei .NET {1} an. Zusatzargumente kommen hinten dran, z. B. {2} oder {3}. Gilt für dieses Projekt.":
-    "Release adds {0} for Cargo and {1} for .NET. Extra arguments go at the end, e.g. {2} or {3}. Applies to this project.",
-  "Profil {name} löschen": "Delete profile {name}",
-  "Name, z. B. Profiling": "Name, e.g. Profiling",
-  "Zusatzargumente (optional)": "Extra arguments (optional)",
-  "Profil anlegen": "Add profile",
   // HistoryDialog
   "Lokale Historie: {name}": "Local history: {name}",
   "Version {n}/{total} · {when} · {why} → aktueller Stand": "Version {n}/{total} · {when} · {why} → current state",
@@ -19,16 +10,6 @@ export default {
   "Noch keine Versionen: sie entstehen beim Speichern und bei Änderungen von außen.":
     "No versions yet: they are made on save and on changes from outside.",
   Wiederherstellen: "Restore",
-  // RunConfigsDialog
-  "Ordner relativ zum Projekt, ohne ..": "Folder relative to the project, without ..",
-  "Eigene Startziele": "Custom start targets",
-  "Ein beliebiger Befehl, der in der Login-Shell wie im Terminal läuft, z. B. {0} oder {1}. Gilt für dieses Projekt.":
-    "Any command, run in the login shell like in the terminal, e.g. {0} or {1}. Applies to this project.",
-  "Startziel {name} löschen": "Delete start target {name}",
-  "Name, z. B. App starten": "Name, e.g. Start app",
-  "Befehl, z. B. npm run tauri dev": "Command, e.g. npm run tauri dev",
-  "Ordner (optional, relativ zum Projekt)": "Folder (optional, relative to the project)",
-  "Startziel anlegen": "Add start target",
   // ProblemsPane
   "Prüfe das ganze Projekt …": "Checking the whole project …",
   "Nur die ersten {max} Dateien geprüft, {more} weitere nicht.": "Only the first {max} files checked, {more} more not.",
@@ -60,14 +41,11 @@ export default {
   "Kein Unterschied.": "No difference.",
   "Datei wurde inzwischen geändert – Diff neu geladen, bitte erneut wählen.": "File changed meanwhile – diff reloaded, please pick again.",
   "Platte → meine Änderungen": "Disk → my changes",
-  // Dock, RunPane
+  // Dock
   "{name} schließen": "Close {name}",
   // EditorView
-  "npm-Scripts": "npm scripts",
-  Eigene: "Custom",
   Dateien: "Files",
   Vorschau: "Preview",
-  Ausgabe: "Output",
   Suche: "Search",
   " (gelöscht)": " (deleted)",
   " – Vorschau, Doppelklick behält den Tab": " – preview, double-click keeps the tab",
@@ -78,24 +56,12 @@ export default {
   Speichern: "Save",
   "{n} ungespeichert": "{n} unsaved",
   Läuft: "Running",
-  Startziel: "Start target",
-  "Eigene Startziele …": "Custom start targets …",
-  "Nichts zum Starten": "Nothing to start",
-  "Startziel (F5 startet)": "Start target (F5 starts)",
-  "Profile verwalten …": "Manage profiles …",
-  "Build-Profil": "Build profile",
-  "{name} starten (F5) – führt Code aus dem Projekt aus": "Start {name} (F5) – runs code from the project",
   Starten: "Start",
-  "Stoppen (Umschalt+F5)": "Stop (Shift+F5)",
-  Stoppen: "Stop",
-  "Neu starten ({key})": "Restart ({key})",
   "Neu starten": "Restart",
   "Suche ({key})": "Search ({key})",
   "Probleme ({key})": "Problems ({key})",
   "Weitere Optionen": "More options",
-  "Build-Profile verwalten …": "Manage build profiles …",
-  "Dateien links, Editor in der Mitte; offene Dateien bleiben, ein laufender Prozess stoppt":
-    "Files on the left, editor in the middle; open files stay, a running process stops",
+  "Dateien links, Editor in der Mitte; offene Dateien bleiben": "Files on the left, editor in the middle; open files stay",
   "Layout zurücksetzen": "Reset layout",
   // FileTree
   "Neuer Ordner in {dir}": "New folder in {dir}",
@@ -113,12 +79,9 @@ export default {
   "Lokale Historie": "Local history",
   "Im {app} zeigen": "Show in {app}",
   // PreviewPane
-  "Adresse eines laufenden Dev-Servers; leer = Datei bzw. gestarteten Dev-Server anzeigen (Enter übernimmt)":
-    "Address of a running dev server; empty = show the file or the started dev server (Enter applies)",
+  "Adresse eines laufenden Dev-Servers; leer = Datei anzeigen (Enter übernimmt)":
+    "Address of a running dev server; empty = show the file (Enter applies)",
   "Adresse der Vorschau": "Preview address",
-  "Stoppen ({name})": "Stop ({name})",
-  "Dev-Server starten: {name} – führt Code aus dem Projekt aus": "Start dev server: {name} – runs code from the project",
-  "Kein dev-, start- oder serve-Script in package.json gefunden": "No dev, start or serve script found in package.json",
   "Angeheftet: {path} – lösen, um der aktiven Datei zu folgen": "Pinned: {path} – unpin to follow the active file",
   "Vorschau an diese Datei heften": "Pin the preview to this file",
   Anheften: "Pin",
@@ -153,26 +116,14 @@ export default {
   "{n} Treffer in {files} Dateien": "{n} matches in {files} files",
   "Über 2000": "Over 2000",
   Suchergebnisse: "Search results",
-  // RunPane
+  // Shared (ActivityPanel, cm.ts, Git)
   Läufe: "Runs",
-  "{name} stoppen und schließen": "Stop and close {name}",
-  "läuft {time}": "running {time}",
-  gestoppt: "stopped",
-  "beendet (Exit {code})": "ended (exit {code})",
-  "Noch nichts gestartet (F5).": "Nothing started yet (F5).",
-  "{name} erneut starten – führt Code aus dem Projekt aus": "Start {name} again – runs code from the project",
-  "Starten (F5) – führt Code aus dem Projekt aus": "Start (F5) – runs code from the project",
-  "Ausgabe an Claude (letzte 200 Zeilen)": "Output to Claude (last 200 lines)",
-  "Ausgabe an Claude": "Output to Claude",
-  "Ausgabe leeren": "Clear output",
   Abbrechen: "Cancel",
   Zuklappen: "Collapse",
   Aufklappen: "Expand",
   "Im Editor öffnen": "Open in editor",
   // cm.ts gutters
   "Läuft …": "Running …",
-  "{name} läuft – Ausgabe zeigen": "{name} running – show output",
-  "{name} starten": "Start {name}",
   // codeLens, nav, peek, breadcrumbs, findpanel
   "Verwendungen zeigen": "Show usages",
   "Implementierungen zeigen": "Show implementations",

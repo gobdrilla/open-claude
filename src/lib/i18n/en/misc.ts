@@ -12,10 +12,6 @@ export default {
   "Nächste Datei": "Next file",
   Schließen: "Close",
   // Claude's editor tools (agent.svelte.ts, lsp.svelte.ts)
-  "Kein Startziel „{label}“; run list zeigt alle.": "No run target “{label}”; run list shows all.",
-  "Kein Startziel gefunden.": "No run target found.",
-  "Unbekannte action: {action}": "Unknown action: {action}",
-  "Keine Ausgabe.": "No output.",
   "Unbekanntes Tool: {tool}": "Unknown tool: {tool}",
   "Language-Server sind für dieses Projekt nicht erlaubt: der Nutzer muss sie im Editor zulassen.": "Language servers are not allowed for this project: the user has to allow them in the editor.",
   "Kein Language-Server für {path}.": "No language server for {path}.",

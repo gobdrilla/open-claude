@@ -10,7 +10,7 @@ export const LINKS = {
   },
 };
 
-// Terminal-Farben (xterm ITheme) fuer Terminal und RunPane.
+// Terminal-Farben (xterm ITheme) fuer Terminal.
 // Aus app.css abgeleitet (oklch -> Hex), bei Token-Aenderung neu umrechnen.
 export const DARK = {
   // --card mit Alpha 0: WebGL malt Zellen mit Attribut (dim, kursiv) deckend in dieser Farbe,
@@ -62,7 +62,7 @@ export const LIGHT = {
   brightWhite: "#5e636f", // --muted-foreground
 };
 
-/** Theme-abhaengige xterm-Optionen fuer Terminal und RunPane.
+/** Theme-abhaengige xterm-Optionen fuer Terminal.
  *  Hell: Mindestkontrast fuer Fremdfarben, die fuer dunkle Terminals gedacht sind (Statuszeile, Hooks, claudes
  *  Truecolor); xterm dunkelt sie nach. 7 statt 4.5, weil xterm fuer gedimmten Text (claudes Nebentext) nur die
  *  Haelfte verlangt, sonst grau auf weiss. Dazu kraeftigere Schrift: WebGL-Glyphen ohne Subpixel wirken auf hellem
@@ -116,7 +116,7 @@ export const windowsPty = () =>
     .then((b) => (b ? { backend: "conpty" as const, buildNumber: b } : undefined))
     .catch(() => undefined));
 
-/** Strg+Umschalt+C, Strg+C mit Auswahl (nicht macOS: dort ist Cmd+C nativ) und Strg+V fuer Terminal und RunPane.
+/** Strg+Umschalt+C, Strg+C mit Auswahl (nicht macOS: dort ist Cmd+C nativ) und Strg+V fuer Terminal.
  *  true = erledigt, xterm soll das Event schlucken; sonst nicht zustaendig. `noText`: Zwischenablage ohne Text. */
 export function clipboardKey(term: { hasSelection(): boolean; getSelection(): string; clearSelection(): void; paste(t: string): void }, e: KeyboardEvent, mac: boolean, noText?: () => unknown): boolean {
   if (e.type !== "keydown" || !e.ctrlKey || e.altKey) return false; // AltGr = Strg+Alt

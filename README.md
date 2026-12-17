@@ -4,7 +4,7 @@ Die Werkstatt für Claude Code: Repo-Liste, eigenes Terminal, Mini-IDE und Git-C
 `claude` im gewählten Projekt in einem eingebauten Terminal, daneben ein Aktivitäts-Panel mit
 Session, Workflows und Agents. Dazu kommen ein Git-Client (Änderungen stagen und committen, Verlauf
 mit Graph, Branches, Stashes, Tags, Merge-Editor, Klonen von GitHub und GitLab) und ein Editor mit
-Dateibaum, Vorschau, Run-Leiste.
+Dateibaum und Vorschau.
 
 Tauri v2 (Rust) + SvelteKit + shadcn-svelte.
 
@@ -129,11 +129,9 @@ umsortieren und an den Kanten teilen lassen, `Strg` + `P` zum Suchen und `Strg` 
 Hat sich eine Datei seit dem Öffnen auf der Platte geändert, speichert der Editor nicht still drüber.
 Zeilenenden (LF/CRLF) und BOM bleiben erhalten, Löschen geht in den Papierkorb.
 
-- **Vorschau:** HTML, Markdown und Bilder, dazu der laufende Dev-Server, sobald die Run-Leiste
-  eine lokale Adresse ausgibt. Unter Windows auch WPF-XAML (braucht die .NET 8 Desktop Runtime,
+- **Vorschau:** HTML, Markdown und Bilder, dazu ein laufender Dev-Server über seine von Hand
+  eingetragene Adresse. Unter Windows auch WPF-XAML (braucht die .NET 8 Desktop Runtime,
   Freigabe pro Projekt).
-- **Run-Leiste:** startet Skripte aus `package.json` (npm, pnpm, yarn, bun) sowie `cargo` und
-  `dotnet` mit Build-Profilen (Debug/Release, Zusatzargumente).
 
 ## Git-Ansicht
 

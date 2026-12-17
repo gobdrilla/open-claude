@@ -5,17 +5,13 @@
   import { Button, Empty, IconButton, Input, TextButton, paneBar } from "$lib/atelier-ui";
   import PinIcon from "@lucide/svelte/icons/pin";
   import PinOffIcon from "@lucide/svelte/icons/pin-off";
-  import PlayIcon from "@lucide/svelte/icons/play";
   import RefreshCwIcon from "@lucide/svelte/icons/refresh-cw";
-  import SquareIcon from "@lucide/svelte/icons/square";
   import EyeOffIcon from "@lucide/svelte/icons/eye-off";
   import ShieldAlertIcon from "@lucide/svelte/icons/shield-alert";
   import { forge } from "$lib/git";
   import { DOTNET_FEHLT, DOTNET_URL, NUR_WINDOWS, previewKind, previewUrl, xamlRender } from "$lib/files";
   import { allowWpf, editor, setPin, setUrl } from "$lib/editor.svelte";
   import { devUrl } from "$lib/editor.logic";
-  import { devConfig } from "$lib/run.logic";
-  import { detect, run, runStart, runStop } from "$lib/run.svelte";
   import { t } from "$lib/i18n";
 
   let { repo }: { repo: string } = $props();
@@ -25,21 +21,7 @@
   const kind = $derived(target ? previewKind(target) : null);
   const f = $derived(target ? s.files[target] : undefined);
   // Gespeicherte URL nochmal pruefen: nur http(s) darf in den iframe.
-  // Eine von Hand eingetragene Adresse gewinnt gegen die erkannte des eigenen Dev-Servers.
-  const r = $derived(run(repo));
-  const url = $derived(devUrl(s.url) || r.runs.find((x) => x.url)?.url || "");
-
-  // Dev-Server: was der Start-Knopf starten wuerde (liest nur). Ausgabe und Rueckfragen zeigt das Panel "Ausgabe".
-  $effect(() => void detect(repo));
-  const dev = $derived(devConfig(r.configs, target ?? ""));
-  // Nur ein npm-Lauf ist der Dev-Server (cargo run/dotnet watch stoppt die Vorschau nicht): der mit Adresse oder das
-  // dev-Script, andere npm-Scripts daneben zaehlen nicht.
-  const npm = $derived(r.runs.find((x) => x.state === "running" && x.cfg.target.kind === "npm" && (!!x.url || x.cfg.label === dev?.label)));
-  const running = $derived(!!npm);
-  function toggleDev() {
-    if (npm) return void runStop(repo, npm.cfg.label);
-    if (dev) void runStart(repo, dev);
-  }
+  const url = $derived(devUrl(s.url));
 
   // Zaehler des Neu-laden-Knopfs: haengt an ?v= bzw. baut den iframe neu auf.
   let n = $state(0);
@@ -101,8 +83,8 @@
   <div class={paneBar}>
     <Input
       bind:value={draft}
-      placeholder={r.runs.find((x) => x.url)?.url || (target ?? "http://localhost:5173")}
-      title={t("Adresse eines laufenden Dev-Servers; leer = Datei bzw. gestarteten Dev-Server anzeigen (Enter übernimmt)")}
+      placeholder={target ?? "http://localhost:5173"}
+      title={t("Adresse eines laufenden Dev-Servers; leer = Datei anzeigen (Enter übernimmt)")}
       aria-label={t("Adresse der Vorschau")}
       aria-invalid={bad}
       spellcheck={false}
@@ -110,20 +92,6 @@
       class="min-w-0 flex-1 font-mono text-ellipsis"
       onkeydown={(e) => e.key === "Enter" && go()}
     />
-    <Button
-      variant="quiet"
-      size="xs"
-      class={running ? "text-foreground" : ""}
-      disabled={!running && !dev}
-      title={running
-        ? t("Stoppen ({name})", { name: npm?.cfg.label ?? "" })
-        : dev
-          ? t("Dev-Server starten: {name} – führt Code aus dem Projekt aus", { name: dev.label })
-          : t("Kein dev-, start- oder serve-Script in package.json gefunden")}
-      onclick={toggleDev}
-    >
-      {#if running}<SquareIcon class="fill-current" />{:else}<PlayIcon />{/if} <span class="@max-[26rem]:hidden">Dev-Server</span>
-    </Button>
     <Button
       variant="quiet"
       size="xs"

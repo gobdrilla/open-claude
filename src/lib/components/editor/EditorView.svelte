@@ -3,30 +3,20 @@
   // Haelt selbst keinen Zustand: beim Wechsel zu Terminal/Git wird sie abgebaut, Puffer und Layout liegen in $lib/editor.svelte.
   import Notice from "$lib/components/Notice.svelte";
   import { DropdownMenu } from "bits-ui";
-  import { Button, Empty, IconButton, Select, fileIcon, menuContent, menuItem, menuSeparator } from "$lib/atelier-ui";
+  import { Button, Empty, IconButton, fileIcon, menuContent, menuItem } from "$lib/atelier-ui";
   import SaveIcon from "@lucide/svelte/icons/save";
   import EllipsisIcon from "@lucide/svelte/icons/ellipsis";
   import PanelLeftIcon from "@lucide/svelte/icons/panel-left";
   import PanelRightIcon from "@lucide/svelte/icons/panel-right";
-  import RotateCcwIcon from "@lucide/svelte/icons/rotate-ccw";
   import LayoutDashboardIcon from "@lucide/svelte/icons/layout-dashboard";
-  import PlayIcon from "@lucide/svelte/icons/play";
-  import SquareIcon from "@lucide/svelte/icons/square";
   import FileCodeIcon from "@lucide/svelte/icons/file-code";
   import FolderTreeIcon from "@lucide/svelte/icons/folder-tree";
-  import SquareTerminalIcon from "@lucide/svelte/icons/square-terminal";
-  import SlidersIcon from "@lucide/svelte/icons/sliders-horizontal";
   import CircleAlertIcon from "@lucide/svelte/icons/circle-alert";
   import SearchIcon from "@lucide/svelte/icons/search";
   import { tick } from "svelte";
-  import BuildProfilesDialog from "./BuildProfilesDialog.svelte";
-  import RunConfigsDialog from "./RunConfigsDialog.svelte";
   import HistoryDialog from "./HistoryDialog.svelte";
-  import ListPlusIcon from "@lucide/svelte/icons/list-plus";
-  import { FILES, PREVIEW, PROBLEMS, RUN, SEARCH, activate, groupOf, mainGroup, panelPath, splitAt, type PanelId } from "$lib/dock";
-  import { closeTab, editor, focus, permanent, resetLayout, save, setLayout, setProfile, setRun, togglePanel, watch } from "$lib/editor.svelte";
-  import { allConfigs, chosen, detect, run, runRestart, runStart, runStop } from "$lib/run.svelte";
-  import { BUILTIN, type RunConfig } from "$lib/run.logic";
+  import { FILES, PREVIEW, PROBLEMS, SEARCH, activate, groupOf, panelPath, type PanelId } from "$lib/dock";
+  import { closeTab, editor, focus, permanent, resetLayout, save, setLayout, togglePanel, watch } from "$lib/editor.svelte";
   import { MOD, SHIFT } from "$lib/editor.logic";
   import Dock, { type TabInfo } from "./Dock.svelte";
   import FileTree from "./FileTree.svelte";
@@ -34,7 +24,6 @@
   import QuickOpen from "./QuickOpen.svelte";
   import TabSwitcher from "./TabSwitcher.svelte";
   import PreviewPane from "./PreviewPane.svelte";
-  import RunPane from "./RunPane.svelte";
   import ProblemsPane from "./ProblemsPane.svelte";
   import SearchPane from "./SearchPane.svelte";
   import { lsp } from "$lib/lsp.svelte";
@@ -50,36 +39,14 @@
   const worst = $derived(Math.min(...found.map((p) => p.d.severity ?? 1)));
   let quick = $state(false);
   let quickInit = $state("");
-  let profilesOpen = $state(false);
-  let customOpen = $state(false);
-  // Action entries at the end of the run selects; bumping `pick` remounts them so they keep showing the real value.
-  const EDIT = "__edit__";
-  let pick = $state(0);
 
   // Aenderungen von aussen (claude im Terminal) nur verfolgen, solange die Ansicht sichtbar ist.
   $effect(() => watch(repo));
-
-  // Run-Leiste: Ziele einmal je Sitzung erkennen (liest nur). Gestartet wird allein per Klick oder F5.
-  $effect(() => void detect(repo));
-  const r = $derived(run(repo));
-  // Read r first: a RepoRun created inside one of these deriveds would not be tracked by it (Svelte skips state a
-  // reaction created itself), and the target list would stay empty after the detection on a cold start.
-  const cfg = $derived(r && chosen(repo));
-  const cfgs = $derived(r && allConfigs(repo));
-  // Toolbar buttons act on the selected target; other targets keep running (tabs in the output).
-  const running = $derived(!!cfg && r.of(cfg.label)?.state === "running");
-  const kinds: [RunConfig["target"]["kind"], string][] = [
-    ["npm", t("npm-Scripts")],
-    ["dotnet", ".NET"],
-    ["cargo", "Cargo"],
-    ["shell", t("Eigene")],
-  ];
 
   function info(id: PanelId): TabInfo {
     // Panels close via their toolbar toggle; only file tabs carry an x.
     if (id === FILES) return { title: t("Dateien"), icon: FolderTreeIcon, closable: false };
     if (id === PREVIEW) return { title: t("Vorschau"), icon: PanelRightIcon, closable: false };
-    if (id === RUN) return { title: t("Ausgabe"), icon: SquareTerminalIcon, closable: false };
     if (id === PROBLEMS) return { title: t("Probleme"), icon: CircleAlertIcon, closable: false };
     if (id === SEARCH) return { title: t("Suche"), icon: SearchIcon, closable: false };
     const path = panelPath(id) ?? "";
@@ -92,14 +59,6 @@
     return { title: path.slice(path.lastIndexOf("/") + 1) + gone, hint, dirty: f?.dirty, icon, tint, preview };
   }
 
-  // Output docks at the bottom like runStart does; closing asks first while something runs.
-  function toggleRun() {
-    const g = groupOf(s.layout, RUN);
-    if (g && g.active !== RUN) setLayout(repo, activate(s.layout, RUN));
-    else if (g) void closeTab(repo, RUN);
-    else setLayout(repo, splitAt(s.layout, RUN, mainGroup(s.layout).id, "bottom"));
-  }
-
   // Wie VS Code: Suche zeigen und ins Feld springen, nie ausblenden.
   async function findInFiles() {
     if (groupOf(s.layout, SEARCH)) setLayout(repo, activate(s.layout, SEARCH));
@@ -109,15 +68,6 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    // Wie VS Code: F5 startet, Umschalt+F5 stoppt, Strg+Umschalt+F5 startet neu. Sonst laedt die WebView die Seite neu.
-    if (e.key === "F5" && !e.altKey) {
-      e.preventDefault();
-      const c = chosen(repo);
-      if (e.shiftKey && (e.ctrlKey || e.metaKey)) void runRestart(repo, c?.label);
-      else if (e.shiftKey) void (c && runStop(repo, c.label));
-      else if (!e.ctrlKey && !e.metaKey) void runStart(repo);
-      return;
-    }
     // Go to line like VS Code: Ctrl+G everywhere, also on the Mac (Cmd+G stays find next there). CodeMirror swallows it (gotoline.ts).
     if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "g") {
       e.preventDefault();
@@ -157,8 +107,6 @@
     <FileTree {repo} />
   {:else if id === PREVIEW}
     <PreviewPane {repo} />
-  {:else if id === RUN}
-    <RunPane {repo} />
   {:else if id === PROBLEMS}
     <ProblemsPane {repo} />
   {:else if id === SEARCH}
@@ -172,7 +120,7 @@
   <Empty icon={FileCodeIcon} hint="{MOD}+P">{t("Datei im Baum wählen oder schnell öffnen.")}</Empty>
 {/snippet}
 
-{#snippet toggle(id: "files" | "preview" | "search" | "problems" | "run", label: string, Icon: typeof SaveIcon, title = label)}
+{#snippet toggle(id: "files" | "preview" | "search" | "problems", label: string, Icon: typeof SaveIcon, title = label)}
   <!-- Pressed only while visible: a tab behind another one in its group is not -->
   {@const on = groupOf(s.layout, id)?.active === id}
   <!-- Narrow window: icon only, the tooltip keeps the name. -->
@@ -181,7 +129,7 @@
     size="xs"
     aria-pressed={on}
     title={on ? t("{name} ausblenden", { name: title }) : t("{name} einblenden", { name: title })}
-    onclick={() => (id === "run" ? toggleRun() : id === "search" && !on ? findInFiles() : togglePanel(repo, id))}
+    onclick={() => (id === "search" && !on ? findInFiles() : togglePanel(repo, id))}
     ><Icon /> <span class="@max-[72rem]:hidden">{label}</span>
     <!-- Also at 0: a badge that appears later widened the button and moved every toggle left of it. -->
     {#if id === "problems"}
@@ -211,65 +159,12 @@
         {t("{n} ungespeichert", { n: dirty })}
       </span>
     {/if}
-    <span class="bg-background/60 ring-foreground/10 ml-3 flex items-center gap-0.5 rounded-md p-0.5 ring-1">
-      {#if running}<span class="bg-success mx-1 size-1.5 animate-pulse rounded-full" title={t("Läuft")}></span>{/if}
-      <span class="text-muted-foreground pl-1.5 text-meta @max-[88rem]:hidden">{t("Startziel")}</span>
-      {#key pick}
-        <Select
-          class="h-5 max-w-60 border-0 bg-transparent font-mono text-meta"
-          value={cfg?.label ?? ""}
-          groups={[
-            ...kinds.map(([kind, label]) => ({
-              label,
-              options: cfgs.filter((c) => c.target.kind === kind).map((c) => [c.label, c.label] as const),
-            })),
-            { options: [[t("Eigene Startziele …"), EDIT] as const] },
-          ]}
-          placeholder={t("Nichts zum Starten")}
-          aria-label={t("Startziel")}
-          title={t("Startziel (F5 startet)")}
-          onchange={(v) => (v === EDIT ? ((customOpen = true), pick++) : setRun(repo, v))}
-        />
-        <Select
-          class="h-5 max-w-32 border-0 bg-transparent text-meta"
-          value={s.profile}
-          options={[...[...BUILTIN, ...s.profiles].map((p) => [p.name, p.name] as const), [t("Profile verwalten …"), EDIT]]}
-          aria-label={t("Build-Profil")}
-          title={t("Build-Profil")}
-          onchange={(v) => (v === EDIT ? ((profilesOpen = true), pick++) : setProfile(repo, v))}
-        />
-      {/key}
-      <Button
-        variant="quiet"
-        size="xs"
-        class={cfg && !running ? "text-success hover:text-success" : ""}
-        disabled={!cfg || running}
-        title={cfg ? t("{name} starten (F5) – führt Code aus dem Projekt aus", { name: cfg.label }) : t("Nichts zum Starten")}
-        onclick={() => runStart(repo, cfg ?? undefined)}><PlayIcon /> <span class="@max-[72rem]:hidden">{t("Starten")}</span></Button
-      >
-      <Button
-        variant="quiet"
-        size="xs"
-        class={running ? "text-destructive hover:text-destructive" : ""}
-        disabled={!running}
-        title={t("Stoppen (Umschalt+F5)")}
-        onclick={() => cfg && runStop(repo, cfg.label)}><SquareIcon class="fill-current" /> <span class="@max-[72rem]:hidden">{t("Stoppen")}</span></Button
-      >
-      <Button
-        variant="quiet"
-        size="xs"
-        disabled={!r.of(cfg?.label)}
-        title={t("Neu starten ({key})", { key: `${MOD}+${SHIFT}+F5` })}
-        onclick={() => runRestart(repo, cfg?.label)}><RotateCcwIcon /> <span class="@max-[72rem]:hidden">{t("Neu starten")}</span></Button
-      >
-    </span>
     <span class="flex-1"></span>
     <span class="bg-muted/60 flex items-center gap-0.5 rounded-md p-0.5">
       {@render toggle("files", t("Dateien"), PanelLeftIcon)}
       {@render toggle("search", t("Suche"), SearchIcon, t("Suche ({key})", { key: `${MOD}+${SHIFT}+F` }))}
       {@render toggle("preview", t("Vorschau"), PanelRightIcon)}
       {@render toggle("problems", t("Probleme"), CircleAlertIcon, t("Probleme ({key})", { key: `${MOD}+${SHIFT}+M` }))}
-      {#if r.current || groupOf(s.layout, RUN)}{@render toggle("run", t("Ausgabe"), SquareTerminalIcon)}{/if}
     </span>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
@@ -279,16 +174,9 @@
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" class={menuContent}>
-          <DropdownMenu.Item class={menuItem} onSelect={() => (customOpen = true)}
-            ><ListPlusIcon class="size-3.5" /> {t("Eigene Startziele …")}</DropdownMenu.Item
-          >
-          <DropdownMenu.Item class={menuItem} onSelect={() => (profilesOpen = true)}
-            ><SlidersIcon class="size-3.5" /> {t("Build-Profile verwalten …")}</DropdownMenu.Item
-          >
-          <DropdownMenu.Separator class={menuSeparator} />
           <DropdownMenu.Item
             class={menuItem}
-            title={t("Dateien links, Editor in der Mitte; offene Dateien bleiben, ein laufender Prozess stoppt")}
+            title={t("Dateien links, Editor in der Mitte; offene Dateien bleiben")}
             onSelect={() => resetLayout(repo)}><LayoutDashboardIcon class="size-3.5" /> {t("Layout zurücksetzen")}</DropdownMenu.Item
           >
         </DropdownMenu.Content>
@@ -310,6 +198,4 @@
   </div>
 </div>
 
-<BuildProfilesDialog bind:open={profilesOpen} {repo} />
-<RunConfigsDialog bind:open={customOpen} {repo} />
 <HistoryDialog {repo} />

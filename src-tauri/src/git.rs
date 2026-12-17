@@ -1514,7 +1514,7 @@ fn custom(repo: &str, command: &str, vars: &HashMap<String, String>) -> Result<S
         c
     } else {
         let sh = std::env::var("SHELL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| crate::pty::UNIX_SHELL.into());
-        // -lc, not -lic like the run bar: no PTY here, an interactive bash would print job-control warnings.
+        // -lc, not -lic: no PTY here, an interactive bash would print job-control warnings.
         let mut c = crate::quiet(&sh);
         c.args(["-lc", command]);
         c

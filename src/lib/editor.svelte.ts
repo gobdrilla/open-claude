@@ -1,6 +1,6 @@
 // Zustand des eingebauten Editors je Projekt. Lebt auf Modulebene, nicht in Komponenten: Panels werden beim
 // Andocken neu gemountet und die Editor-Ansicht beim Wechsel zu Terminal/Git abgebaut, Puffer bleiben trotzdem.
-// Gespeichert (localStorage "editor:<repo>", JSON, try/catch): layout, active, expanded, pin, url, wpf, lsp, noLsp, run, preview.
+// Gespeichert (localStorage "editor:<repo>", JSON, try/catch): layout, active, expanded, pin, url, wpf, lsp, noLsp, preview.
 // Ungespeicherte Inhalte ueberleben keinen Neustart der App.
 import { t } from "./i18n.ts";
 import { confirm } from "./confirm.svelte";
@@ -10,7 +10,6 @@ import {
   FILES,
   PREVIEW,
   PROBLEMS,
-  RUN,
   SEARCH,
   activate,
   closePanel,
@@ -33,8 +32,6 @@ import { record } from "./history.ts";
 import { KONFLIKT, fs, isBinaryImage, previewAllow } from "./files.ts";
 import { moved, pushNav, under, verdict, type Spot } from "./editor.logic.ts";
 import { follow, touch } from "./mru.logic.ts";
-import { pushRunState, redetect, run as runOf, runStop } from "./run.svelte.ts";
-import { BUILTIN, type CustomRun, type Profile } from "./run.logic.ts";
 // Zirkulaer (lsp.svelte.ts nutzt open/peek/setText): beide Seiten greifen erst zur Laufzeit zu, nie auf Modulebene.
 import { closed, disk, formatFile, stop as stopLsp } from "./lsp.svelte.ts";
 import { pushEditor } from "./ide.svelte.ts";
@@ -82,13 +79,6 @@ export type RepoEditor = {
   lsp: boolean;
   /** "Nicht fuer dieses Projekt": Rueckfrage zum Language-Server nicht mehr zeigen. */
   noLsp: boolean;
-  /** Zuletzt gewaehltes Startziel der Run-Leiste (RunConfig.label); null = Vorauswahl. */
-  run: string | null;
-  /** Gewaehltes Build-Profil (Profile.name) und die eigenen Profile dieses Projekts. */
-  profile: string;
-  profiles: Profile[];
-  /** Eigene Startziele dieses Projekts (Befehlszeile), zusaetzlich zu den erkannten. */
-  custom: CustomRun[];
   /** Aufgeklappte Ordner im Baum. */
   expanded: string[];
   /** mtime der beobachteten Ordner ("" = Projektordner + expanded). Aendert sich ein Wert, liest der Baum den Ordner neu. */
@@ -129,9 +119,9 @@ const NEVER = "\0";
 
 function persist(s: RepoEditor) {
   try {
-    const { layout, parked, active, expanded, pin, preview, url, wpf, lsp, noLsp, run, profile, profiles, custom } = s;
+    const { layout, parked, active, expanded, pin, preview, url, wpf, lsp, noLsp } = s;
     // v = Format-Version; fehlt v, ist es Version 0 (gleiche Form, nur ohne parked).
-    localStorage.setItem(`editor:${s.repo}`, JSON.stringify({ v: 1, layout, parked, active, expanded, pin, preview, url, wpf, lsp, noLsp, run, profile, profiles, custom }));
+    localStorage.setItem(`editor:${s.repo}`, JSON.stringify({ v: 1, layout, parked, active, expanded, pin, preview, url, wpf, lsp, noLsp }));
   } catch {
     // Ohne localStorage gilt das Layout nur fuer diese Sitzung.
   }
@@ -224,14 +214,6 @@ export function editor(repo: string): RepoEditor {
     wpf: p.wpf === true,
     lsp: p.lsp === true,
     noLsp: p.noLsp === true,
-    run: str(p.run),
-    profile: str(p.profile) ?? "Debug",
-    profiles: Array.isArray(p.profiles)
-      ? p.profiles.filter((x): x is Profile => typeof x?.name === "string" && Array.isArray(x.args) && x.args.every((a: unknown) => typeof a === "string"))
-      : [],
-    custom: Array.isArray(p.custom)
-      ? p.custom.filter((x): x is CustomRun => typeof x?.name === "string" && typeof x.dir === "string" && typeof x.command === "string")
-      : [],
     expanded: Array.isArray(p.expanded) ? p.expanded.filter((d) => typeof d === "string") : [],
     dirs: {},
     error: "",
@@ -363,13 +345,9 @@ export async function close(repo: string, path: string, force = false): Promise<
 export async function closeTab(repo: string, panel: PanelId): Promise<boolean> {
   const path = panelPath(panel);
   if (path !== null) return close(repo, path);
-  // Schliessen stoppt den Prozess (s. u.): nicht ohne Rueckfrage.
-  if (panel === RUN && runOf(repo).busy && !(await confirm(t("Laufende Prozesse stoppen?"), t("Stoppen")))) return false;
   const s = editor(repo);
   s.layout = closePanel(s.layout, panel);
   persist(s);
-  // Laeuft etwas, ist die Ausgabe im Layout: ohne sie gaebe es keinen Stopp-Knopf mehr.
-  if (panel === RUN) void runStop(repo);
   return true;
 }
 
@@ -402,7 +380,6 @@ export async function save(repo: string, path?: string, force = false): Promise<
     f.conflict = null;
     s.error = "";
     void disk(repo, p);
-    redetect(repo, p);
     return true;
   } catch (e) {
     if (String(e) === KONFLIKT) {
@@ -554,12 +531,11 @@ export function focus(repo: string, panel: PanelId): void {
 /**
  * "files", "preview", "search" bzw. "problems" ein-/ausblenden. Neu: files an die linke, preview an die rechte
  * Kante des Layouts, search als Tab neben files (wie die Seitenleiste in VS Code), ohne files an die linke Kante;
- * problems als Tab neben der Ausgabe, ohne sie unter die main-Gruppe (wie das Panel unten in VS Code).
+ * problems unter die main-Gruppe (wie das Panel unten in VS Code).
  */
 export function togglePanel(repo: string, panel: "files" | "preview" | "search" | "problems"): void {
   const s = editor(repo);
   const files = groupOf(s.layout, FILES)?.id;
-  const run = groupOf(s.layout, RUN)?.id;
   const g = groupOf(s.layout, panel);
   // A panel hidden behind another tab comes to the front instead of closing.
   s.layout = g
@@ -569,9 +545,7 @@ export function togglePanel(repo: string, panel: "files" | "preview" | "search" 
     : panel === SEARCH && files
       ? openPanel(s.layout, panel, files)
       : panel === PROBLEMS
-        ? run
-          ? openPanel(s.layout, panel, run)
-          : splitAt(s.layout, panel, mainGroup(s.layout).id, "bottom")
+        ? splitAt(s.layout, panel, mainGroup(s.layout).id, "bottom")
         : splitAt(s.layout, panel, null, panel === PREVIEW ? "right" : "left");
   persist(s);
 }
@@ -584,8 +558,6 @@ export function resetLayout(repo: string): void {
   if (s.active !== null) layout = activate(layout, filePanel(s.active));
   s.layout = layout;
   persist(s);
-  // Das Standardlayout hat keine Ausgabe.
-  void runStop(repo);
 }
 
 /** Ordner im Baum auf-/zuklappen und speichern. */
@@ -615,34 +587,6 @@ export function setPin(repo: string, path: string | null): void {
 export function setUrl(repo: string, url: string): void {
   const s = editor(repo);
   s.url = url;
-  persist(s);
-}
-
-/** Startziel der Run-Leiste merken und speichern. */
-export function setRun(repo: string, label: string): void {
-  const s = editor(repo);
-  s.run = label;
-  persist(s);
-}
-
-/** Build-Profil waehlen bzw. die eigenen Profile ersetzen und speichern. */
-export function setProfile(repo: string, name: string): void {
-  const s = editor(repo);
-  s.profile = name;
-  persist(s);
-}
-
-export function setProfiles(repo: string, list: Profile[]): void {
-  const s = editor(repo);
-  s.profiles = list;
-  if (![...BUILTIN, ...list].some((p) => p.name === s.profile)) s.profile = "Debug";
-  persist(s);
-}
-
-/** Eigene Startziele ersetzen und speichern. */
-export function setCustom(repo: string, list: CustomRun[]): void {
-  const s = editor(repo);
-  s.custom = list;
   persist(s);
 }
 
@@ -775,16 +719,12 @@ export function isDirty(repo?: string): boolean {
 export async function drop(repo: string, force = false): Promise<boolean> {
   if (!store.has(repo)) return true;
   if (!force && isDirty(repo) && !(await confirm(t("Ungespeicherte Änderungen im Editor verwerfen?"), t("Verwerfen")))) return false;
-  void runStop(repo);
-  redetect(repo);
   stopLsp(repo);
   for (const key of [...snapshots.keys()]) if (key.startsWith(snapKey(repo, ""))) snapshots.delete(key);
   store.delete(repo);
   unwatch.get(repo)?.();
   unwatch.delete(repo);
   pushEditor(repo, null);
-  // Ohne Editor-Store schickt der Push null (auch wenn ein Lauf danach noch endet).
-  pushRunState(repo);
   previewAllow(repo, false).catch(() => {});
   count++;
   return true;

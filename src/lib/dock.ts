@@ -2,7 +2,7 @@
 // Reine Funktionen ohne DOM und ohne Importe, damit `node --test src/lib/dock.test.ts` sie direkt laedt.
 // Alle Funktionen liefern einen NEUEN Baum und veraendern die Eingabe nicht (Layout liegt in $state.raw).
 
-/** "files", "preview", "run", "problems", "search" oder "file:<repo-relativer Pfad>". */
+/** "files", "preview", "problems", "search" oder "file:<repo-relativer Pfad>". */
 export type PanelId = string;
 
 export type Group = {
@@ -32,7 +32,6 @@ export type Edge = "left" | "right" | "top" | "bottom";
 
 export const FILES: PanelId = "files";
 export const PREVIEW: PanelId = "preview";
-export const RUN: PanelId = "run";
 export const PROBLEMS: PanelId = "problems";
 export const SEARCH: PanelId = "search";
 export const filePanel = (path: string): PanelId => `file:${path}`;
@@ -267,7 +266,7 @@ export function edgeAt(x: number, y: number, w: number, h: number): Edge | null 
 const extraPanels = new Set<PanelId>();
 export const registerPanel = (panel: PanelId) => void extraPanels.add(panel);
 const isKnown = (t: PanelId) =>
-  [FILES, PREVIEW, RUN, PROBLEMS, SEARCH].includes(t) || extraPanels.has(t) || !!panelPath(t);
+  [FILES, PREVIEW, PROBLEMS, SEARCH].includes(t) || extraPanels.has(t) || !!panelPath(t);
 
 /** Unbekannte (noch nicht angemeldete) Panels, die aus dem Baum genommen wurden: Panel -> Gruppen-ID, in der sie lagen. */
 export type Parked = Record<PanelId, string>;

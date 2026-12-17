@@ -3,8 +3,8 @@
 //!   Edits als Diff zum Annehmen/Ablehnen in der App, Auswahl im Editor als Kontext, @-Erwaehnung,
 //!   Diagnostics der Language-Server (src/lsp.rs).
 //! - MCP ueber HTTP fuer das Modell (eingebaute Mod, .claude-plugin/plugin.json): git und GitHub/GitLab-API
-//!   mit dem Konto aus der App, Datei im Editor zeigen, Language-Server und Run-Panel des Editors
-//!   (lsp/run, ausgefuehrt im Frontend: agent.svelte.ts). Token bleiben im Schluesselbund.
+//!   mit dem Konto aus der App, Datei im Editor zeigen, Language-Server des Editors
+//!   (lsp, ausgefuehrt im Frontend: agent.svelte.ts). Token bleiben im Schluesselbund.
 //!
 //! Protokoll nachgebaut nach der VS-Code-Extension; die CLI ruft openDiff/close_tab/closeAllDiffTabs
 //! selbst, getDiagnostics vor/nach Edits und als Tool mcp__ide__getDiagnostics fuers Modell.
@@ -270,23 +270,7 @@ pub fn ide_editor_state(repo: String, state: Value) {
     }
 }
 
-/// Letzte Run-Ausgabe je Projekt fuer das Tool run_state; Text, weil das Frontend ihn fertig formatiert.
-static RUNS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
-
-fn runs() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
-    RUNS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Vom Frontend (run.svelte.ts pushRunState); None = nichts mehr zu zeigen.
-#[tauri::command]
-pub fn ide_run_state(repo: String, state: Option<String>) {
-    match state {
-        Some(s) => runs().insert(repo, s),
-        None => runs().remove(&repo),
-    };
-}
-
-/// Editor tools (lsp, run) run in the frontend: request out per event "ide-ask", answer via ide_answer.
+/// Editor tools (lsp) run in the frontend: request out per event "ide-ask", answer via ide_answer.
 type Answer = oneshot::Sender<Result<String, String>>;
 static ASKS: Mutex<Vec<(u64, Answer)>> = Mutex::new(Vec::new());
 
@@ -308,7 +292,7 @@ async fn ask<R: Runtime>(ctx: &Ctx<R>, tool: &str, args: &Value) -> Result<Strin
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     asks().push((id, tx));
     let sent = ctx.app.emit("ide-ask", json!({ "id": id, "repo": ctx.repo, "tool": tool, "args": args }));
-    // Run start may build the project and ask the user (missing SDK): generous, but never forever.
+    // A language server may need a while to start: generous, but never forever.
     let r = match sent {
         Ok(()) => tokio::time::timeout(std::time::Duration::from_secs(300), rx).await.ok().and_then(Result::ok),
         Err(_) => None,
@@ -550,32 +534,11 @@ fn tools<R: Runtime>(ctx: &Ctx<R>) -> Value {
             }), &["operation"]),
         },
         {
-            "name": "run",
-            "description": tr!("Startziele des Run-Panels von L'Atelier de Claude (package.json-Scripts, .NET-Projekte, Cargo, eigene). \
-                list, start/restart/stop (config = Label aus list, sonst das gewählte), output (letzte Zeilen; auch run_state). Startet Projektcode.",
-                "Run targets of the L'Atelier de Claude run panel (package.json scripts, .NET projects, Cargo, custom). \
-                list, start/restart/stop (config = label from list, else the selected one), output (latest lines; also run_state). Starts project code."),
-            "inputSchema": obj(json!({
-                "action": { "type": "string", "enum": ["list", "start", "restart", "stop", "output"] },
-                "config": { "type": "string" },
-            }), &["action"]),
-            "annotations": { "destructiveHint": true },
-        },
-        {
             "name": "editor_state",
             "description": tr!("Offene Dateien im Editor (dirty/conflict), aktive Datei und Auswahl. Bei Fragen zur offenen Datei/Auswahl aufrufen; \
                 vor Edits prüfen, ob die Datei ungespeichert ist.",
                 "Open files in the editor (dirty/conflict), active file and selection. Call for questions about the open file/selection; \
                 before edits check whether the file is unsaved."),
-            "inputSchema": obj(json!({}), &[]),
-            "annotations": { "readOnlyHint": true },
-        },
-        {
-            "name": "run_state",
-            "description": tr!("Letzte Ausgabe des Run-Panels (Befehl, Status, exit, 200 Zeilen ohne ANSI). \
-                Vor dem Fragen nach Logs aufrufen.",
-                "Latest output of the run panel (command, status, exit, 200 lines without ANSI). \
-                Call before asking for logs."),
             "inputSchema": obj(json!({}), &[]),
             "annotations": { "readOnlyHint": true },
         },
@@ -637,9 +600,8 @@ async fn call<R: Runtime>(ctx: &Ctx<R>, name: &str, a: &Value) -> Result<Vec<Val
             let r = crate::git::blocking(move || Ok(crate::images::clean(&crate::activity::config_dir(), days, sid.as_deref()))).await?;
             crate::images::summary(&r)
         }
-        "lsp" | "run" => ask(ctx, name, a).await?,
+        "lsp" => ask(ctx, name, a).await?,
         "editor_state" => editors().get(&ctx.repo).map_or_else(|| tr!("Editor für dieses Projekt nicht geöffnet.", "Editor not open for this project."), Value::to_string),
-        "run_state" => runs().get(&ctx.repo).cloned().unwrap_or_else(|| tr!("Kein Run für dieses Projekt.", "No run for this project.")),
         _ => return Err(tr!("Tool unbekannt: {name}", "Unknown tool: {name}")),
     };
     Ok(vec![text(&clip(&out))])
@@ -747,25 +709,12 @@ mod tests {
             assert!(r.contains(r#"\"dirty\":true"#) && r.contains("startLine") && !r.contains("fremd"), "{r}");
             ide_editor_state(repo_s.clone(), Value::Null);
             assert!(es().await.contains("nicht geöffnet"));
-            assert!(list.contains("\"run_state\""), "{list}");
-            let rs = || post(&http_port, &bearer, call(5, "run_state", json!({})));
-            assert!(rs().await.contains("Kein Run für dieses Projekt."));
-            ide_run_state("/anderes-repo".into(), Some("fremd-log".into()));
-            assert!(rs().await.contains("Kein Run"));
-            ide_run_state(repo_s.clone(), Some("$ npm test\nexit 1".into()));
-            let r = rs().await;
-            assert!(r.contains("npm test") && !r.contains("fremd"), "{r}");
-            ide_run_state(repo_s.clone(), None);
-            assert!(rs().await.contains("Kein Run"));
-
             // Editor tools go to the frontend ("ide-ask") and come back via ide_answer, errors as isError.
-            assert!(list.contains("\"lsp\"") && !list.contains("\"debugger\"") && list.contains("\"run\""), "{list}");
+            assert!(list.contains("\"lsp\"") && !list.contains("\"debugger\"") && !list.contains("\"run\""), "{list}");
             app.listen_any("ide-ask", |e| {
                 let p: Value = serde_json::from_str(e.payload()).unwrap();
-                ide_answer(p["id"].as_u64().unwrap(), p["tool"] == "run", format!("{}:{}", p["tool"].as_str().unwrap(), p["args"]["action"].as_str().unwrap_or("")));
+                ide_answer(p["id"].as_u64().unwrap(), false, format!("{}:{}", p["tool"].as_str().unwrap(), p["args"]["action"].as_str().unwrap_or("")));
             });
-            let r = post(&http_port, &bearer, call(6, "run", json!({ "action": "list" }))).await;
-            assert!(r.contains("run:list") && !r.contains("isError"), "{r}");
             let r = post(&http_port, &bearer, call(7, "lsp", json!({ "action": "state" }))).await;
             assert!(r.contains("lsp:state") && r.contains("\"isError\":true"), "{r}");
             assert!(asks().is_empty());

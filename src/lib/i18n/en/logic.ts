@@ -18,7 +18,6 @@ export default {
   // confirm
   Fortfahren: "Continue",
   "Sicher?": "Are you sure?",
-  "Gestoppt.": "Stopped.",
   // editor.logic
   Strg: "Ctrl",
   Umschalt: "Shift",
@@ -27,8 +26,6 @@ export default {
   // editor
   "Ungespeicherte Änderungen in „{name}“ verwerfen?": "Discard unsaved changes in “{name}”?",
   Verwerfen: "Discard",
-  "Laufende Prozesse stoppen?": "Stop running processes?",
-  Stoppen: "Stop",
   "Vor dem Speichern": "Before saving",
   Gespeichert: "Saved",
   "Vor externer Änderung": "Before external change",
@@ -108,14 +105,7 @@ export default {
   "Nachricht ist leer.": "Message is empty.",
   // run
   läuft: "running",
-  gestoppt: "stopped",
-  beendet: "ended",
-  "Ausgabe von `{label}` ({state}), letzte {n} Zeilen:": "Output of `{label}` ({state}), last {n} lines:",
-  "Nichts zum Starten gefunden (package.json-Script, startbares .csproj/.fsproj, Cargo.toml).":
-    "Nothing to run found (package.json script, runnable .csproj/.fsproj, Cargo.toml).",
   Installieren: "Install",
-  "Vor dem Start fehlt:": "Missing before start:",
-  "{label} stoppen?": "Stop {label}?",
   // workflow
   "Phase {n}": "Phase {n}",
   "kein gültiges JSON": "not valid JSON",
