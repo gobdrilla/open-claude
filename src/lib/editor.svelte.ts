@@ -24,11 +24,12 @@ import {
   openPanel,
   panelPath,
   panels,
-  parse,
   renamePanel,
+  restore,
   splitAt,
   type Layout,
   type PanelId,
+  type Parked,
 } from "./dock.ts";
 import { record } from "./history.ts";
 import { KONFLIKT, fs, isBinaryImage, previewAllow } from "./files.ts";
@@ -68,6 +69,8 @@ export type RepoEditor = {
   repo: string;
   /** Wird immer als Ganzes ersetzt (setLayout), nie veraendert. */
   layout: Layout;
+  /** Unbekannte Panels (z. B. ausgeschaltetes Plugin) samt Gruppe; kehren zurueck, sobald sie bekannt sind. */
+  parked: Parked;
   /** Geladene Dateien nach Pfad. Ein Datei-Panel ohne Eintrag hier laedt noch. */
   files: Record<string, OpenFile>;
   /** Zuletzt aktivierte Datei: Ziel von Strg+S, Markierung im Baum, Quelle der Vorschau. Neue Dateien oeffnen in ihrer Gruppe. */
@@ -131,8 +134,9 @@ const NEVER = "\0";
 
 function persist(s: RepoEditor) {
   try {
-    const { layout, active, expanded, pin, preview, url, wpf, lsp, noLsp, run, profile, profiles, custom } = s;
-    localStorage.setItem(`editor:${s.repo}`, JSON.stringify({ layout, active, expanded, pin, preview, url, wpf, lsp, noLsp, run, profile, profiles, custom }));
+    const { layout, parked, active, expanded, pin, preview, url, wpf, lsp, noLsp, run, profile, profiles, custom } = s;
+    // v = Format-Version; fehlt v, ist es Version 0 (gleiche Form, nur ohne parked).
+    localStorage.setItem(`editor:${s.repo}`, JSON.stringify({ v: 1, layout, parked, active, expanded, pin, preview, url, wpf, lsp, noLsp, run, profile, profiles, custom }));
   } catch {
     // Ohne localStorage gilt das Layout nur fuer diese Sitzung.
   }
@@ -191,7 +195,7 @@ const openPaths = (s: RepoEditor) => panels(s.layout).flatMap((p) => panelPath(p
 const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 /**
- * Zustand des Projekts; beim ersten Aufruf aus localStorage wiederhergestellt (Layout ueber dock.parse) und
+ * Zustand des Projekts; beim ersten Aufruf aus localStorage wiederhergestellt (Layout und geparkte Panels ueber dock.restore) und
  * previewAllow(repo) gerufen. Die Datei-Panels des Layouts laden im Hintergrund; nicht lesbare werden geschlossen.
  * Das Ergebnis ist reaktiv ($state) und pro Repo immer dasselbe Objekt.
  */
@@ -208,13 +212,15 @@ export function editor(repo: string): RepoEditor {
     // Kaputter oder fehlender Eintrag: Standardlayout.
   }
   const str = (v: unknown) => (typeof v === "string" ? v : null);
-  const layout = parse(p.layout ? JSON.stringify(p.layout) : null);
+  // Format v: fehlt = Version 0 (gleiche Form, nur ohne parked); wird mit dem naechsten Speichern v 1.
+  const { layout, parked } = restore(p.layout ? JSON.stringify(p.layout) : null, p.parked);
   const paths = panels(layout).flatMap((x) => panelPath(x) ?? []);
   const active = str(p.active);
   const preview = str(p.preview);
   const s: RepoEditor = $state({
     repo,
     layout,
+    parked,
     files: {},
     active: active !== null && paths.includes(active) ? active : (paths[0] ?? null),
     pin: str(p.pin),

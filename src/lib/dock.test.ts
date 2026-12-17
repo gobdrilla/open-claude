@@ -14,6 +14,8 @@ import {
   openPanel,
   panels,
   parse,
+  registerPanel,
+  restore,
   renamePanel,
   resize,
   splitAt,
@@ -268,10 +270,6 @@ test("parse: Muell faellt auf das Standardlayout zurueck", () => {
     JSON.stringify(s({ children: [g(), g()] })), // doppelte ID, zwei main
     JSON.stringify(s({ children: [g({ tabs: ["a"], active: "a" }), g({ id: "g2", main: undefined, tabs: ["a"], active: "a" })] })),
     JSON.stringify(s({ children: [g(), null] })),
-    // Unbekannte Panels wuerden als namenlose Datei-Tabs gezeichnet.
-    JSON.stringify(g({ tabs: ["foo"], active: "foo" })),
-    JSON.stringify(g({ tabs: ["file:"], active: "file:" })),
-    JSON.stringify(g({ tabs: [""], active: "" })),
   ];
   for (const text of garbage) assert.deepEqual(parse(text as string | null), defaultLayout(), String(text));
 });
@@ -299,6 +297,39 @@ test("parse: gueltiges kommt normalisiert und ohne fremde Felder zurueck", () =>
   // Suche als Tab neben den Dateien.
   const se = openPanel(pr, "search", "g1");
   assert.deepEqual(tabs(parse(JSON.stringify(se))), ["g1 files search", "g2", "g3 run problems"]);
+});
+
+test("restore: unbekanntes Panel bleibt aussen vor, Rest des Layouts bleibt, Panel ist geparkt", () => {
+  const l = openPanel(splitAt(abc(), c, "g2", "bottom"), "plugin:a", "g1");
+  const r = restore(JSON.stringify(l));
+  assert.deepEqual(r.layout, closePanel(l, "plugin:a"));
+  assert.deepEqual(r.parked, { "plugin:a": "g1" });
+  // Muell-Tabs fallen weg (kein namenloser Datei-Tab, nicht geparkt); war ein unbekanntes Panel active, wird ersetzt.
+  const j = JSON.parse(JSON.stringify(l));
+  j.children[0].tabs.push("", "file:");
+  j.children[0].active = "plugin:a";
+  const m = restore(JSON.stringify(j));
+  assert.deepEqual(m.parked, { "plugin:a": "g1" });
+  assert.ok(!panels(m.layout).includes("") && !panels(m.layout).includes("file:"));
+  assert.equal(groupOf(m.layout, "files")!.active, "files");
+  // Verworfenes Layout hinterlaesst nichts in parked.
+  assert.deepEqual(restore(JSON.stringify({ kind: "group", id: "g1", tabs: ["plugin:x"], active: "plugin:x" })).parked, {});
+});
+
+test("restore: geparktes Panel kehrt in seine Gruppe zurueck, sobald es bekannt ist (Gruppe weg: main)", () => {
+  const l = openPanel(defaultLayout(), "plugin:b", "g1");
+  const first = restore(JSON.stringify(l));
+  registerPanel("plugin:b");
+  const back = restore(JSON.stringify(first.layout), first.parked);
+  assert.deepEqual(tabs(back.layout), tabs(l));
+  assert.deepEqual(back.parked, {});
+  assert.deepEqual(tabs(restore(JSON.stringify(defaultLayout()), { "plugin:b": "g9" }).layout), ["g1 files", "g2 plugin:b"]);
+});
+
+test("restore: kaputte Struktur faellt auf default, auch mit unbekanntem Panel; ohne Versionsfeld gespeichertes parked fehlt = leer", () => {
+  assert.deepEqual(restore(JSON.stringify({ kind: "group", id: "g1", tabs: ["plugin:c"], active: "plugin:c" })).layout, defaultLayout());
+  assert.deepEqual(restore("{").layout, defaultLayout());
+  assert.deepEqual(restore(JSON.stringify(defaultLayout()), undefined).parked, {});
 });
 
 test("keine Funktion veraendert ihre Eingabe", () => {

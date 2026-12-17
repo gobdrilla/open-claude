@@ -265,12 +265,28 @@ export function edgeAt(x: number, y: number, w: number, h: number): Edge | null 
   return d < 0.25 ? edge : null;
 }
 
+/** Zusaetzlich bekannte Panels (z. B. von Plugins angemeldet); die festen Konstanten und Datei-Panels sind immer bekannt. */
+const extraPanels = new Set<PanelId>();
+export const registerPanel = (panel: PanelId) => void extraPanels.add(panel);
+const isKnown = (t: PanelId) =>
+  [FILES, PREVIEW, TESTS, RUN, PROBLEMS, SEARCH, DEBUG].includes(t) || extraPanels.has(t) || !!panelPath(t);
+
+/** Unbekannte (noch nicht angemeldete) Panels, die aus dem Baum genommen wurden: Panel -> Gruppen-ID, in der sie lagen. */
+export type Parked = Record<PanelId, string>;
+
 /**
  * Layout aus localStorage (JSON) lesen; wirft nie. Bei null, kaputtem JSON oder verletzten Invarianten (falsche Typen,
- * sizes nicht endlich/<= 0/falsche Laenge, doppelte Gruppen-IDs oder Panels, unbekannte Panels, active nicht in tabs,
+ * sizes nicht endlich/<= 0/falsche Laenge, doppelte Gruppen-IDs oder Panels, active nicht in tabs,
  * nicht genau eine main-Gruppe) kommt defaultLayout(). Gueltiges wird normalisiert, unbekannte Felder fallen weg.
+ * Unbekannte Panels kippen das Layout nicht: sie werden aus den Tabs genommen und in `parked` mit ihrer Gruppe gemerkt;
+ * `parkedIn` (vom letzten Speichern) bringt Panels zurueck, die inzwischen bekannt sind (Gruppe weg: main-Gruppe).
  */
-export function parse(text: string | null): Layout {
+export function restore(text: string | null, parkedIn: unknown = {}): { layout: Layout; parked: Parked } {
+  const old: Parked = {};
+  if (parkedIn && typeof parkedIn === "object")
+    for (const [k, v] of Object.entries(parkedIn)) if (typeof v === "string") old[k] = v;
+  // Neue Eintraege erst nach erfolgreicher Pruefung uebernehmen: ein verworfenes Layout hinterlaesst nichts in parked.
+  const fresh: Parked = {};
   try {
     const ids = new Set<string>();
     const seen = new Set<PanelId>();
@@ -283,13 +299,18 @@ export function parse(text: string | null): Layout {
         if (typeof n.id !== "string" || ids.has(n.id) || !Array.isArray(n.tabs)) bad();
         ids.add(n.id);
         for (const t of n.tabs) {
-          if (typeof t !== "string" || seen.has(t) || (![FILES, PREVIEW, TESTS, RUN, PROBLEMS, SEARCH, DEBUG].includes(t) && !panelPath(t))) bad();
+          if (typeof t !== "string" || seen.has(t)) bad();
           seen.add(t);
         }
         if (n.tabs.length ? !n.tabs.includes(n.active) : n.active !== null) bad();
         if (n.main !== undefined && n.main !== true) bad();
         if (n.main) mains++;
-        return copy(n);
+        const g = copy(n) as Group;
+        // "" und "file:" sind Muell, nicht parken.
+        for (const t of n.tabs) if (!isKnown(t) && t !== "" && t !== "file:") fresh[t] = n.id;
+        g.tabs = g.tabs.filter(isKnown);
+        if (g.active !== null && !g.tabs.includes(g.active)) g.active = g.tabs[0] ?? null;
+        return g;
       }
       if (n?.kind !== "split" || (n.axis !== "x" && n.axis !== "y")) bad();
       if (!Array.isArray(n.children) || !Array.isArray(n.sizes) || n.children.length < 2) bad();
@@ -298,8 +319,21 @@ export function parse(text: string | null): Layout {
       return { kind: "split", axis: n.axis, children: n.children.map(check), sizes: [...n.sizes] };
     };
     const root = check(JSON.parse(text ?? "null"));
-    return mains === 1 ? normalize(root) : defaultLayout();
+    if (mains !== 1) return { layout: defaultLayout(), parked: old };
+    const parked = { ...old, ...fresh };
+    for (const [panel, group] of Object.entries(parked)) {
+      if (!isKnown(panel)) continue;
+      delete parked[panel];
+      if (seen.has(panel)) continue;
+      const g = groups(root).find((g) => g.id === group) ?? mainGroup(root);
+      g.tabs.push(panel);
+      g.active ??= panel;
+    }
+    return { layout: normalize(root), parked };
   } catch {
-    return defaultLayout();
+    return { layout: defaultLayout(), parked: old };
   }
 }
+
+/** restore() ohne geparkte Panels. */
+export const parse = (text: string | null): Layout => restore(text).layout;
