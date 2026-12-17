@@ -14,11 +14,13 @@ import {
   openPanel,
   panels,
   parse,
+  reconcile,
   registerPanel,
   restore,
   renamePanel,
   resize,
   splitAt,
+  unregisterPanel,
   type Edge,
   type Layout,
   type Node,
@@ -323,6 +325,36 @@ test("restore: geparktes Panel kehrt in seine Gruppe zurueck, sobald es bekannt 
   assert.deepEqual(tabs(back.layout), tabs(l));
   assert.deepEqual(back.parked, {});
   assert.deepEqual(tabs(restore(JSON.stringify(defaultLayout()), { "plugin:b": "g9" }).layout), ["g1 files", "g2 plugin:b"]);
+});
+
+test("reconcile: Plugin aus parkt das Panel zur Laufzeit, an holt es zurueck (eigene Gruppe: an die Stelle seiner area, sonst in die alte Gruppe)", () => {
+  const [solo, tab] = ["plugin:t/solo", "plugin:t/tab"];
+  registerPanel(solo, "right");
+  registerPanel(tab, "bottom");
+  // solo in eigener Gruppe rechts, tab neben den Dateien in g1.
+  const l = openPanel(splitAt(abc(), solo, null, "right"), tab, "g1");
+  const before = tabs(l);
+  assert.equal(reconcile(l, {}).changed, false);
+
+  unregisterPanel(solo);
+  unregisterPanel(tab);
+  const off = reconcile(l, {});
+  valid(off.layout);
+  assert.ok(off.changed);
+  assert.deepEqual(panels(off.layout), ["files", a, b, c]);
+  assert.deepEqual(off.parked, { [solo]: "g3", [tab]: "g1" });
+  assert.equal(reconcile(off.layout, off.parked).changed, false, "zweites Mal: nichts zu tun");
+
+  registerPanel(solo, "right");
+  registerPanel(tab, "bottom");
+  const on = reconcile(off.layout, off.parked);
+  valid(on.layout);
+  assert.deepEqual(on.parked, {});
+  assert.equal(groupOf(on.layout, tab)?.id, "g1", "alte Gruppe da: dort");
+  assert.deepEqual(tabs(on.layout).sort(), before.sort(), "Gruppe war weg: neue Gruppe rechts, wie vorher");
+  assert.equal(((on.layout as Split).children.at(-1) as { tabs: string[] }).tabs[0], solo);
+  unregisterPanel(solo);
+  unregisterPanel(tab);
 });
 
 test("restore: kaputte Struktur faellt auf default, auch mit unbekanntem Panel; ohne Versionsfeld gespeichertes parked fehlt = leer", () => {

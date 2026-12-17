@@ -1,13 +1,14 @@
 <script lang="ts">
   // Strg+P: Datei des Projekts per Fuzzy-Suche oeffnen. Die Liste kommt bei jedem Oeffnen frisch (git ls-files, ohne Git alle Dateien).
   // Praefix "@": Symbole der aktiven Datei (Strg+Umschalt+O), "#": Symbole im Projekt (Strg+T), beides ueber laufende Language-Server.
-  // ":": go to line in the active file (Strg+G).
+  // ":": go to line in the active file (Strg+G). ">": Befehle der Erweiterungen (Strg+Umschalt+P).
   import { Command, fileIcon } from "$lib/atelier-ui";
   import { fuzzy } from "$lib/fuzzy";
   import { fs } from "$lib/files";
   import { editor, open as openFile } from "$lib/editor.svelte";
   import { documentSymbols, workspaceSymbols, type SymHit } from "$lib/lsp.svelte";
   import { gotoLabel, parseGoto } from "$lib/gotoline.logic";
+  import { commandList, runCommand, type PaletteCommand } from "$lib/plugins/host.svelte";
   import { t } from "$lib/i18n";
 
   let { repo, open = $bindable(false), initial = "" }: { repo: string; open: boolean; initial?: string } = $props();
@@ -15,7 +16,7 @@
   let files = $state<string[]>([]);
   let query = $state("");
   let syms = $state<SymHit[]>([]);
-  const mode = $derived(query[0] === "@" || query[0] === "#" || query[0] === ":" ? query[0] : "");
+  const mode = $derived(query[0] === "@" || query[0] === "#" || query[0] === ":" || query[0] === ">" ? query[0] : "");
   const active = $derived(editor(repo).active);
   const target = $derived(mode === ":" && active ? parseGoto(query) : null);
 
@@ -66,6 +67,18 @@
       .map((h) => h.s);
   });
 
+  const cmdHits = $derived.by(() => {
+    if (mode !== ">") return [];
+    const q = query.slice(1).trim();
+    return commandList()
+      .flatMap((c) => {
+        const m = fuzzy(`${c.title} ${c.plugin}`, q);
+        return m ? [{ c, score: m.score }] : [];
+      })
+      .sort((a, b) => b.score - a.score)
+      .map((h) => h.c);
+  });
+
   // ponytail: jede Eingabe sucht linear ueber alle Dateien; bei sehr grossen Repos entprellen oder in Rust suchen.
   const hits = $derived.by(() => {
     const q = query.trim();
@@ -93,6 +106,11 @@
     if (active) openFile(repo, active, t.line, t.col, true);
   }
 
+  function pickCmd(c: PaletteCommand) {
+    open = false;
+    void runCommand(c.pluginId, c.id);
+  }
+
   function pickSym(s: SymHit) {
     open = false;
     openFile(repo, s.path, s.line, s.col, s.path === active);
@@ -100,10 +118,12 @@
 </script>
 
 <Command.Dialog bind:open shouldFilter={false} title={t("Datei öffnen")} description={t("Datei im Projekt suchen")}>
-  <Command.Input bind:value={query} placeholder={t("Datei suchen (@ Symbol, # im Projekt, : Zeile)")} />
+  <Command.Input bind:value={query} placeholder={t("Datei suchen (> Befehl, @ Symbol, # im Projekt, : Zeile)")} />
   <Command.List>
     <Command.Empty>
-      {mode === ":"
+      {mode === ">"
+        ? t("Keine Befehle (Erweiterung eingeschaltet?)")
+        : mode === ":"
         ? active
           ? t("Zeilennummer eingeben, z. B. :42 oder :42:7")
           : t("Keine Datei geöffnet.")
@@ -117,6 +137,12 @@
         <span class="text-muted-foreground min-w-0 flex-1 truncate text-ui">{active}</span>
       </Command.Item>
     {/if}
+    {#each cmdHits as c (c.pluginId + "." + c.id)}
+      <Command.Item value={`cmd:${c.pluginId}.${c.id}`} onSelect={() => pickCmd(c)}>
+        <span class="truncate">{c.title}</span>
+        <span class="text-muted-foreground min-w-0 flex-1 truncate text-ui">{c.plugin}</span>
+      </Command.Item>
+    {/each}
     {#each symHits as s, i (i)}
       <Command.Item value={`${i}:${s.path}:${s.line}:${s.name}`} onSelect={() => pickSym(s)}>
         <span class="truncate">{s.name}</span>

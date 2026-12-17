@@ -34,6 +34,7 @@
   import ThemeEditor from "$lib/components/theme/ThemeEditor.svelte";
   import { themeEditor } from "$lib/themes.svelte";
   import { initExtensions } from "$lib/extensions.svelte";
+  import { initPlugins } from "$lib/plugins/host.svelte";
   import { ContextMenu, DropdownMenu } from "bits-ui";
   import Notice from "$lib/components/Notice.svelte";
   import TerminalIcon from "@lucide/svelte/icons/terminal";
@@ -587,7 +588,7 @@
     repoGroups = (await store.get<RepoGroup[]>("repoGroups")) ?? [];
     accounts = (await store.get<Account[]>("accounts")) ?? [];
     // Not awaited: the extension scan must not delay the start.
-    initExtensions(store);
+    initExtensions(store).then(initPlugins);
     autostart = await isEnabled().catch(() => false);
     // Linux: Tray-Icons brauchen unter GNOME eine Erweiterung, ohne sie waere das versteckte Fenster weg.
     tray = (await store.get<boolean>("tray")) ?? !navigator.userAgent.includes("Linux");

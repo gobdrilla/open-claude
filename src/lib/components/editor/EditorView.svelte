@@ -12,6 +12,7 @@
   import FolderTreeIcon from "@lucide/svelte/icons/folder-tree";
   import CircleAlertIcon from "@lucide/svelte/icons/circle-alert";
   import SearchIcon from "@lucide/svelte/icons/search";
+  import BlocksIcon from "@lucide/svelte/icons/blocks";
   import { tick } from "svelte";
   import { FILES, PROBLEMS, SEARCH, activate, groupOf, panelPath, type PanelId } from "$lib/dock";
   import { closeTab, editor, focus, permanent, resetLayout, save, setLayout, togglePanel, watch } from "$lib/editor.svelte";
@@ -23,6 +24,8 @@
   import TabSwitcher from "./TabSwitcher.svelte";
   import ProblemsPane from "./ProblemsPane.svelte";
   import SearchPane from "./SearchPane.svelte";
+  import PluginPane from "./PluginPane.svelte";
+  import { current, keyCommand, panelInfo, plugins, runCommand } from "$lib/plugins/host.svelte";
   import { lsp } from "$lib/lsp.svelte";
   import { problems } from "$lib/lsp.logic";
   import { t } from "$lib/i18n";
@@ -40,11 +43,21 @@
   // Aenderungen von aussen (claude im Terminal) nur verfolgen, solange die Ansicht sichtbar ist.
   $effect(() => watch(repo));
 
+  // Zielprojekt fuer reveal und Einstellungen der Erweiterungen.
+  $effect(() => {
+    current.repo = repo;
+    return () => {
+      if (current.repo === repo) current.repo = null;
+    };
+  });
+
   function info(id: PanelId): TabInfo {
     // Panels close via their toolbar toggle; only file tabs carry an x.
     if (id === FILES) return { title: t("Dateien"), icon: FolderTreeIcon, closable: false };
     if (id === PROBLEMS) return { title: t("Probleme"), icon: CircleAlertIcon, closable: false };
     if (id === SEARCH) return { title: t("Suche"), icon: SearchIcon, closable: false };
+    const pl = panelInfo(id);
+    if (pl) return { title: pl.title, hint: `${pl.title} (${pl.plugin})`, icon: BlocksIcon };
     const path = panelPath(id) ?? "";
     const f = s.files[path];
     // Auf der Platte geloescht, Puffer hat noch Aenderungen: der Tab bleibt und sagt es.
@@ -76,6 +89,7 @@
       const k = e.key.toLowerCase();
       if (k === "f") void findInFiles();
       else if (k === "o") [quickInit, quick] = ["@", true];
+      else if (k === "p") [quickInit, quick] = [">", true];
       else if (k !== "m") return;
       else if (!e.defaultPrevented) togglePanel(repo, "problems");
       e.preventDefault();
@@ -93,7 +107,18 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<!-- Die Kuerzel der Erweiterungen (contributes.keybindings) kommen nach dem Kern: was onKey oder CodeMirror belegt hat, bleibt unangetastet. -->
+<svelte:window
+  onkeydown={(e) => {
+    onKey(e);
+    // Nicht bei AltGr (tippt Zeichen) und nicht, solange ein Dialog den Fokus hat.
+    const skip = e.defaultPrevented || e.getModifierState("AltGraph") || document.activeElement?.closest("[role=dialog]");
+    const cmd = skip ? null : keyCommand(e);
+    if (!cmd) return;
+    e.preventDefault();
+    void runCommand(cmd.pluginId, cmd.id);
+  }}
+/>
 
 <QuickOpen {repo} bind:open={quick} initial={quickInit} />
 <TabSwitcher {repo} />
@@ -105,6 +130,8 @@
     <ProblemsPane {repo} />
   {:else if id === SEARCH}
     <SearchPane {repo} />
+  {:else if panelInfo(id)}
+    <PluginPane {repo} {id} />
   {:else}
     <CodePane {repo} path={panelPath(id) ?? ""} />
   {/if}
@@ -177,6 +204,7 @@
     </DropdownMenu.Root>
   </div>
   <Notice bind:text={() => s.error, (v) => (s.error = v)} />
+  <Notice bind:text={plugins.notice} kind={plugins.noticeKind} />
   <div class="min-h-0 flex-1 p-1">
     <Dock
       layout={s.layout}

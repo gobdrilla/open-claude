@@ -20,9 +20,12 @@ import {
   openPanel,
   panelPath,
   panels,
+  reconcile,
   renamePanel,
   restore,
+  showPanel,
   splitAt,
+  type Area,
   type Layout,
   type PanelId,
   type Parked,
@@ -326,10 +329,15 @@ export async function closeTab(repo: string, panel: PanelId): Promise<boolean> {
   const path = panelPath(panel);
   if (path !== null) return close(repo, path);
   const s = editor(repo);
+  const g = groupOf(s.layout, panel);
+  if (g) lastGroup.set(snapKey(repo, panel), g.id);
   s.layout = closePanel(s.layout, panel);
   persist(s);
   return true;
 }
+
+/** Gruppe, in der ein Panel zuletzt lag, als es geschlossen wurde (nur diese Sitzung): reveal legt es dorthin zurueck. */
+const lastGroup = new Map<string, string>();
 
 /**
  * Speichern (path weggelassen = active). Meldet fs.write KONFLIKT, wird conflict gesetzt und nichts geschrieben.
@@ -519,6 +527,33 @@ export function togglePanel(repo: string, panel: "files" | "search" | "problems"
         ? splitAt(s.layout, panel, mainGroup(s.layout).id, "bottom")
         : splitAt(s.layout, panel, null, "left");
   persist(s);
+}
+
+/**
+ * Plugin an/aus: die bekannten Panels haben sich geaendert. Layouts aller offenen Projekte nachziehen: Panels ausgeschalteter Plugins
+ * verschwinden und landen in parked, die eingeschalteter kehren zurueck (ohne Neustart).
+ */
+export function reconcilePanels(): void {
+  for (const s of store.values()) {
+    const r = reconcile(s.layout, s.parked);
+    if (!r.changed) continue;
+    s.layout = r.layout;
+    s.parked = r.parked;
+    persist(s);
+  }
+}
+
+/** Plugin-Panel zeigen, aktivieren und fokussieren; liegt es nirgends: in die zuletzt genutzte Gruppe, falls es sie noch gibt, sonst an den Rand seiner area. */
+export function revealPanel(repo: string, panel: PanelId, area?: Area): void {
+  const s = editor(repo);
+  const last = lastGroup.get(snapKey(repo, panel));
+  s.layout =
+    !groupOf(s.layout, panel) && last && groups(s.layout).some((g) => g.id === last)
+      ? openPanel(s.layout, panel, last)
+      : showPanel(s.layout, panel, area);
+  persist(s);
+  // Nach dem Rendern: das Panel (PluginPane) existiert erst dann.
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-plugin-pane="${CSS.escape(panel)}"]`)?.focus());
 }
 
 /** "Layout zuruecksetzen": Standardlayout, offene Dateien bleiben als Tabs in der main-Gruppe. */

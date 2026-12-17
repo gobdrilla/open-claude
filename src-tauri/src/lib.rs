@@ -51,6 +51,8 @@ mod workflows;
 mod share;
 // App extensions (declarative manifests).
 mod extensions;
+// Plugins API v2: Ordner, Installieren, Schema plugin://.
+mod plugins;
 #[cfg(test)]
 pub(crate) mod test_util;
 
@@ -782,6 +784,9 @@ pub fn run() {
         .manage(preview::PreviewRoots::default())
         .manage(ide::Ides::<tauri::Wry>::default())
         .manage(lsp::Lsps::default())
+        .register_asynchronous_uri_scheme_protocol("plugin", |ctx, req, responder| {
+            plugins::serve(ctx.app_handle(), req, responder)
+        })
         .register_asynchronous_uri_scheme_protocol("preview", |ctx, req, responder| {
             preview::serve(ctx.app_handle(), req, responder)
         })
@@ -888,6 +893,9 @@ pub fn run() {
             git::git_ext_set,
             extensions::ext_dir,
             extensions::ext_scan,
+            plugins::app_plugins_list,
+            plugins::app_plugin_install,
+            plugins::app_plugin_remove,
             git::git_conflict,
             git::git_resolve,
             git::git_resolve_side,

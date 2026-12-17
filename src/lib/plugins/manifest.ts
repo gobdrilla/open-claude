@@ -1,0 +1,210 @@
+// Manifest der Plugin-API v2 (Vertrag: atelier-editor.d.ts). Reine Funktionen ohne Laufzeit-Importe.
+// manifestVersion 1 geht unveraendert an parseManifest (extensions.logic.ts); bei 2 prueft diese Datei die neuen Felder und
+// laesst settings/linkProviders von parseManifest pruefen, damit es nur eine Regel dafuer gibt.
+import { t } from "../i18n.ts";
+import { parseManifest, type CommandDecl, type KeybindingDecl, type Manifest, type PanelDecl, type Parsed } from "../extensions.logic.ts";
+
+/** Version der Plugin-API, gegen die `engines.atelier` geprueft wird. */
+export const API_VERSION = "2.0.0";
+
+const IDENT = /^[a-z][a-z0-9-]*$/;
+const AREAS = ["left", "right", "bottom", "editor"];
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Semver-Bereich gegen API_VERSION: Vergleiche (^, ~, >=, <=, >, <, ohne = genau) durch Leerzeichen verbunden (alle muessen passen), oder *.
+ * Wie bei npm heisst "2" 2.x und "2.1" 2.1.x. null = nicht verstanden.
+ */
+export function satisfies(range: string, api = API_VERSION): boolean | null {
+  const r = range.trim();
+  if (r === "*") return true;
+  const have = api.split(".").map(Number);
+  let all = r !== "";
+  for (const part of r.split(/\s+/)) {
+    const m = /^(\^|~|>=|<=|>|<)?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(part);
+    if (!m) return null;
+    const given = m.slice(2).filter((x) => x !== undefined).length;
+    const want = [+m[2], +(m[3] ?? 0), +(m[4] ?? 0)];
+    const at = want.findIndex((w, i) => w !== have[i]);
+    const c = at < 0 ? 0 : have[at] > want[at] ? 1 : -1;
+    const ok =
+      m[1] === ">=" ? c >= 0
+      : m[1] === ">" ? c > 0
+      : m[1] === "<=" ? c <= 0
+      : m[1] === "<" ? c < 0
+      : m[1] === "^" ? have[0] === want[0] && c >= 0
+      : m[1] === "~" ? have[0] === want[0] && (given < 2 || have[1] === want[1]) && c >= 0
+      : have.slice(0, given).every((x, i) => x === want[i]);
+    all &&= ok;
+  }
+  return all;
+}
+
+const MODS = ["mod", "ctrl", "alt", "shift", "meta"];
+const NAMED = new Set([
+  "Enter", "Escape", "Tab", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft",
+  "ArrowRight", "Comma", "Period", "Slash", "Backslash", "Semicolon", "Quote", "BracketLeft", "BracketRight", "Minus", "Equal", "Backquote",
+]);
+/** Vom Editor selbst belegt (Handler laufen vor denen der Erweiterungen): ein gleiches Kuerzel einer Erweiterung wird nie ausgeloest. */
+const CORE_KEYS = ["Mod+P", "Mod+Shift+P", "Mod+Shift+F", "Mod+Shift+O", "Mod+Shift+M", "Mod+S", "Mod+T", "Mod+G"];
+
+/** Gleiche Kuerzel gleich schreiben (Ctrl wie Mod, Reihenfolge und Gross-/Kleinschreibung egal). */
+const canonKey = (spec: string) => {
+  const parts = spec.split("+").map((s) => s.trim());
+  const key = parts.pop() ?? "";
+  return [...new Set(parts.map((p) => (p.toLowerCase() === "ctrl" ? "mod" : p.toLowerCase())))].sort().concat(key.toUpperCase()).join("+");
+};
+
+/** Fehlertext zu einem Kuerzel wie "Mod+Shift+V" oder null. Tasten sind Scan-Code-Namen; ohne Mod/Ctrl/Alt/Meta nur F-Tasten. */
+export function checkKey(spec: string): string | null {
+  const parts = spec.split("+").map((s) => s.trim());
+  const key = parts.pop() ?? "";
+  const mods = parts.map((p) => p.toLowerCase());
+  if (!mods.every((m) => MODS.includes(m)) || new Set(mods).size !== mods.length)
+    return t("Kürzel „{spec}“: Zusatztasten nur Mod, Ctrl, Alt, Shift, Meta, je einmal", { spec });
+  const fkey = /^F([1-9]|1\d|2[0-4])$/.test(key);
+  if (!(/^[A-Za-z0-9]$/.test(key) || fkey || NAMED.has(key))) return t("Kürzel „{spec}“: unbekannte Taste „{key}“", { spec, key });
+  if (!fkey && !mods.some((m) => m !== "shift")) return t("Kürzel „{spec}“ braucht Mod, Ctrl, Alt oder Meta (nur F-Tasten gehen ohne)", { spec });
+  // Native Kuerzel: niemand ruft preventDefault, sie liefen doppelt (CodeMirror nutzt copy/paste-Ereignisse, Eingabefelder ihre eigenen Tasten).
+  const primary = mods.some((m) => m === "mod" || m === "ctrl" || m === "meta");
+  const k = key.toUpperCase();
+  if (primary && (["C", "V", "X", "A", "Z", "Y"].includes(k) || ["BACKSPACE", "DELETE"].includes(k) || k.startsWith("ARROW")))
+    return t("Kürzel „{spec}“ gehört dem System (Kopieren, Einfügen, Bearbeiten, Cursor)", { spec });
+  // AltGr (Windows: Strg+Alt) und Alt auf dem Mac erzeugen Zeichen wie @ { €.
+  const printable = /^[A-Za-z0-9]$/.test(key) || ["Comma", "Period", "Slash", "Backslash", "Semicolon", "Quote", "BracketLeft", "BracketRight", "Minus", "Equal", "Backquote"].includes(key);
+  if (mods.includes("alt") && printable && !(mods.includes("meta") && !mods.includes("ctrl") && !mods.includes("mod")))
+    return t("Kürzel „{spec}“ mit Alt auf einer Zeichentaste tippt auf manchen Tastaturen Zeichen (@, {, €)", { spec });
+  return null;
+}
+
+class Invalid extends Error {}
+const bad = (msg: string): never => {
+  throw new Invalid(msg);
+};
+const text = (o: Record<string, unknown>, k: string, path: string, max: number, optional = false) => {
+  const v = o[k];
+  if (v === undefined && optional) return undefined;
+  if (typeof v !== "string" || !v) bad(t("{path}{k} muss ein Text sein", { path, k }));
+  if ((v as string).length > max) bad(t("{path}{k} ist länger als {max} Zeichen", { path, k, max }));
+  return v as string;
+};
+const items = (c: Record<string, unknown>, k: string): Record<string, unknown>[] => {
+  const v = c[k] ?? [];
+  if (!Array.isArray(v) || !v.every(isObj)) bad(t("contributes.{k} muss eine Liste von Objekten sein", { k }));
+  return v as Record<string, unknown>[];
+};
+const local = (o: Record<string, unknown>, path: string) => {
+  const id = text(o, "id", path, 32)!;
+  if (!IDENT.test(id)) bad(t("{path}id darf nur a–z, 0–9 und - enthalten und muss mit einem Buchstaben beginnen", { path }));
+  return id;
+};
+const dup = (ids: string[], path: string) => {
+  const d = ids.find((x, i) => ids.indexOf(x) !== i);
+  if (d !== undefined) bad(t("{path}: id „{value}“ kommt doppelt vor", { path, value: d }));
+};
+
+/** Wie parseManifest, aber auch für manifestVersion 2. */
+export function parsePluginManifest(src: string): Parsed {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(src);
+  } catch {
+    return parseManifest(src);
+  }
+  if (!isObj(raw) || raw.manifestVersion !== 2) return parseManifest(src);
+  try {
+    const c = raw.contributes ?? {};
+    if (!isObj(c)) bad(t("contributes muss ein Objekt sein"));
+    const co = c as Record<string, unknown>;
+    // v1-Teile (Felder, Einstellungen, Links) durch den v1-Parser; v2-Felder vorher abtrennen.
+    const { main, activationEvents, permissions, engines, ...v1 } = raw;
+    const base = parseManifest(
+      JSON.stringify({ ...v1, manifestVersion: 1, contributes: { settings: co.settings, linkProviders: co.linkProviders } }),
+    );
+    if ("error" in base) return base;
+    const m = base.manifest;
+    const warnings = base.warnings;
+    if (m.id.length > 16) bad(t("id ist länger als {max} Zeichen", { max: 16 }));
+    if (m.name.length > 32) bad(t("name ist länger als {max} Zeichen", { max: 32 }));
+
+    if (!isObj(engines) || typeof engines.atelier !== "string") bad(t("engines.atelier fehlt (z. B. ^2.0.0)"));
+    const ok = satisfies((engines as { atelier: string }).atelier);
+    if (ok === null) bad(t("engines.atelier „{range}“ ist kein Versionsbereich wie ^2.0.0", { range: (engines as { atelier: string }).atelier }));
+    if (!ok) return { error: t("Benötigt eine andere Version von L'Atelier (API {range})", { range: (engines as { atelier: string }).atelier }) };
+
+    if (main !== undefined && (typeof main !== "string" || !/^(?!\/)(?!.*(^|\/)\.\.?(\/|$))[^\\:\0]+\.m?js$/.test(main)))
+      bad(t("main muss ein relativer Pfad zu einer .js-Datei im Erweiterungsordner sein"));
+    if (permissions !== undefined) {
+      if (!isObj(permissions) || (permissions.process !== undefined && typeof permissions.process !== "boolean"))
+        bad(t("permissions.process muss true oder false sein"));
+      if ((permissions as Record<string, unknown>).process === true) return { error: t("Erweiterungen, die Programme starten, werden noch nicht unterstützt") };
+    }
+    const events = activationEvents ?? [];
+    if (!Array.isArray(events) || !events.every((e) => typeof e === "string" && (e === "onStartup" || /^onLanguage:.+/.test(e))))
+      bad(t("activationEvents darf nur onStartup und onLanguage:<id> enthalten"));
+
+    const extra = (o: Record<string, unknown>, known: string[], path: string) => {
+      for (const k of Object.keys(o)) if (!known.includes(k)) warnings.push(t("Unbekanntes Feld {path}{k} wird ignoriert", { path, k }));
+    };
+    extra(co, ["settings", "linkProviders", "commands", "keybindings", "panels", "languages", "viewers", "mcpTools"], "contributes.");
+    const commands: CommandDecl[] = items(co, "commands").map((o, i) => {
+      const path = `contributes.commands[${i}].`;
+      extra(o, ["id", "title", "icon"], path);
+      return { id: local(o, path), title: text(o, "title", path, 80)!, icon: text(o, "icon", path, 64, true) };
+    });
+    const panels: PanelDecl[] = items(co, "panels").map((o, i) => {
+      const path = `contributes.panels[${i}].`;
+      extra(o, ["id", "title", "icon", "area"], path);
+      const area = o.area ?? "right";
+      if (typeof area !== "string" || !AREAS.includes(area)) bad(t("{path}area muss left, right, bottom oder editor sein", { path }));
+      return { id: local(o, path), title: text(o, "title", path, 40)!, icon: text(o, "icon", path, 64, true), area: area as PanelDecl["area"] };
+    });
+    const keybindings: KeybindingDecl[] = items(co, "keybindings").map((o, i) => {
+      const path = `contributes.keybindings[${i}].`;
+      extra(o, ["command", "key"], path);
+      const command = text(o, "command", path, 32)!;
+      const spec = text(o, "key", path, 40)!;
+      const wrong = checkKey(spec);
+      if (wrong) bad(wrong);
+      if (CORE_KEYS.some((k) => canonKey(k) === canonKey(spec))) warnings.push(t("Kürzel {spec} ist vom Editor belegt und wird nicht ausgelöst", { spec }));
+      if (!commands.some((c) => c.id === command)) bad(t("{path}command „{command}“ ist kein Befehl dieser Erweiterung", { path, command }));
+      return { command, key: spec };
+    });
+    dup(commands.map((c) => c.id), "contributes.commands");
+    dup(panels.map((p) => p.id), "contributes.panels");
+    for (const k of ["languages", "viewers", "mcpTools"]) if (co[k] !== undefined) warnings.push(t("contributes.{k} wird noch nicht ausgewertet", { k }));
+    if (main === undefined && (commands.length || panels.length)) warnings.push(t("Befehle und Panels ohne main haben keine Wirkung"));
+
+    const manifest: Manifest = {
+      ...m,
+      manifestVersion: 2,
+      main: main as string | undefined,
+      activationEvents: events as string[],
+      contributes: { ...m.contributes, commands, panels, keybindings },
+    };
+    return { manifest, warnings };
+  } catch (e) {
+    if (e instanceof Invalid) return { error: t("Manifest ungültig: {message}", { message: e.message }) };
+    throw e;
+  }
+}
+
+/** Fuer die URL und die Anzeige: panelId im Layout. */
+export const panelKey = (plugin: string, panel: string) => `plugin:${plugin}/${panel}`;
+/** "plugin:<id>/<panel>" -> [id, panel]; null bei anderen Panels. */
+export function splitPanelKey(key: string): [string, string] | null {
+  const m = /^plugin:([^/]+)\/(.+)$/.exec(key);
+  return m ? [m[1], m[2]] : null;
+}
+
+/** "Mod+Shift+V" gegen ein Tastenereignis (Scan-Codes, QWERTZ-fest). Mod = Cmd auf macOS, sonst Strg. */
+export function matchKey(spec: string, e: Pick<KeyboardEvent, "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">, mac: boolean): boolean {
+  const parts = spec.split("+").map((s) => s.trim());
+  const key = parts.pop() ?? "";
+  const mods = new Set(parts.map((p) => p.toLowerCase()));
+  const code = /^[A-Za-z]$/.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : key;
+  const want = (m: string) => mods.has(m);
+  const ctrl = want("ctrl") || (want("mod") && !mac);
+  const meta = want("meta") || (want("mod") && mac);
+  return e.code === code && e.ctrlKey === ctrl && e.metaKey === meta && e.altKey === want("alt") && e.shiftKey === want("shift");
+}

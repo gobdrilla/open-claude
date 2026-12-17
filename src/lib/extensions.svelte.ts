@@ -3,9 +3,25 @@
 import { t } from "./i18n.ts";
 import { invoke } from "@tauri-apps/api/core";
 import type { Store } from "@tauri-apps/plugin-store";
-import { compileLinker, parseManifest, resolve, serial, type Linker, type Manifest, type Values } from "./extensions.logic.ts";
+import { compileLinker, resolve, serial, type Linker, type Manifest, type Values } from "./extensions.logic.ts";
+import { parsePluginManifest } from "./plugins/manifest.ts";
 
-export type Entry = { key: string; source: "builtin" | "user"; dir?: string; manifest?: Manifest; error?: string; warnings: string[] };
+/** plugin: installiert nach <app_data_dir>/plugins (API v2, kann Code haben); user: v1-Ordner extensions/ (nur deklarativ). */
+export type Entry = {
+  key: string;
+  source: "builtin" | "user" | "plugin";
+  dir?: string;
+  manifest?: Manifest;
+  error?: string;
+  warnings: string[];
+  /** Nur plugin: Ordnername (= id), Cache-Brecher der URL und Datenordner (ctx.plugin.dataDir). */
+  folder?: string;
+  rev?: string;
+  dataDir?: string;
+  /** Nur plugin: Ordnername ist eine gueltige id, "Entfernen" ist moeglich. */
+  removable?: boolean;
+};
+type PluginFile = { dir: string; id: string; text: string | null; error: string | null; rev: string; data_dir: string; removable: boolean };
 type RepoValues = Record<string, Record<string, string>>;
 
 const BUILTIN = import.meta.glob("/src/extensions/*/manifest.json", { eager: true, query: "?raw", import: "default" }) as Record<string, string>;
@@ -20,6 +36,19 @@ export const exts = $state({
 });
 
 let store: Store | null = null;
+
+/** Hoerer fuer die Plugin-Laufzeit (plugins/host.svelte.ts): list = Liste oder an/aus geaendert, setting = Wert geaendert (repo nur bei Projektwert). */
+export const watchers = { list: new Set<() => void>(), setting: new Set<(id: string, key: string, repo?: string) => void>() };
+// Ein Fehler im Hoerer (Plugin-Code) darf nie in den Aufrufer laufen.
+const each = <A extends unknown[]>(set: Set<(...a: A) => void>, ...a: A) =>
+  set.forEach((f) => {
+    try {
+      f(...a);
+    } catch (e) {
+      console.error(e);
+    }
+  });
+const listChanged = () => each(watchers.list);
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -50,13 +79,25 @@ export async function rescan() {
     if (e.manifest && list.some((x) => x.manifest?.id === e.manifest!.id)) e.error = t("ID schon vergeben");
     list.push(e);
   }
+  // Plugins (API v2): Ordnername = id; was Rust schon ablehnt, kommt mit Fehlertext.
+  const plugins = await invoke<PluginFile[]>("app_plugins_list").catch(() => []);
+  for (const p of plugins) {
+    const e = p.error ? { key: p.dir, source: "plugin" as const, dir: p.dir, error: p.error, warnings: [] } : entry(p.dir, "plugin", p.text ?? "", p.dir);
+    Object.assign(e, { folder: p.id, rev: p.rev, dataDir: p.data_dir, removable: p.removable });
+    if (e.manifest && list.some((x) => x.manifest?.id === e.manifest!.id)) e.error = t("ID schon vergeben");
+    list.push(e);
+  }
   exts.list = list;
   exts.scanning = false;
+  listChanged();
 }
 
 function entry(key: string, source: Entry["source"], text: string, dir?: string): Entry {
-  const r = parseManifest(text);
-  return "error" in r ? { key, source, dir, error: r.error, warnings: [] } : { key, source, dir, manifest: r.manifest, warnings: r.warnings };
+  const r = parsePluginManifest(text);
+  if ("error" in r) return { key, source, dir, error: r.error, warnings: [] };
+  // Code liefert nur das Schema plugin:// aus dem Plugin-Ordner; das v1-Verzeichnis bleibt deklarativ.
+  if (source !== "plugin" && r.manifest.main) return { key, source, dir, error: t("Erweiterungen mit Code werden noch nicht unterstützt"), warnings: [] };
+  return { key, source, dir, manifest: r.manifest, warnings: r.warnings };
 }
 
 /** Built-ins default to on (Jira stays inert without a URL), user extensions to off until switched on deliberately. */
@@ -68,6 +109,28 @@ const save = () => store?.set("extensions", $state.snapshot({ enabled: exts.enab
 export function setEnabled(id: string, on: boolean) {
   exts.enabled[id] = on;
   save();
+  listChanged();
+}
+
+/** Plugin aus einem Ordner installieren (Rust prueft und kopiert); neu installierte sind aus. Liefert die id. */
+export async function installPlugin(src: string): Promise<string> {
+  const id = await invoke<string>("app_plugin_install", { src });
+  await rescan();
+  return id;
+}
+
+/** Installiertes Plugin samt Datenordner entfernen; die Laufzeit stoppt es ueber die neue Liste. */
+export async function removePlugin(folder: string) {
+  await invoke("app_plugin_remove", { id: folder });
+  delete exts.enabled[folder];
+  save();
+  // shortcut: storage.project liegt im localStorage (Kontingent mit der App geteilt); mit 3.3 in einen Rust-Speicher je Plugin verlegen.
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(`plugin-kv:${folder}:`)) localStorage.removeItem(k);
+  } catch {
+    // Ohne localStorage gab es nichts zu loeschen.
+  }
+  await rescan();
 }
 
 /** Empty string removes the global value, so the manifest default applies again. */
@@ -77,6 +140,7 @@ export function setGlobal(id: string, key: string, v: string | boolean) {
   else cur[key] = v;
   exts.settings[id] = cur;
   save();
+  each(watchers.setting, id, key);
 }
 
 /** Reads ocui.ext.* of this repo; on failure only global values apply. */
@@ -93,6 +157,7 @@ const writes = serial();
 export async function setRepo(repo: string, id: string, key: string, v: string | null) {
   await writes(() => invoke("git_ext_set", { repo, id, key, value: v || null }));
   await loadRepo(repo);
+  each(watchers.setting, id, key, repo);
 }
 
 /** Link matchers of the enabled extensions for this repo; call inside $derived so it recompiles only when settings change. */

@@ -267,6 +267,13 @@ export default {
   "Je Erweiterung ein Ordner mit manifest.json. Neue sind erst aus und lassen sich oben einschalten.":
     "One folder with manifest.json per extension. New ones start disabled and can be enabled above.",
   "Ordner öffnen": "Open folder",
+  "Aus Ordner installieren": "Install from folder",
+  "Ordner mit manifest.json, bei Erweiterungen mit Code samt gebautem Modul. Neue sind erst aus.":
+    "Folder with manifest.json, plus the built module for extensions with code. New ones start disabled.",
+  "Ordner wählen …": "Choose folder …",
+  "Ordner der Erweiterung wählen": "Choose the extension folder",
+  "Erweiterung entfernen?": "Remove extension?",
+  "„{name}“ wird samt ihren Daten gelöscht.": "“{name}” will be deleted along with its data.",
 
   // GroupDialog
   "Name fehlt": "Name missing",

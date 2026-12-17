@@ -230,7 +230,10 @@ export type Listen<T> = (listener: (e: T) => void) => Disposable;
  * Auf Modulebene nichts anmelden und keine Listener, Timer oder DOM anlegen: das bliebe nach dem Ausschalten zurueck.
  */
 export interface PluginModule {
-  /** Alles anmelden, was die Beitraege im Manifest brauchen. Wirft oder rejected es, bleibt das Plugin aus und die App zeigt den Fehler. */
+  /**
+   * Alles anmelden, was die Beitraege im Manifest brauchen. Wirft oder rejected es, bleibt das Plugin aus und die App zeigt den Fehler.
+   * Hoechstens 10 s, das Laden des Moduls zaehlt mit; schwere Arbeit (Downloads, Installationen) nicht in activate, sondern danach oder bei Bedarf.
+   */
   activate(ctx: Context): void | Promise<void>;
   /** Gibt eigene Ressourcen frei, die nicht ueber ctx laufen. Laeuft vor dem automatischen Aufraeumen. */
   deactivate?(): void | Promise<void>;

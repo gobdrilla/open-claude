@@ -19,15 +19,23 @@ export type SettingDecl = {
   scope: "global" | "repo";
 };
 export type LinkDecl = { id: string; title: string; pattern: string; prefixes?: string; url: string };
+// Plugin-API v2 (src/lib/plugins/manifest.ts): Befehle, Panels, Kuerzel; v1-Manifeste haben sie nicht.
+export type CommandDecl = { id: string; title: string; icon?: string };
+export type PanelDecl = { id: string; title: string; icon?: string; area: "left" | "right" | "bottom" | "editor" };
+export type KeybindingDecl = { command: string; key: string };
 export type Manifest = {
-  manifestVersion: 1;
+  manifestVersion: 1 | 2;
   id: string;
   name: string;
   version: string;
   description?: string;
   author?: string;
   homepage?: string;
-  contributes: { settings: SettingDecl[]; linkProviders: LinkDecl[] };
+  /** Nur v2: ES-Modul mit activate(ctx), relativ zum Plugin-Ordner. */
+  main?: string;
+  /** Nur v2: onStartup, onLanguage:<id>. */
+  activationEvents?: string[];
+  contributes: { settings: SettingDecl[]; linkProviders: LinkDecl[]; commands?: CommandDecl[]; panels?: PanelDecl[]; keybindings?: KeybindingDecl[] };
 };
 export type Parsed = { manifest: Manifest; warnings: string[] } | { error: string };
 export type Values = Record<string, string | boolean>;

@@ -261,14 +261,80 @@ export function edgeAt(x: number, y: number, w: number, h: number): Edge | null 
   return d < 0.25 ? edge : null;
 }
 
+/** Wo ein Panel beim ersten Zeigen landet (PanelDecl.area der Plugin-API). */
+export type Area = "left" | "right" | "bottom" | "editor";
+
 /** Zusaetzlich bekannte Panels (z. B. von Plugins angemeldet); die festen Konstanten und Datei-Panels sind immer bekannt. */
 const extraPanels = new Set<PanelId>();
-export const registerPanel = (panel: PanelId) => void extraPanels.add(panel);
+const areas = new Map<PanelId, Area>();
+/** Panel bekannt machen; area: wohin es kommt, wenn es nirgends liegt (reveal) oder seine alte Gruppe fehlt. */
+export function registerPanel(panel: PanelId, area?: Area): void {
+  extraPanels.add(panel);
+  if (area) areas.set(panel, area);
+}
+/** Gegenstueck zu registerPanel; offene Layouts raeumt reconcile() auf. */
+export function unregisterPanel(panel: PanelId): void {
+  extraPanels.delete(panel);
+  areas.delete(panel);
+}
 const isKnown = (t: PanelId) =>
   [FILES, PROBLEMS, SEARCH].includes(t) || extraPanels.has(t) || !!panelPath(t);
 
 /** Unbekannte (noch nicht angemeldete) Panels, die aus dem Baum genommen wurden: Panel -> Gruppen-ID, in der sie lagen. */
 export type Parked = Record<PanelId, string>;
+
+/** Panel in eine neue Gruppe an den Rand seiner area legen (left/right: ganzes Layout, bottom: unter den Editor, editor: main-Gruppe). */
+function place(layout: Layout, panel: PanelId, area: Area = "right"): Layout {
+  if (area === "editor") return openPanel(layout, panel);
+  if (area === "bottom") return splitAt(layout, panel, mainGroup(layout).id, "bottom");
+  return splitAt(layout, panel, null, area);
+}
+
+/** Panel zeigen: liegt es im Baum, wird es aktiv, sonst kommt es an die Stelle seiner area. */
+export const showPanel = (layout: Layout, panel: PanelId, area?: Area): Layout =>
+  groupOf(layout, panel) ? activate(layout, panel) : place(layout, panel, area ?? areas.get(panel));
+
+/**
+ * Geparkte Panels, die inzwischen bekannt sind, zurueck in ihre Gruppe (veraendert root!). Ist die Gruppe weg (sie war nur fuer das
+ * Panel da), kommt es an die Stelle seiner area, ohne area in die main-Gruppe. Liefert den normalisierten Baum und den Rest von parked.
+ */
+function unpark(root: Node, parked: Parked): { layout: Layout; parked: Parked } {
+  const left = { ...parked };
+  const later: PanelId[] = [];
+  for (const [panel, group] of Object.entries(parked)) {
+    if (!isKnown(panel)) continue;
+    delete left[panel];
+    if (groupOf(root, panel)) continue;
+    const g = groups(root).find((g) => g.id === group) ?? (areas.has(panel) ? undefined : mainGroup(root));
+    if (!g) later.push(panel);
+    else {
+      g.tabs.push(panel);
+      g.active ??= panel;
+    }
+  }
+  return { layout: later.reduce((l, p) => place(l, p, areas.get(p)), normalize(root)), parked: left };
+}
+
+/**
+ * Layout und parked nach Aenderung der bekannten Panels (Plugin an/aus) nachziehen, ohne Neustart: Panels, die nicht mehr bekannt
+ * sind, werden aus den Tabs genommen und mit ihrer Gruppe geparkt; wieder bekannte kehren zurueck. changed false: nichts zu tun,
+ * layout und parked sind dann die Eingaben.
+ */
+export function reconcile(layout: Layout, parked: Parked): { layout: Layout; parked: Parked; changed: boolean } {
+  const root = copy(layout);
+  const out = { ...parked };
+  let changed = false;
+  for (const g of groups(root))
+    for (const t of [...g.tabs])
+      if (!isKnown(t) && !GONE.has(t)) {
+        out[t] = g.id;
+        take(root, t);
+        changed = true;
+      }
+  const back = unpark(root, out);
+  changed ||= Object.keys(back.parked).length !== Object.keys(out).length;
+  return changed ? { ...back, changed } : { layout, parked, changed };
+}
 
 /** Panels entfernter Kern-Features und Muell: werden verworfen statt geparkt, sonst lagen sie ewig in `parked`. */
 const GONE = new Set<PanelId>(["", "file:", "debug", "tests", "run", "preview"]);
@@ -319,16 +385,7 @@ export function restore(text: string | null, parkedIn: unknown = {}): { layout: 
     };
     const root = check(JSON.parse(text ?? "null"));
     if (mains !== 1) return { layout: defaultLayout(), parked: old };
-    const parked = { ...old, ...fresh };
-    for (const [panel, group] of Object.entries(parked)) {
-      if (!isKnown(panel)) continue;
-      delete parked[panel];
-      if (seen.has(panel)) continue;
-      const g = groups(root).find((g) => g.id === group) ?? mainGroup(root);
-      g.tabs.push(panel);
-      g.active ??= panel;
-    }
-    return { layout: normalize(root), parked };
+    return unpark(root, { ...old, ...fresh });
   } catch {
     return { layout: defaultLayout(), parked: old };
   }

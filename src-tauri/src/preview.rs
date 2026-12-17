@@ -30,7 +30,7 @@ pub fn preview_allow(repo: String, on: bool, state: tauri::State<'_, PreviewRoot
 }
 
 /// `%41` -> `A`. None bei kaputter Kodierung, ungueltigem UTF-8 oder NUL.
-fn percent_decode(s: &str) -> Option<String> {
+pub(crate) fn percent_decode(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -69,7 +69,7 @@ fn resolve(roots: &HashSet<PathBuf>, url_path: &str) -> Result<PathBuf, StatusCo
     if file.is_file() { Ok(file) } else { Err(StatusCode::NOT_FOUND) }
 }
 
-fn content_type(path: &Path) -> &'static str {
+pub(crate) fn content_type(path: &Path) -> &'static str {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     match ext.as_str() {
         "html" | "htm" => "text/html; charset=utf-8",
@@ -96,7 +96,7 @@ fn content_type(path: &Path) -> &'static str {
     }
 }
 
-fn status(code: StatusCode) -> Response<Vec<u8>> {
+pub(crate) fn status(code: StatusCode) -> Response<Vec<u8>> {
     let mut res = Response::new(code.canonical_reason().unwrap_or_default().as_bytes().to_vec());
     *res.status_mut() = code;
     res.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static("text/plain; charset=utf-8"));

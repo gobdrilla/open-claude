@@ -1,0 +1,381 @@
+// Laufzeit der Plugin-API v2 (Vertrag: atelier-editor.d.ts): Lazy Activation, ctx, Aufraeumen.
+// Ladeweg: Ausloeser (Befehl, Panel sichtbar, onStartup) -> ensureActive -> import(plugin://<id>/<version>/<main>) -> activate(ctx).
+// Was ein Plugin ueber ctx anmeldet, steht als Disposable in Running und wird beim Ausschalten (stop) in umgekehrter Reihenfolge entsorgt,
+// auch wenn activate wirft. Ein Fehler eines Plugins landet in plugins.notice/status, nie im Aufrufer.
+// ctx.editor/cm/fs/ui/preview (Phase 3.2b), process (3.3) und mcp (3.5) sind Platzhalter, die beim Aufruf werfen.
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { t } from "../i18n.ts";
+import { exts, isOn, loadRepo, setGlobal, setRepo, watchers, type Entry } from "../extensions.svelte.ts";
+import { resolve } from "../extensions.logic.ts";
+import { registerPanel, unregisterPanel, type Area } from "../dock.ts";
+import { peek, reconcilePanels, revealPanel } from "../editor.svelte.ts";
+import { matchKey, panelKey, splitPanelKey } from "./manifest.ts";
+import type { Context, Disposable, Mount, PluginModule, SettingValue } from "./atelier-editor";
+
+/** Meldungsleiste des Editors (Notice) und Zustand je Plugin fuer Einstellungen › Erweiterungen. */
+export const plugins = $state({
+  notice: "",
+  noticeKind: "error" as "error" | "note",
+  status: {} as Record<string, { phase: "loading" | "active" | "error"; error?: string }>,
+  /** Zaehlt hoch, wenn ein Plugin gestoppt wurde (Update, aus/an): PluginPane haengt seine Panels dann neu ein. */
+  gen: {} as Record<string, number>,
+});
+/** Wie lange activate (samt Laden des Moduls) dauern darf. */
+const ACTIVATE_MS = 10_000;
+/** Projekt des Editors, der gerade sichtbar ist (EditorView setzt es): Standardziel von reveal und settings ohne project. */
+export const current = { repo: null as string | null };
+
+type Running = {
+  id: string;
+  rev: string;
+  dead: boolean;
+  /** teardown lief schon. */
+  torn?: boolean;
+  mod?: PluginModule;
+  disposables: Disposable[];
+  commands: Map<string, () => unknown>;
+  panels: Map<string, Mount>;
+  /** Aufraeumfunktionen der eingehaengten Panels (je Mount eine). */
+  mounts: Set<() => void>;
+};
+const running = new Map<string, Running>();
+const pending = new Map<string, Promise<Running>>();
+/** Plugins, deren onStartup schon lief: nach einem Fehler nicht endlos neu versuchen. */
+const startupDone = new Set<string>();
+let loads = 0;
+
+/** Aktivierung wurde durch stop() beendet: kein Fehler fuer den User. */
+class Stopped extends Error {}
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const fail = (name: string, e: unknown) => {
+  plugins.notice = t("Erweiterung „{name}“: {message}", { name, message: msg(e) });
+  plugins.noticeKind = "error";
+};
+const live = () => exts.list.filter((e) => isOn(e) && e.manifest && !e.error);
+const coded = () => live().filter((e) => e.manifest!.main);
+
+// --- Befehle und Kuerzel fuer die Befehlspalette ----------------------------------------------------------------------
+
+export type PaletteCommand = { pluginId: string; plugin: string; id: string; title: string };
+
+/** Befehle aller eingeschalteten Erweiterungen mit Code (aus dem Manifest, auch wenn sie noch nicht aktiv sind). */
+export const commandList = (): PaletteCommand[] =>
+  coded().flatMap((e) => (e.manifest!.contributes.commands ?? []).map((c) => ({ pluginId: e.manifest!.id, plugin: e.manifest!.name, id: c.id, title: c.title })));
+
+/** Befehl ausfuehren; aktiviert das Plugin bei Bedarf. Fehler werden gemeldet, nicht geworfen. */
+export async function runCommand(pluginId: string, id: string): Promise<void> {
+  try {
+    const handler = (await ensureActive(pluginId)).commands.get(id);
+    if (!handler) throw new Error(t("Befehl „{id}“ ist nicht angemeldet", { id }));
+    await handler();
+  } catch (e) {
+    if (e instanceof Stopped) return;
+    fail(exts.list.find((x) => x.manifest?.id === pluginId)?.manifest?.name ?? pluginId, e);
+  }
+}
+
+const mac = typeof navigator !== "undefined" && navigator.userAgent.includes("Mac");
+/** Befehl, dessen Standard-Tastenkuerzel (contributes.keybindings) das Ereignis trifft. */
+export function keyCommand(e: KeyboardEvent): { pluginId: string; id: string } | null {
+  for (const x of coded())
+    for (const k of x.manifest!.contributes.keybindings ?? []) if (matchKey(k.key, e, mac)) return { pluginId: x.manifest!.id, id: k.command };
+  return null;
+}
+
+/** Titel und Plugin-Name eines Panels ("plugin:<id>/<panel>"), solange das Plugin eingeschaltet ist. */
+export function panelInfo(key: string): { title: string; plugin: string } | null {
+  const [pid, id] = splitPanelKey(key) ?? [];
+  const m = coded().find((e) => e.manifest!.id === pid)?.manifest;
+  const p = m?.contributes.panels?.find((x) => x.id === id);
+  return m && p ? { title: p.title, plugin: m.name } : null;
+}
+
+// --- Aktivierung -------------------------------------------------------------------------------------------------------
+
+/** URL einer Datei des Plugins: Windows http://plugin.localhost/..., sonst plugin://localhost/...; die Version ist nur Cache-Brecher. */
+const urlOf = (e: Entry, rel: string) =>
+  `${convertFileSrc("", "plugin")}${encodeURIComponent(e.manifest!.id)}/${encodeURIComponent(`${e.manifest!.version}-${e.rev}`)}/${rel.split("/").map(encodeURIComponent).join("/")}`;
+
+/** Plugin laden und activate(ctx) aufrufen (einmal, auch bei gleichzeitigen Aufrufen); wirft bei Fehler, dann bleibt es aus. */
+export function ensureActive(id: string): Promise<Running> {
+  const have = running.get(id);
+  if (have && !pending.has(id)) return Promise.resolve(have);
+  const p = pending.get(id);
+  if (p) return p;
+  const e = coded().find((x) => x.manifest!.id === id);
+  if (!e) return Promise.reject(new Error(t("Erweiterung „{id}“ ist nicht eingeschaltet", { id })));
+  // Nur das eigene Pending loeschen: stop() kann es ersetzt haben (aus und gleich wieder an).
+  const job: Promise<Running> = start(e).finally(() => pending.get(id) === job && pending.delete(id));
+  pending.set(id, job);
+  return job;
+}
+
+async function start(e: Entry): Promise<Running> {
+  const m = e.manifest!;
+  const r: Running = { id: m.id, rev: e.rev ?? "", dead: false, disposables: [], commands: new Map(), panels: new Map(), mounts: new Set() };
+  running.set(m.id, r);
+  plugins.status[m.id] = { phase: "loading" };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const work = (async () => {
+      // ?n: jede Aktivierung bekommt ein frisch ausgewertetes Modul (der Browser kann Module sonst nicht verwerfen).
+      const mod = (await import(/* @vite-ignore */ `${urlOf(e, m.main!)}?n=${++loads}`)) as PluginModule;
+      if (typeof mod.activate !== "function") throw new Error(t("{main} exportiert kein activate", { main: m.main! }));
+      r.mod = mod;
+      await mod.activate(makeCtx(r, e));
+    })();
+    // Haengt activate, bleibt die App bedienbar: nach der Frist gilt es als gescheitert (ein spaeter Abschluss aendert nichts mehr).
+    const limit = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error(t("activate antwortet nicht (nach {s} s abgebrochen)", { s: ACTIVATE_MS / 1000 }))), ACTIVATE_MS)));
+    work.catch(() => {});
+    await Promise.race([work, limit]);
+    if (r.dead) throw new Error(t("abgebrochen"));
+    plugins.status[m.id] = { phase: "active" };
+    return r;
+  } catch (err) {
+    // Von stop() ausgeschaltet: kein Fehler fuer den User, nur Abbau.
+    const stopped = r.dead;
+    if (running.get(m.id) === r) running.delete(m.id);
+    await teardown(r);
+    if (!stopped) {
+      plugins.status[m.id] = { phase: "error", error: msg(err) };
+      fail(m.name, err);
+    }
+    throw stopped ? new Stopped(msg(err)) : err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** deactivate(), dann alle Disposables rueckwaerts, dann die eingehaengten Panels; jeder Fehler wird nur geloggt. */
+async function teardown(r: Running) {
+  r.dead = true;
+  if (r.torn) return;
+  r.torn = true;
+  const safe = async (f: () => unknown) => {
+    try {
+      await f();
+    } catch (e) {
+      console.error(`[${r.id}]`, e);
+    }
+  };
+  // Haengt deactivate, bleibt das Plugin nicht ewig halb an.
+  if (r.mod) await safe(() => Promise.race([r.mod!.deactivate?.(), new Promise((ok) => setTimeout(ok, 3000))]));
+  for (const d of r.disposables.splice(0).reverse()) await safe(() => d.dispose());
+  for (const c of [...r.mounts]) await safe(c);
+  r.mounts.clear();
+  r.commands.clear();
+  r.panels.clear();
+}
+
+/**
+ * Plugin ausschalten und alles Angemeldete entfernen. Der Zustand wird sofort zurueckgesetzt, sodass ein neuer Ausloeser gleich
+ * frisch aktiviert (Update, aus/an). Laeuft activate noch, baut start() nach dessen Ende ab; stop wartet nicht darauf.
+ */
+export async function stop(id: string) {
+  startupDone.delete(id);
+  delete plugins.status[id];
+  const r = running.get(id);
+  const loading = pending.has(id);
+  running.delete(id);
+  pending.delete(id);
+  plugins.gen[id] = (plugins.gen[id] ?? 0) + 1;
+  if (!r) return;
+  r.dead = true;
+  if (!loading) await teardown(r);
+}
+
+/** Panel ("plugin:<id>/<panel>") in `el` einhaengen; aktiviert das Plugin bei Bedarf. Liefert die Aufraeumfunktion. */
+export function mountPanel(key: string, el: HTMLElement, project: string, onerror: (message: string) => void): () => void {
+  const [pid, id] = splitPanelKey(key) ?? ["", ""];
+  let undo: (() => void) | undefined;
+  let gone = false;
+  (async () => {
+    // Projektwerte der Einstellungen (git config) einmal laden, sonst sieht settings.get sie nicht.
+    if (!exts.repo[project]) await loadRepo(project);
+    const r = await ensureActive(pid);
+    const mount = r.panels.get(id);
+    if (gone || r.dead) return;
+    if (!mount) throw new Error(t("Panel „{id}“ ist nicht angemeldet", { id }));
+    let cleanup: (() => void) | undefined;
+    const once = () => {
+      r.mounts.delete(once);
+      const c = cleanup;
+      cleanup = undefined;
+      try {
+        c?.();
+      } catch (e) {
+        console.error(`[${pid}]`, e);
+      }
+      el.replaceChildren();
+    };
+    r.mounts.add(once);
+    undo = once;
+    cleanup = mount(el, { project });
+  })().catch((e) => {
+    undo?.();
+    if (!gone && !(e instanceof Stopped)) onerror(msg(e));
+  });
+  return () => {
+    gone = true;
+    undo?.();
+  };
+}
+
+/** Bekannte Panels, Plugin-Zustand und onStartup an die Liste der eingeschalteten Erweiterungen anpassen; mehrfach aufrufbar. */
+let declared = new Map<string, Area>();
+function sync() {
+  const list = coded();
+  const wanted = new Map<string, Area>();
+  for (const e of list) for (const p of e.manifest!.contributes.panels ?? []) wanted.set(panelKey(e.manifest!.id, p.id), p.area);
+  for (const k of declared.keys()) if (!wanted.has(k)) unregisterPanel(k);
+  for (const [k, area] of wanted) registerPanel(k, area);
+  declared = wanted;
+  // Bekannte Panels haben sich geaendert: offene Layouts parken bzw. holen zurueck (ohne Neustart).
+  reconcilePanels();
+  const revs = new Map(list.map((e) => [e.manifest!.id, e.rev ?? ""]));
+  // Ausgeschaltet, entfernt oder durch neue Dateien ersetzt: stoppen (Letzteres startet beim naechsten Ausloeser frisch).
+  for (const id of new Set([...running.keys(), ...pending.keys()])) {
+    const rev = revs.get(id);
+    if (rev === undefined || (running.get(id) && running.get(id)!.rev !== rev)) void stop(id);
+  }
+  // Fehlerzustand eines ausgeschalteten oder entfernten Plugins nicht stehen lassen.
+  for (const id of Object.keys(plugins.status)) if (!revs.has(id)) delete plugins.status[id];
+  for (const e of list) {
+    const id = e.manifest!.id;
+    if (!e.manifest!.activationEvents?.includes("onStartup") || startupDone.has(id)) continue;
+    startupDone.add(id);
+    // Nach dem ersten Bild, damit ein langsames Plugin den Start nicht bremst.
+    setTimeout(() => void ensureActive(id).catch(() => {}), 0);
+  }
+}
+
+/** Einmal nach initExtensions: hoert auf die Liste und stellt den Anfangszustand her. */
+export function initPlugins() {
+  watchers.list.add(sync);
+  sync();
+}
+
+// --- ctx -------------------------------------------------------------------------------------------------------------
+
+/** Platzhalter: jede Methode wirft, bis die Phase sie liefert. `base` sind die schon echten Teile. */
+function later<T extends object>(api: string, phase: string, base: Record<string, unknown> = {}): T {
+  return new Proxy(base, {
+    get: (o, k) =>
+      typeof k === "symbol" || k === "then" || k in o
+        ? Reflect.get(o, k)
+        : () => {
+            throw new Error(t("ctx.{api} ist noch nicht verfügbar (Phase {phase})", { api, phase }));
+          },
+  }) as T;
+}
+
+function makeCtx(r: Running, e: Entry): Context {
+  const m = e.manifest!;
+  const alive = () => {
+    if (r.dead) throw new Error(t("Die Erweiterung ist ausgeschaltet"));
+  };
+  const own = (undo: () => void): Disposable => {
+    let done = false;
+    const d: Disposable = {
+      dispose() {
+        if (done) return;
+        done = true;
+        const i = r.disposables.indexOf(d);
+        if (i >= 0) r.disposables.splice(i, 1);
+        undo();
+      },
+    };
+    r.disposables.push(d);
+    return d;
+  };
+  // Nur Projekte mit offenem Editor (Vertrag InProject); sonst koennte settings.set(scope repo) in beliebige git configs schreiben.
+  const project = (opts?: { project?: string }) => {
+    const p = opts?.project ?? current.repo;
+    if (!p || !peek(p)) throw new Error(t("Kein Editor offen"));
+    return p;
+  };
+  const decl = <T extends { id?: string; key?: string }>(list: T[] | undefined, id: string, what: string) => {
+    const d = list?.find((x) => (x.id ?? x.key) === id);
+    if (!d) throw new Error(t("{what} „{id}“ steht nicht im Manifest (contributes)", { what, id }));
+    return d;
+  };
+  const kv = (p: string) => {
+    const k = `plugin-kv:${m.id}:${p}`;
+    const read = (): Record<string, unknown> => {
+      try {
+        return JSON.parse(localStorage.getItem(k) ?? "{}") ?? {};
+      } catch {
+        return {};
+      }
+    };
+    return {
+      get: async (key: string) => read()[key] as never,
+      set: async (key: string, v: unknown) => {
+        const o = read();
+        if (v === undefined) delete o[key];
+        else o[key] = v;
+        localStorage.setItem(k, JSON.stringify(o));
+      },
+    };
+  };
+  return {
+    plugin: { id: m.id, version: m.version, dataDir: e.dataDir ?? "", url: (rel: string) => urlOf(e, rel) },
+    commands: {
+      register(id, handler) {
+        alive();
+        decl(m.contributes.commands, id, t("Befehl"));
+        r.commands.set(id, handler);
+        return own(() => r.commands.delete(id));
+      },
+    },
+    panels: {
+      register(id, mount) {
+        alive();
+        decl(m.contributes.panels, id, t("Panel"));
+        r.panels.set(id, mount);
+        return own(() => r.panels.delete(id));
+      },
+      reveal(id, opts) {
+        alive();
+        const repo = project(opts);
+        revealPanel(repo, panelKey(m.id, id), decl(m.contributes.panels, id, t("Panel")).area);
+      },
+    },
+    settings: {
+      get: (key, opts) => {
+        decl(m.contributes.settings, key, t("Einstellung"));
+        const p = opts?.project ? project(opts) : (current.repo ?? undefined);
+        return resolve(m.contributes.settings, exts.settings[m.id] ?? {}, p ? (exts.repo[p]?.[m.id] ?? {}) : {})[key] as never;
+      },
+      set: async (key, value, opts) => {
+        alive();
+        const d = decl(m.contributes.settings, key, t("Einstellung"));
+        if (opts?.scope === "repo") {
+          if (d.scope !== "repo") throw new Error(t("Einstellung „{key}“ gilt nur global", { key }));
+          return setRepo(project(opts), m.id, key, value === undefined ? null : String(value));
+        }
+        setGlobal(m.id, key, (value as SettingValue | undefined) ?? "");
+      },
+      onDidChange: (listener) => {
+        alive();
+        const f = (id: string, key: string, repo?: string) => id === m.id && listener({ key, project: repo });
+        watchers.setting.add(f);
+        return own(() => watchers.setting.delete(f));
+      },
+    },
+    // Im localStorage je Plugin und Projekt (wie das Layout des Editors); ohne Rust.
+    storage: { project: (opts) => kv(project(opts)) },
+    ui: later("ui", "3.2b", {
+      notify: (message: string, kind: "info" | "warning" | "error" = "info") => {
+        plugins.notice = message;
+        plugins.noticeKind = kind === "info" ? "note" : "error";
+      },
+    }),
+    editor: later("editor", "3.2b"),
+    fs: later("fs", "3.2b"),
+    cm: later("cm", "3.2b"),
+    preview: later("preview", "3.2b"),
+    process: later("process", "3.3"),
+    mcp: later("mcp", "3.5"),
+  };
+}
