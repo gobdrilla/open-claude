@@ -95,7 +95,7 @@ impl Lsps {
     }
 }
 
-fn severity(n: Option<u64>) -> &'static str {
+pub(crate) fn severity(n: Option<u64>) -> &'static str {
     match n {
         Some(2) => "Warning",
         Some(3) => "Information",
@@ -105,7 +105,7 @@ fn severity(n: Option<u64>) -> &'static str {
 }
 
 /// file-URI -> Pfad, damit unterschiedliche Kodierungen (c%3A, Leerzeichen) gleich vergleichen.
-fn norm(uri: &str) -> Option<PathBuf> {
+pub(crate) fn norm(uri: &str) -> Option<PathBuf> {
     let p = tauri::Url::parse(uri).ok()?.to_file_path().ok()?;
     // Windows: Server melden teils "c:/dev/x" statt "C:/Dev/x" — dieselbe Datei.
     Some(if cfg!(windows) { p.to_string_lossy().to_lowercase().into() } else { p })

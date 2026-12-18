@@ -13,7 +13,7 @@
   import CircleAlertIcon from "@lucide/svelte/icons/circle-alert";
   import SearchIcon from "@lucide/svelte/icons/search";
   import BlocksIcon from "@lucide/svelte/icons/blocks";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { FILES, PROBLEMS, SEARCH, activate, groupOf, panelPath, type PanelId } from "$lib/dock";
   import { closeTab, editor, focus, permanent, resetLayout, save, setLayout, togglePanel, watch } from "$lib/editor.svelte";
   import { MOD, SHIFT } from "$lib/editor.logic";
@@ -28,13 +28,17 @@
   import { current, keyCommand, panelInfo, plugins, runCommand } from "$lib/plugins/host.svelte";
   import { lsp } from "$lib/lsp.svelte";
   import { problems } from "$lib/lsp.logic";
+  import { mergeDiags } from "$lib/plugins/edits";
+  import { pluginDiags } from "$lib/plugins/diag.svelte";
+  import { notifyActive } from "$lib/plugins/editorapi";
+  import ViewerPane from "./ViewerPane.svelte";
   import { t } from "$lib/i18n";
 
   let { repo }: { repo: string } = $props();
 
   const s = $derived(editor(repo));
   const dirty = $derived(Object.values(s.files).filter((f) => f.dirty).length);
-  const found = $derived(problems(lsp.diags, repo));
+  const found = $derived(problems(mergeDiags(lsp.diags, pluginDiags), repo));
   // Badge color follows the worst finding (1 = error, 2 = warning).
   const worst = $derived(Math.min(...found.map((p) => p.d.severity ?? 1)));
   let quick = $state(false);
@@ -42,6 +46,14 @@
 
   // Aenderungen von aussen (claude im Terminal) nur verfolgen, solange die Ansicht sichtbar ist.
   $effect(() => watch(repo));
+
+  // onDidChangeActive der Erweiterungen: aktive Datei (oder keine, z. B. Viewer-Tab) hat gewechselt; beim Abbau: kein Editor mehr.
+  $effect(() => {
+    const a = s.active;
+    void (a !== null && s.files[a]);
+    untrack(() => notifyActive(repo));
+  });
+  $effect(() => () => notifyActive(null));
 
   // Zielprojekt fuer reveal und Einstellungen der Erweiterungen.
   $effect(() => {
@@ -132,6 +144,8 @@
     <SearchPane {repo} />
   {:else if panelInfo(id)}
     <PluginPane {repo} {id} />
+  {:else if s.viewing[panelPath(id) ?? ""] !== undefined}
+    <ViewerPane {repo} path={panelPath(id) ?? ""} />
   {:else}
     <CodePane {repo} path={panelPath(id) ?? ""} />
   {/if}

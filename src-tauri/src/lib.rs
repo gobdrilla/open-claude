@@ -784,6 +784,7 @@ pub fn run() {
         .manage(preview::PreviewRoots::default())
         .manage(ide::Ides::<tauri::Wry>::default())
         .manage(lsp::Lsps::default())
+        .manage(plugins::PluginDiags::default())
         .register_asynchronous_uri_scheme_protocol("plugin", |ctx, req, responder| {
             plugins::serve(ctx.app_handle(), req, responder)
         })
@@ -911,6 +912,9 @@ pub fn run() {
             files::fs_read,
             files::fs_write,
             files::fs_stat,
+            files::fs_info,
+            plugins::plugin_diagnostics,
+            plugins::plugin_diagnostics_clear,
             files::fs_create,
             files::fs_rename,
             files::fs_delete,

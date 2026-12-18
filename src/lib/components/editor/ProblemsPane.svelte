@@ -13,10 +13,13 @@
   import { lsp, scanProject } from "$lib/lsp.svelte";
   import { problems, SCAN_MAX } from "$lib/lsp.logic";
   import { t } from "$lib/i18n";
+  import { mergeDiags } from "$lib/plugins/edits";
+  import { pluginDiags } from "$lib/plugins/diag.svelte";
 
   let { repo }: { repo: string } = $props();
 
-  const list = $derived(problems(lsp.diags, repo));
+  // Befunde der Language-Server und der Erweiterungen (ctx.editor.setDiagnostics).
+  const list = $derived(problems(mergeDiags(lsp.diags, pluginDiags), repo));
   const scan = $derived(lsp.scan[repo]);
 
   // Sichtbar: ganzes Projekt pruefen lassen (einmal je Projekt, danach haelt der Platten-Abgleich es aktuell).
@@ -33,7 +36,7 @@
   </p>
 {/if}
 
-{#if !editor(repo).lsp}
+{#if !editor(repo).lsp && !list.length}
   <!-- Einziger Rueckweg nach "Nicht fuer dieses Projekt" im Datei-Banner. -->
   <Empty icon={CircleAlertIcon}>
     {t("Language-Server sind aus. Sie führen Projektcode aus.")}

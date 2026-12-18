@@ -2,7 +2,7 @@
 // manifestVersion 1 geht unveraendert an parseManifest (extensions.logic.ts); bei 2 prueft diese Datei die neuen Felder und
 // laesst settings/linkProviders von parseManifest pruefen, damit es nur eine Regel dafuer gibt.
 import { t } from "../i18n.ts";
-import { parseManifest, type CommandDecl, type KeybindingDecl, type Manifest, type PanelDecl, type Parsed } from "../extensions.logic.ts";
+import { parseManifest, type CommandDecl, type KeybindingDecl, type LanguageDecl, type Manifest, type PanelDecl, type Parsed, type ViewerDecl } from "../extensions.logic.ts";
 
 /** Version der Plugin-API, gegen die `engines.atelier` geprueft wird. */
 export const API_VERSION = "2.0.0";
@@ -170,9 +170,32 @@ export function parsePluginManifest(src: string): Parsed {
       if (!commands.some((c) => c.id === command)) bad(t("{path}command „{command}“ ist kein Befehl dieser Erweiterung", { path, command }));
       return { command, key: spec };
     });
+    // Endungen mit Punkt, klein verglichen (Foo.PNG gehoert zu .png).
+    const dots = (o: Record<string, unknown>, k: string, path: string, need: boolean): string[] | undefined => {
+      const v = o[k];
+      if (v === undefined && !need) return undefined;
+      if (!Array.isArray(v) || (need && !v.length) || !v.every((x) => typeof x === "string" && /^\.[^./\\]+$/.test(x)))
+        bad(t("{path}{k} muss eine Liste von Endungen mit Punkt sein, z. B. [\".png\"]", { path, k }));
+      return (v as string[]).map((x) => x.toLowerCase());
+    };
+    const languages: LanguageDecl[] = items(co, "languages").map((o, i) => {
+      const path = `contributes.languages[${i}].`;
+      extra(o, ["id", "title", "extensions", "filenames"], path);
+      const filenames = o.filenames;
+      if (filenames !== undefined && (!Array.isArray(filenames) || !filenames.every((x) => typeof x === "string" && x && !/[\\/]/.test(x))))
+        bad(t("{path}filenames muss eine Liste von Dateinamen sein", { path }));
+      return { id: local(o, path), title: text(o, "title", path, 40)!, extensions: dots(o, "extensions", path, false), filenames: filenames as string[] | undefined };
+    });
+    const viewers: ViewerDecl[] = items(co, "viewers").map((o, i) => {
+      const path = `contributes.viewers[${i}].`;
+      extra(o, ["id", "title", "extensions"], path);
+      return { id: local(o, path), title: text(o, "title", path, 40)!, extensions: dots(o, "extensions", path, true)! };
+    });
+    dup(languages.map((l) => l.id), "contributes.languages");
+    dup(viewers.map((v) => v.id), "contributes.viewers");
     dup(commands.map((c) => c.id), "contributes.commands");
     dup(panels.map((p) => p.id), "contributes.panels");
-    for (const k of ["languages", "viewers", "mcpTools"]) if (co[k] !== undefined) warnings.push(t("contributes.{k} wird noch nicht ausgewertet", { k }));
+    for (const k of ["mcpTools"]) if (co[k] !== undefined) warnings.push(t("contributes.{k} wird noch nicht ausgewertet", { k }));
     if (main === undefined && (commands.length || panels.length)) warnings.push(t("Befehle und Panels ohne main haben keine Wirkung"));
 
     const manifest: Manifest = {
@@ -180,7 +203,7 @@ export function parsePluginManifest(src: string): Parsed {
       manifestVersion: 2,
       main: main as string | undefined,
       activationEvents: events as string[],
-      contributes: { ...m.contributes, commands, panels, keybindings },
+      contributes: { ...m.contributes, commands, panels, keybindings, languages, viewers },
     };
     return { manifest, warnings };
   } catch (e) {

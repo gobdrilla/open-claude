@@ -36,6 +36,7 @@ import { follow, touch } from "./mru.logic.ts";
 // Zirkulaer (lsp.svelte.ts nutzt open/peek/setText): beide Seiten greifen erst zur Laufzeit zu, nie auf Modulebene.
 import { closed, disk, formatFile, stop as stopLsp } from "./lsp.svelte.ts";
 import { pushEditor } from "./ide.svelte.ts";
+import { hooks } from "./plugins/bus.ts";
 
 /** Platte weicht vom Puffer ab, waehrend lokale Aenderungen offen sind. */
 export type Conflict = "changed" | "deleted";
@@ -88,6 +89,8 @@ export type RepoEditor = {
   at: Spot | null;
   /** Open files, most recently active first (Ctrl+Tab); not persisted. */
   recent: string[];
+  /** Dateien, die ein Viewer einer Erweiterung zeigt (kein Puffer in files), mit mtime fuer das Nachladen; nicht gespeichert. */
+  viewing: Record<string, number | null>;
 };
 
 // Bewusst eine Map mit je einem eigenen $state-Objekt statt eines $state-Records: editor() wird auch aus
@@ -147,11 +150,16 @@ async function load(s: RepoEditor, path: string, force = false, read = fs.read(s
     rev: f ? f.rev + 1 : 0,
   };
   // Nachgeladen (z. B. nach einem Edit von Claude): Language-Server auf den neuen Stand bringen.
-  if (f) void disk(s.repo, path);
+  if (f) {
+    void disk(s.repo, path);
+    hooks.reloaded?.(s.repo, path, f.text, t.content);
+  } else hooks.open?.(s.repo, path);
 }
 
 /** Tab, Puffer und CodeMirror-Zustand einer Datei entfernen; active wandert zum Nachbarn. */
 function forget(s: RepoEditor, path: string) {
+  hooks.close?.(s.repo, path);
+  delete s.viewing[path];
   const panel = filePanel(path);
   const group = groupOf(s.layout, panel)?.id;
   s.layout = closePanel(s.layout, panel);
@@ -213,6 +221,7 @@ export function editor(repo: string): RepoEditor {
     fwd: [],
     at: null,
     recent: paths,
+    viewing: {},
   });
   store.set(repo, s);
   // Nicht synchron: editor() laeuft auch in $derived.
@@ -232,11 +241,19 @@ export function editor(repo: string): RepoEditor {
     unwatch.set(repo, off);
   });
   previewAllow(repo).catch(() => {});
-  for (const path of paths)
-    load(s, path).catch(() => {
-      forget(s, path);
-      persist(s);
-    });
+  for (const path of paths) {
+    // Viewer-Tab (Bild o. ae.): kein Puffer. Vor initPlugins kennt der Host die Viewer noch nicht, dann wird nachgezogen (resumeViews).
+    if (hooks.viewerFor?.(path)) void restoreView(s, path);
+    else
+      load(s, path).catch(() => {
+        // initPlugins kann zwischen Start und Fehlschlag gelaufen sein: dann den Viewer jetzt fragen.
+        if (hooks.viewerFor?.(path)) void restoreView(s, path);
+        else if (hooks.viewerFor) {
+          forget(s, path);
+          persist(s);
+        } else deferred.push([s, path]);
+      });
+  }
   return s;
 }
 
@@ -280,10 +297,21 @@ export function cursorAt(repo: string, path: string, line: number, col: number):
 
 async function go(s: RepoEditor, path: string, line?: number, col?: number, preview = false): Promise<void> {
   s.error = "";
+  // Ein Viewer einer Erweiterung gilt nur, wenn die Datei nicht schon als Text-Tab offen ist (sonst verdeckte er ungespeicherte Aenderungen).
+  // Kein Puffer statt "kein Tab": ein wiederhergestellter Tab, dessen restoreView noch laeuft, bleibt so ein Viewer.
+  const viewer = path in s.viewing || (!s.files[path] && !!hooks.viewerFor?.(path));
+  if (viewer) {
+    const [mtime] = await fs.stat(s.repo, [path]).catch(() => [null]);
+    if (mtime === null) {
+      s.error = t("Datei nicht gefunden: {path}", { path });
+      return;
+    }
+    s.viewing[path] = mtime;
+  }
   if (line !== undefined) s.reveal = { path, line, col };
   // A new preview tab replaces the old one only once the file could be read: an unreadable one keeps the old.
   let read: ReturnType<typeof fs.read> | undefined;
-  if (preview && !groupOf(s.layout, filePanel(path))) {
+  if (preview && !viewer && !groupOf(s.layout, filePanel(path))) {
     read = fs.read(s.repo, path);
     try {
       await read;
@@ -304,15 +332,60 @@ async function go(s: RepoEditor, path: string, line?: number, col?: number, prev
   s.layout = openPanel(s.layout, filePanel(path), s.active === null ? null : groupOf(s.layout, filePanel(s.active))?.id);
   s.active = path;
   persist(s);
-  if (s.files[path]) return;
+  if (viewer || s.files[path]) return;
   try {
     await load(s, path, false, read);
   } catch (e) {
+    // Vor initPlugins kennt noch keiner die Viewer: vormerken statt schliessen (resumeViews entscheidet).
+    if (!hooks.viewerFor) {
+      deferred.push([s, path]);
+      return;
+    }
     forget(s, path);
     persist(s);
     s.error = String(e);
   }
 }
+
+/** Wiederhergestellter Tab (Layout aus localStorage) mit Viewer: nur den Zustand setzen; Datei weg = Tab zu. */
+async function restoreView(s: RepoEditor, path: string): Promise<void> {
+  const [mtime] = await fs.stat(s.repo, [path]).catch(() => [null]);
+  if (store.get(s.repo) !== s || !openPaths(s).includes(path)) return;
+  if (mtime === null) {
+    forget(s, path);
+    persist(s);
+  } else s.viewing[path] = mtime;
+}
+
+/** Tabs, deren Laden vor initPlugins als Binaerdatei/Nicht-Text scheiterte: Plugins kennen erst danach ihre Viewer. */
+const deferred: [RepoEditor, string][] = [];
+
+/** Nach initPlugins: vorgemerkte Tabs mit Viewer oeffnen, die uebrigen schliessen wie bisher. */
+export function resumeViews(): void {
+  for (const [s, path] of deferred.splice(0)) {
+    if (store.get(s.repo) !== s || !openPaths(s).includes(path) || s.files[path]) continue;
+    if (hooks.viewerFor?.(path)) void restoreView(s, path);
+    else {
+      forget(s, path);
+      persist(s);
+    }
+  }
+}
+
+/** Viewer-Tabs schliessen, deren Erweiterung ausgeschaltet oder entfernt wurde (sonst bliebe ein leerer Tab). */
+export function pruneViewers(): void {
+  for (const s of store.values())
+    for (const path of Object.keys(s.viewing))
+      if (!hooks.viewerFor?.(path)) {
+        // Gibt es einen Text-Puffer, bleibt er mit allen Aenderungen: nur den Viewer-Zustand loeschen.
+        if (s.files[path]) delete s.viewing[path];
+        else forget(s, path);
+        persist(s);
+      }
+}
+
+/** Projekte mit offenem Editor. */
+export const repos = (): string[] => [...store.keys()];
 
 /** Tab einer Datei schliessen. Bei ungespeicherten Aenderungen erst nachfragen, ausser force. false = abgebrochen. */
 export async function close(repo: string, path: string, force = false): Promise<boolean> {
@@ -355,6 +428,7 @@ export async function save(repo: string, path?: string, force = false): Promise<
   saving.add(key);
   try {
     if (prefs.format) await formatFile(repo, p);
+    await hooks.willSave?.(repo, p);
     flush(repo, p);
     const text = f.text;
     f.mtime = await fs.write(repo, p, text, f.crlf, f.bom, f.mtime, force);
@@ -364,6 +438,7 @@ export async function save(repo: string, path?: string, force = false): Promise<
     f.conflict = null;
     s.error = "";
     void disk(repo, p);
+    hooks.save?.(repo, p);
     return true;
   } catch (e) {
     if (String(e) === KONFLIKT) {
@@ -597,10 +672,23 @@ export function renamed(repo: string, from: string, to: string): void {
     const path = moved(old, from, to);
     if (path === null) continue;
     s.layout = renamePanel(s.layout, filePanel(old), filePanel(path));
+    hooks.close?.(repo, old);
     const f = s.files[old];
     if (f) {
       delete s.files[old];
       s.files[path] = { ...f, path };
+      hooks.open?.(repo, path);
+    }
+    if (old in s.viewing) {
+      // Neue Endung ohne Viewer (x.png -> x.txt): als Text laden, sonst stuende ein leerer Viewer-Tab da.
+      if (hooks.viewerFor?.(path)) s.viewing[path] = s.viewing[old];
+      else
+        void load(s, path).catch((e) => {
+          forget(s, path);
+          persist(s);
+          s.error = String(e);
+        });
+      delete s.viewing[old];
     }
     // Der CodeMirror-Zustand haengt mit seinen Callbacks am alten Pfad: CodePane baut ihn aus dem Puffer neu auf.
     snapshots.delete(snapKey(repo, old));
@@ -637,9 +725,10 @@ export async function poll(repo: string): Promise<void> {
   if (!s) return;
   const files = Object.values(s.files).map((f) => [f.path, f.mtime] as const);
   const dirs = ["", ...s.expanded];
+  const shown = Object.keys(s.viewing);
   let now: (number | null)[];
   try {
-    now = await fs.stat(repo, [...files.map(([p]) => p), ...dirs]);
+    now = await fs.stat(repo, [...files.map(([p]) => p), ...shown, ...dirs]);
   } catch {
     return; // Naechste Runde versucht es wieder.
   }
@@ -661,7 +750,17 @@ export async function poll(repo: string): Promise<void> {
       persist(s);
     } else if (v !== "none") f.conflict = v;
   });
-  const next = Object.fromEntries(dirs.map((d, i) => [d, now[files.length + i]]));
+  // Viewer: Datei weg = Tab zu, geaendert = neue mtime (ViewerPane haengt den Viewer mit neuer URL neu ein).
+  shown.forEach((path, i) => {
+    const at = now[files.length + i];
+    if (!(path in s.viewing)) return;
+    if (at === null) {
+      if (s.files[path]) delete s.viewing[path];
+      else forget(s, path);
+      persist(s);
+    } else if (at !== s.viewing[path]) s.viewing[path] = at;
+  });
+  const next = Object.fromEntries(dirs.map((d, i) => [d, now[files.length + shown.length + i]]));
   // Nur bei Aenderung zuweisen, sonst liest der Baum alle 1,5 s umsonst neu.
   if (JSON.stringify(next) !== JSON.stringify(s.dirs)) s.dirs = next;
   await Promise.all(loads);
@@ -699,6 +798,8 @@ export async function drop(repo: string, force = false): Promise<boolean> {
   if (!store.has(repo)) return true;
   if (!force && isDirty(repo) && !(await confirm(t("Ungespeicherte Änderungen im Editor verwerfen?"), t("Verwerfen")))) return false;
   stopLsp(repo);
+  for (const path of Object.keys(store.get(repo)?.files ?? {})) hooks.close?.(repo, path);
+  hooks.drop?.(repo);
   for (const key of [...snapshots.keys()]) if (key.startsWith(snapKey(repo, ""))) snapshots.delete(key);
   store.delete(repo);
   unwatch.get(repo)?.();

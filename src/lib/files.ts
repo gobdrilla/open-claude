@@ -36,6 +36,8 @@ export const fs = {
     call<number>("fs_write", { repo, path, content, crlf, bom, expected, force }),
   /** mtime je Pfad, null = gibt es nicht. Ordner-mtime aendert sich, wenn Eintraege dazukommen oder verschwinden. */
   stat: (repo: string, paths: string[]) => call<(number | null)[]>("fs_stat", { repo, paths }),
+  /** Art, Groesse und mtime (ms) fuer ctx.fs.stat der Plugins; null = gibt es nicht. */
+  info: (repo: string, path: string) => call<{ dir: boolean; size: number; mtime: number } | null>("fs_info", { repo, path }),
   /** Leere Datei bzw. Ordner; Fehler, wenn es den Pfad schon gibt. */
   create: (repo: string, path: string, dir: boolean) => call<void>("fs_create", { repo, path, dir }),
   rename: (repo: string, from: string, to: string) => call<void>("fs_rename", { repo, from, to }),

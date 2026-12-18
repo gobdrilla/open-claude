@@ -28,6 +28,9 @@
   import { revertHunk } from "$lib/revert.logic";
   import type { HunkAction } from "$lib/components/git/DiffView.svelte";
   import { t } from "$lib/i18n";
+  import { hooks } from "$lib/plugins/bus";
+  import { initial, trackView, untrackView } from "$lib/plugins/cmhost";
+  import { pluginLint } from "$lib/plugins/diag.svelte";
 
   // path bleibt fuer die Lebensdauer der Instanz gleich (Dock mountet je Panel-ID neu).
   let { repo, path }: { repo: string; path: string } = $props();
@@ -105,11 +108,15 @@
         gitGutter((v) => v.dom.dispatchEvent(new CustomEvent("gitdiff", { bubbles: true }))),
         postfix(path),
         stickyScroll,
-        EditorView.updateListener.of(
-          (u) =>
-            u.docChanged &&
-            edited(repo, path, () => u.view.state.doc.toString(), u.transactions.some((t) => t.docChanged && !t.annotation(Transaction.remote))),
-        ),
+        // Compartments der Erweiterungen (ctx.cm); spaeter angemeldete kommen per appendConfig (siehe cmhost.ts).
+        initial(repo, path),
+        EditorView.updateListener.of((u) => {
+          if (!u.docChanged) return;
+          const user = u.transactions.some((t) => t.docChanged && !t.annotation(Transaction.remote));
+          edited(repo, path, () => u.view.state.doc.toString(), user);
+          // Von der Platte nachgeladen meldet load() selbst (hooks.reloaded).
+          if (user) hooks.change?.(repo, path, u.changes);
+        }),
         EditorView.updateListener.of((u) => {
           if (!u.selectionSet && !(u.focusChanged && u.view.hasFocus)) return;
           selectionChanged(repo, path, u.view);
@@ -149,6 +156,7 @@
     const keepScroll = () => (scroll = v.scrollSnapshot());
     v.scrollDOM.addEventListener("scroll", keepScroll, { passive: true });
     view = v;
+    trackView(key, v);
     // Fokus nur fuer die aktive Datei, und nie aus Eingabefeldern (Umbenennen im Baum, Strg+P) heraus.
     if (untrack(() => s.active) === path && !document.activeElement?.closest("input, textarea, [role=dialog]")) v.focus();
     const loaded = lang.get(v.state);
@@ -162,6 +170,7 @@
       flush(repo, path);
       // Geschlossene/umbenannte Dateien hinterlassen nichts; peek statt editor: nach drop() darf nichts neu entstehen.
       if (peek(repo)?.files[path]) snapshots.set(key, { state: v.state, scroll: v.dom.isConnected ? v.scrollSnapshot() : (scroll ?? v.scrollSnapshot()) });
+      untrackView(key);
       v.destroy();
       view = undefined;
     };
@@ -193,12 +202,12 @@
     return () => void (live = false);
   });
 
-  // Befunde des Language-Servers; setDiagnostics ersetzt immer alles.
+  // Befunde des Language-Servers und der Erweiterungen; setDiagnostics ersetzt immer alles.
   let marked = false;
   $effect(() => {
     const v = view;
     if (!v) return;
-    const ld = lspDiagnostics(repo, path, v);
+    const ld = [...lspDiagnostics(repo, path, v), ...pluginLint(repo, path, v.state.doc)];
     if (!ld.length && !marked) return;
     marked = ld.length > 0;
     untrack(() => v.dispatch(setDiagnostics(v.state, ld)));

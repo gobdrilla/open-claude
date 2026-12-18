@@ -2,11 +2,14 @@
 //! Rust listet, installiert (Ordner kopieren) und entfernt sie und liefert ihre Dateien ueber das Schema `plugin://<id>/<version>/<pfad>`.
 //! Parsen und Pruefen der Manifest-Felder macht das Frontend (src/lib/plugins/manifest.ts); hier nur, was die Ablage sicher macht.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::Serialize;
+use serde_json::{json, Value};
 use tauri::http::{header, HeaderValue, Method, Request, Response, StatusCode};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
 
 use crate::files::{rename_retry, within};
 use crate::git::{blocking, device};
@@ -31,6 +34,61 @@ pub(crate) fn valid_id(id: &str) -> bool {
         && b[0].is_ascii_lowercase()
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
         && !device(id)
+}
+
+/// Befunde der Plugins (ctx.editor.setDiagnostics) fuer getDiagnostics im IDE-Protokoll: (Projekt, Plugin, Datei-URI) -> LSP-Diagnostics.
+#[derive(Default)]
+pub struct PluginDiags(Mutex<HashMap<(PathBuf, String, String), Vec<Value>>>);
+
+impl PluginDiags {
+    /// Wie Lsps::diagnostics: [{uri, diagnostics:[{message, severity, range, source}]}] fuer das Projekt, optional nur eine Datei.
+    pub fn diagnostics(&self, repo: &str, uri: Option<&str>) -> Vec<Value> {
+        let Ok(root) = Path::new(repo).canonicalize() else { return vec![] };
+        let want = uri.map(crate::lsp::norm);
+        let map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut by_uri: HashMap<&String, Vec<Value>> = HashMap::new();
+        for ((r, _, u), list) in map.iter() {
+            if *r != root || want.as_ref().is_some_and(|w| *w != crate::lsp::norm(u)) {
+                continue;
+            }
+            let items = by_uri.entry(u).or_default();
+            for d in list {
+                let mut d = d.clone();
+                d["severity"] = crate::lsp::severity(d["severity"].as_u64()).into();
+                items.push(d);
+            }
+        }
+        by_uri.into_iter().map(|(u, diagnostics)| json!({ "uri": u, "diagnostics": diagnostics })).collect()
+    }
+}
+
+/// Befunde eines Plugins fuer eine Datei ersetzen (leere Liste loescht). Der Pfad wird wie bei den fs-Commands geprueft.
+#[tauri::command]
+pub async fn plugin_diagnostics(state: State<'_, PluginDiags>, repo: String, plugin: String, path: String, list: Vec<Value>) -> Result<(), String> {
+    if !valid_id(&plugin) {
+        return Err(tr!("Ungültige Plugin-ID", "Invalid plugin ID"));
+    }
+    // Dateisystem (canonicalize) nicht auf dem Hauptthread.
+    let (root, uri) = blocking(move || {
+        let root = Path::new(&repo).canonicalize().map_err(|e| e.to_string())?;
+        let file = within(&repo, &path)?;
+        let uri = tauri::Url::from_file_path(&file).map_err(|_| tr!("Ungültiger Pfad: {path}", "Invalid path: {path}"))?.to_string();
+        Ok((root, uri))
+    })
+    .await?;
+    let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
+    if list.is_empty() {
+        map.remove(&(root, plugin, uri));
+    } else {
+        map.insert((root, plugin, uri), list);
+    }
+    Ok(())
+}
+
+/// Alle Befunde verwerfen (App-Start, Reload der Webview): die Plugins der neuen Sitzung setzen ihre neu.
+#[tauri::command]
+pub fn plugin_diagnostics_clear(state: State<PluginDiags>) {
+    state.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 fn root(app: &AppHandle) -> Result<PathBuf, String> {

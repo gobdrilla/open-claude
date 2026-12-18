@@ -5,6 +5,7 @@
 // Primitives
 export { Button, buttonVariants, type ButtonVariant, type ButtonSize } from "./primitives/button/index.js";
 export { Input } from "./primitives/input/index.js";
+export { inputClass } from "./primitives/input/class.js";
 export { Textarea } from "./primitives/textarea/index.js";
 export { Badge } from "./primitives/badge/index.js";
 export * as Dialog from "./primitives/dialog/index.js";

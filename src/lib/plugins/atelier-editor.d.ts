@@ -1,5 +1,6 @@
 /**
- * Plugin-API v2 von L'Atelier de Claude: oeffentlicher Vertrag fuer Plugins (Entwurf, noch nicht implementiert).
+ * Plugin-API v2 von L'Atelier de Claude: oeffentlicher Vertrag fuer Plugins (umgesetzt: editor, commands, panels, settings, storage, fs, ui, cm,
+ * preview; process und mcp folgen).
  * Quelle der API-Referenz (TypeDoc) und spaeter des npm-Pakets mit den Typen; kommt deshalb ohne App-Importe aus.
  * Heutiger v1-Loader: src/lib/extensions.logic.ts und src/lib/extensions.svelte.ts.
  *
@@ -119,7 +120,7 @@ export interface LanguageDecl {
   /** Z. B. "nix". Eine Kern-ID hier ersetzt den Kern-Parser fuer die genannten Endungen. */
   id: Id;
   title: string;
-  /** Mit Punkt, z. B. [".nix"]. */
+  /** Mit Punkt, z. B. [".nix"]; Gross-/Kleinschreibung egal. */
   extensions?: string[];
   /** Ganze Dateinamen, z. B. ["Dockerfile"]. */
   filenames?: string[];
@@ -129,7 +130,7 @@ export interface LanguageDecl {
 export interface ViewerDecl {
   id: string;
   title: string;
-  /** Mit Punkt, z. B. [".png", ".jpg"]. Die Ansicht ersetzt fuer diese Endungen den Texteditor. */
+  /** Mit Punkt, z. B. [".png", ".jpg"]; Gross-/Kleinschreibung egal. Die Ansicht ersetzt fuer diese Endungen den Texteditor (die Datei wird nicht gelesen). */
   extensions: string[];
 }
 
@@ -315,6 +316,7 @@ export interface TextChange {
 export interface Diagnostic {
   line: number;
   col: number;
+  /** Ohne Ende reicht der Befund bis zum Zeilenende. */
   endLine?: number;
   endCol?: number;
   severity: "error" | "warning" | "info" | "hint";
@@ -338,7 +340,7 @@ export interface SymbolItem {
 export interface ViewerFile {
   readonly project: string;
   readonly path: string;
-  /** preview-URL der Datei; aendert sich die Datei auf der Platte, mountet die App neu mit neuer URL. */
+  /** preview-URL der Datei (mit ?v=<mtime>); aendert sich die Datei auf der Platte, haengt die App den Viewer neu ein (Aufraeumfunktion, dann Mount mit neuer URL). */
   readonly url: string;
 }
 
@@ -349,7 +351,10 @@ export interface EditorApi {
   documents(): readonly Doc[];
   /** Aktiver Tab hat gewechselt (undefined: kein Text-Dokument aktiv). */
   readonly onDidChangeActive: Listen<Doc | undefined>;
-  /** Auch beim Umbenennen: erst onDidClose mit altem Pfad, dann onDidOpen mit neuem. */
+  /**
+   * Auch beim Umbenennen: erst onDidClose mit altem Pfad, dann onDidOpen mit neuem. Vor der Aktivierung geoeffnete Dokumente
+   * liefert nur `documents()`, dieses Ereignis kommt dafuer nicht nachtraeglich.
+   */
   readonly onDidOpen: Listen<Doc>;
   readonly onDidClose: Listen<Doc>;
   /**
@@ -360,7 +365,9 @@ export interface EditorApi {
   readonly onDidSave: Listen<Doc>;
   /**
    * Vor dem Speichern (z. B. Formatieren). Gelieferte Aenderungen wendet die App vor dem Schreiben an.
-   * Die App wartet hoechstens 2 s, danach speichert sie ohne diese Aenderungen.
+   * Die App wartet hoechstens 2 s, danach speichert sie ohne diese Aenderungen. Alle Listener laufen gleichzeitig und beziehen sich auf
+   * denselben Text; ihre Aenderungen werden zusammen angewendet. Eine Liste mit ungueltigen Positionen entfaellt ganz,
+   * ebenso alle, wenn der Text sich waehrend des Wartens aendert.
    */
   onWillSave(listener: (doc: Doc) => Promise<TextChange[] | void> | TextChange[] | void): Disposable;
   /** Datei oeffnen und optional Cursor setzen (Zeile/Spalte ab 1). */

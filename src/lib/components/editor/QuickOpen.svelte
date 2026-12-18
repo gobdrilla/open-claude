@@ -8,6 +8,7 @@
   import { editor, open as openFile } from "$lib/editor.svelte";
   import { documentSymbols, workspaceSymbols, type SymHit } from "$lib/lsp.svelte";
   import { gotoLabel, parseGoto } from "$lib/gotoline.logic";
+  import { pluginDocumentSymbols, pluginWorkspaceSymbols } from "$lib/plugins/editorapi";
   import { commandList, runCommand, type PaletteCommand } from "$lib/plugins/host.svelte";
   import { t } from "$lib/i18n";
 
@@ -35,8 +36,8 @@
     const path = editor(repo).active;
     if (!open || mode !== "@" || !path) return;
     let live = true;
-    documentSymbols(repo, path).then(
-      (r) => live && (syms = r),
+    Promise.all([documentSymbols(repo, path), pluginDocumentSymbols(repo, path)]).then(
+      ([a, b]) => live && (syms = [...a, ...b]),
       (e) => (editor(repo).error = String(e)),
     );
     return () => void (live = false);
@@ -47,7 +48,10 @@
     if (!open || mode !== "#") return;
     const q = query.slice(1).trim();
     let live = true;
-    const t = setTimeout(() => workspaceSymbols(repo, q).then((r) => live && (syms = r)), 250);
+    const t = setTimeout(
+      () => Promise.all([workspaceSymbols(repo, q), pluginWorkspaceSymbols(repo, q)]).then(([a, b]) => live && (syms = [...a, ...b])),
+      250,
+    );
     return () => {
       live = false;
       clearTimeout(t);

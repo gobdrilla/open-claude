@@ -35,6 +35,7 @@
   import { themeEditor } from "$lib/themes.svelte";
   import { initExtensions } from "$lib/extensions.svelte";
   import { initPlugins } from "$lib/plugins/host.svelte";
+  import PluginDialogs from "$lib/components/editor/PluginDialogs.svelte";
   import { ContextMenu, DropdownMenu } from "bits-ui";
   import Notice from "$lib/components/Notice.svelte";
   import TerminalIcon from "@lucide/svelte/icons/terminal";
@@ -588,7 +589,7 @@
     repoGroups = (await store.get<RepoGroup[]>("repoGroups")) ?? [];
     accounts = (await store.get<Account[]>("accounts")) ?? [];
     // Not awaited: the extension scan must not delay the start.
-    initExtensions(store).then(initPlugins);
+    initExtensions(store).finally(initPlugins);
     autostart = await isEnabled().catch(() => false);
     // Linux: Tray-Icons brauchen unter GNOME eine Erweiterung, ohne sie waere das versteckte Fenster weg.
     tray = (await store.get<boolean>("tray")) ?? !navigator.userAgent.includes("Linux");
@@ -2123,6 +2124,9 @@
 />
 
 <IdeDiff />
+
+<!-- ctx.ui.prompt/pick der Erweiterungen, auch wenn gerade nicht der Editor sichtbar ist. -->
+<PluginDialogs />
 
 <!-- Ein Dialog fuer alle Rueckfragen aus confirm() (window.confirm geht in der Webview nicht). Nur ausserhalb von
      Dialogen nutzen; in Dialogen fragt die Zeile selbst nach (Inline-Bestaetigung). -->

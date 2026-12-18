@@ -2,15 +2,22 @@
 // Ladeweg: Ausloeser (Befehl, Panel sichtbar, onStartup) -> ensureActive -> import(plugin://<id>/<version>/<main>) -> activate(ctx).
 // Was ein Plugin ueber ctx anmeldet, steht als Disposable in Running und wird beim Ausschalten (stop) in umgekehrter Reihenfolge entsorgt,
 // auch wenn activate wirft. Ein Fehler eines Plugins landet in plugins.notice/status, nie im Aufrufer.
-// ctx.editor/cm/fs/ui/preview (Phase 3.2b), process (3.3) und mcp (3.5) sind Platzhalter, die beim Aufruf werfen.
+// ctx.editor/cm/fs/ui/preview stehen in editorapi.ts und ctxapi.ts; process (3.3) und mcp (3.5) sind Platzhalter, die beim Aufruf werfen.
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { t } from "../i18n.ts";
 import { exts, isOn, loadRepo, setGlobal, setRepo, watchers, type Entry } from "../extensions.svelte.ts";
 import { resolve } from "../extensions.logic.ts";
 import { registerPanel, unregisterPanel, type Area } from "../dock.ts";
-import { peek, reconcilePanels, revealPanel } from "../editor.svelte.ts";
+import { peek, pruneViewers, reconcilePanels, resumeViews, revealPanel } from "../editor.svelte.ts";
+import { previewUrl } from "../files.ts";
+import { hooks } from "./bus.ts";
+import { extOf } from "./edits.ts";
 import { matchKey, panelKey, splitPanelKey } from "./manifest.ts";
-import type { Context, Disposable, Mount, PluginModule, SettingValue } from "./atelier-editor";
+import { clearPluginDiagnostics, resetPluginDiagnostics } from "./diag.svelte.ts";
+import { allDocs, editorApi, initEditorHooks } from "./editorapi.ts";
+import { cmApi, fsApi, previewApi, uiApi } from "./ctxapi.ts";
+import { cancelUi } from "./ui.svelte.ts";
+import type { Context, Disposable, Doc, Mount, PluginModule, SettingValue, ViewerFile } from "./atelier-editor";
 
 /** Meldungsleiste des Editors (Notice) und Zustand je Plugin fuer Einstellungen › Erweiterungen. */
 export const plugins = $state({
@@ -27,6 +34,8 @@ export const current = { repo: null as string | null };
 
 type Running = {
   id: string;
+  /** Nummer dieser Aktivierung: Befunde und Dialoge gehoeren der Instanz, nicht nur der ID (bei Updates laeuft die alte noch kurz). */
+  inst: number;
   rev: string;
   dead: boolean;
   /** teardown lief schon. */
@@ -35,6 +44,7 @@ type Running = {
   disposables: Disposable[];
   commands: Map<string, () => unknown>;
   panels: Map<string, Mount>;
+  viewers: Map<string, Mount<ViewerFile>>;
   /** Aufraeumfunktionen der eingehaengten Panels (je Mount eine). */
   mounts: Set<() => void>;
 };
@@ -42,7 +52,10 @@ const running = new Map<string, Running>();
 const pending = new Map<string, Promise<Running>>();
 /** Plugins, deren onStartup schon lief: nach einem Fehler nicht endlos neu versuchen. */
 const startupDone = new Set<string>();
+/** Plugins, die wegen einer Sprache schon versucht wurden: nach einem Fehler nicht bei jedem Dokument neu laden. */
+const languageTried = new Set<string>();
 let loads = 0;
+let insts = 0;
 
 /** Aktivierung wurde durch stop() beendet: kein Fehler fuer den User. */
 class Stopped extends Error {}
@@ -112,7 +125,7 @@ export function ensureActive(id: string): Promise<Running> {
 
 async function start(e: Entry): Promise<Running> {
   const m = e.manifest!;
-  const r: Running = { id: m.id, rev: e.rev ?? "", dead: false, disposables: [], commands: new Map(), panels: new Map(), mounts: new Set() };
+  const r: Running = { id: m.id, inst: ++insts, rev: e.rev ?? "", dead: false, disposables: [], commands: new Map(), panels: new Map(), viewers: new Map(), mounts: new Set() };
   running.set(m.id, r);
   plugins.status[m.id] = { phase: "loading" };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -165,6 +178,10 @@ async function teardown(r: Running) {
   r.mounts.clear();
   r.commands.clear();
   r.panels.clear();
+  r.viewers.clear();
+  // Befunde und offene Dialoge dieser Instanz (CodeMirror-Beitraege haben die Disposables oben schon entfernt).
+  clearPluginDiagnostics(r.id, r.inst);
+  cancelUi(`${r.id}#${r.inst}`);
 }
 
 /**
@@ -173,6 +190,7 @@ async function teardown(r: Running) {
  */
 export async function stop(id: string) {
   startupDone.delete(id);
+  languageTried.delete(id);
   delete plugins.status[id];
   const r = running.get(id);
   const loading = pending.has(id);
@@ -184,18 +202,51 @@ export async function stop(id: string) {
   if (!loading) await teardown(r);
 }
 
+/** Ansicht (contributes.viewers) eines eingeschalteten Plugins fuer die Datei, nach Endung. */
+export function viewerFor(path: string): { pluginId: string; id: string } | null {
+  const ext = extOf(path);
+  if (!ext) return null;
+  for (const e of coded())
+    for (const v of e.manifest!.contributes.viewers ?? []) if (v.extensions.includes(ext)) return { pluginId: e.manifest!.id, id: v.id };
+  return null;
+}
+
+/** Datei in `el` mit dem Viewer einhaengen; v (mtime) wandert als ?v= in die URL. Aktiviert das Plugin bei Bedarf. */
+export function mountViewer(path: string, el: HTMLElement, project: string, v: number | null | undefined, onerror: (message: string) => void): () => void {
+  const hit = viewerFor(path);
+  if (!hit) {
+    onerror(t("Keine Ansicht für diese Datei (Erweiterung ausgeschaltet?)"));
+    return () => {};
+  }
+  return mountIn(hit.pluginId, (r) => r.viewers.get(hit.id), t("Ansicht"), hit.id, el, project, { project, path, url: previewUrl(project, path, v ?? undefined) }, onerror);
+}
+
 /** Panel ("plugin:<id>/<panel>") in `el` einhaengen; aktiviert das Plugin bei Bedarf. Liefert die Aufraeumfunktion. */
 export function mountPanel(key: string, el: HTMLElement, project: string, onerror: (message: string) => void): () => void {
   const [pid, id] = splitPanelKey(key) ?? ["", ""];
+  return mountIn(pid, (r) => r.panels.get(id), t("Panel"), id, el, project, { project }, onerror);
+}
+
+// info je Aufruf: Panels bekommen { project }, Viewer { project, path, url }.
+function mountIn<I extends { project: string }>(
+  pid: string,
+  pick: (r: Running) => Mount<I> | undefined,
+  what: string,
+  id: string,
+  el: HTMLElement,
+  project: string,
+  info: I,
+  onerror: (message: string) => void,
+): () => void {
   let undo: (() => void) | undefined;
   let gone = false;
   (async () => {
     // Projektwerte der Einstellungen (git config) einmal laden, sonst sieht settings.get sie nicht.
     if (!exts.repo[project]) await loadRepo(project);
     const r = await ensureActive(pid);
-    const mount = r.panels.get(id);
+    const mount = pick(r);
     if (gone || r.dead) return;
-    if (!mount) throw new Error(t("Panel „{id}“ ist nicht angemeldet", { id }));
+    if (!mount) throw new Error(t("{what} „{id}“ ist nicht angemeldet", { what, id }));
     let cleanup: (() => void) | undefined;
     const once = () => {
       r.mounts.delete(once);
@@ -210,7 +261,7 @@ export function mountPanel(key: string, el: HTMLElement, project: string, onerro
     };
     r.mounts.add(once);
     undo = once;
-    cleanup = mount(el, { project });
+    cleanup = mount(el, info);
   })().catch((e) => {
     undo?.();
     if (!gone && !(e instanceof Stopped)) onerror(msg(e));
@@ -232,6 +283,9 @@ function sync() {
   declared = wanted;
   // Bekannte Panels haben sich geaendert: offene Layouts parken bzw. holen zurueck (ohne Neustart).
   reconcilePanels();
+  // Viewer-Tabs ausgeschalteter Erweiterungen schliessen; schon offene Dokumente einer Sprache aktivieren Erweiterungen mit onLanguage.
+  pruneViewers();
+  for (const d of allDocs()) activateFor(d);
   const revs = new Map(list.map((e) => [e.manifest!.id, e.rev ?? ""]));
   // Ausgeschaltet, entfernt oder durch neue Dateien ersetzt: stoppen (Letzteres startet beim naechsten Ausloeser frisch).
   for (const id of new Set([...running.keys(), ...pending.keys()])) {
@@ -249,20 +303,46 @@ function sync() {
   }
 }
 
+/** onLanguage:<id> (oder eine beigetragene Sprache gleicher ID): die Erweiterung laden, sobald ein passendes Dokument offen ist. */
+function activateFor(doc: Doc) {
+  let id: string;
+  try {
+    id = doc.languageId;
+  } catch {
+    return; // Schon geschlossen.
+  }
+  for (const e of coded()) {
+    const m = e.manifest!;
+    if (running.has(m.id) || pending.has(m.id) || languageTried.has(m.id)) continue;
+    if (m.activationEvents?.includes(`onLanguage:${id}`) || m.contributes.languages?.some((l) => l.id === id)) {
+      languageTried.add(m.id);
+      void ensureActive(m.id).catch(() => {});
+    }
+  }
+}
+
 /** Einmal nach initExtensions: hoert auf die Liste und stellt den Anfangszustand her. */
 export function initPlugins() {
+  resetPluginDiagnostics();
+  initEditorHooks(activateFor);
+  hooks.viewerFor = (path) => !!viewerFor(path);
   watchers.list.add(sync);
-  sync();
+  try {
+    sync();
+  } finally {
+    // Tabs mit Viewer, die beim Wiederherstellen noch keiner kannte (auch wenn sync wirft, sonst hingen sie auf "Laedt").
+    resumeViews();
+  }
 }
 
 // --- ctx -------------------------------------------------------------------------------------------------------------
 
-/** Platzhalter: jede Methode wirft, bis die Phase sie liefert. `base` sind die schon echten Teile. */
-function later<T extends object>(api: string, phase: string, base: Record<string, unknown> = {}): T {
-  return new Proxy(base, {
-    get: (o, k) =>
-      typeof k === "symbol" || k === "then" || k in o
-        ? Reflect.get(o, k)
+/** Platzhalter: jede Methode wirft, bis die Phase sie liefert. */
+function later<T extends object>(api: string, phase: string): T {
+  return new Proxy({}, {
+    get: (_, k) =>
+      typeof k === "symbol" || k === "then"
+        ? undefined
         : () => {
             throw new Error(t("ctx.{api} ist noch nicht verfügbar (Phase {phase})", { api, phase }));
           },
@@ -365,16 +445,22 @@ function makeCtx(r: Running, e: Entry): Context {
     },
     // Im localStorage je Plugin und Projekt (wie das Layout des Editors); ohne Rust.
     storage: { project: (opts) => kv(project(opts)) },
-    ui: later("ui", "3.2b", {
-      notify: (message: string, kind: "info" | "warning" | "error" = "info") => {
-        plugins.notice = message;
-        plugins.noticeKind = kind === "info" ? "note" : "error";
-      },
+    ui: uiApi(`${m.id}#${r.inst}`, alive, (message, kind = "info") => {
+      plugins.notice = message;
+      plugins.noticeKind = kind === "info" ? "note" : "error";
     }),
-    editor: later("editor", "3.2b"),
-    fs: later("fs", "3.2b"),
-    cm: later("cm", "3.2b"),
-    preview: later("preview", "3.2b"),
+    editor: {
+      ...editorApi({ own, alive, project, current: () => current.repo, plugin: m.id, inst: r.inst }),
+      registerViewer(id, mount) {
+        alive();
+        decl(m.contributes.viewers, id, t("Ansicht"));
+        r.viewers.set(id, mount);
+        return own(() => r.viewers.delete(id));
+      },
+    },
+    fs: fsApi({ alive, project }),
+    cm: cmApi({ alive, project }, m.id, own, (id) => decl(m.contributes.languages, id, t("Sprache"))),
+    preview: previewApi({ alive, project }),
     process: later("process", "3.3"),
     mcp: later("mcp", "3.5"),
   };

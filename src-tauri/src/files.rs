@@ -427,6 +427,23 @@ pub async fn fs_stat(repo: String, paths: Vec<String>) -> Result<Vec<Option<u64>
     .await
 }
 
+#[derive(Serialize)]
+pub struct Info {
+    dir: bool,
+    size: u64,
+    mtime: u64,
+}
+
+/// Art, Groesse und Aenderungszeit fuer ctx.fs.stat der Plugins; None = gibt es nicht.
+#[tauri::command]
+pub async fn fs_info(repo: String, path: String) -> Result<Option<Info>, String> {
+    blocking(move || {
+        let f = if path.is_empty() { PathBuf::from(&repo) } else { within(&repo, &path)? };
+        Ok(std::fs::metadata(f).ok().map(|m| Info { dir: m.is_dir(), size: m.len(), mtime: millis(&m) }))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn fs_files(repo: String) -> Result<Vec<String>, String> {
     blocking(move || files(&repo)).await

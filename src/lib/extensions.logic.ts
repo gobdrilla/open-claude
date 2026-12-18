@@ -23,6 +23,8 @@ export type LinkDecl = { id: string; title: string; pattern: string; prefixes?: 
 export type CommandDecl = { id: string; title: string; icon?: string };
 export type PanelDecl = { id: string; title: string; icon?: string; area: "left" | "right" | "bottom" | "editor" };
 export type KeybindingDecl = { command: string; key: string };
+export type LanguageDecl = { id: string; title: string; extensions?: string[]; filenames?: string[] };
+export type ViewerDecl = { id: string; title: string; extensions: string[] };
 export type Manifest = {
   manifestVersion: 1 | 2;
   id: string;
@@ -35,7 +37,7 @@ export type Manifest = {
   main?: string;
   /** Nur v2: onStartup, onLanguage:<id>. */
   activationEvents?: string[];
-  contributes: { settings: SettingDecl[]; linkProviders: LinkDecl[]; commands?: CommandDecl[]; panels?: PanelDecl[]; keybindings?: KeybindingDecl[] };
+  contributes: { settings: SettingDecl[]; linkProviders: LinkDecl[]; commands?: CommandDecl[]; panels?: PanelDecl[]; keybindings?: KeybindingDecl[]; languages?: LanguageDecl[]; viewers?: ViewerDecl[] };
 };
 export type Parsed = { manifest: Manifest; warnings: string[] } | { error: string };
 export type Values = Record<string, string | boolean>;

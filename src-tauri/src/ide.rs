@@ -403,10 +403,10 @@ fn ide_tools() -> Value {
         }), &["old_file_path", "new_file_path", "new_file_contents", "tab_name"]) },
         { "name": "close_tab", "description": tr!("Diff schliessen", "Close diff"), "inputSchema": s(json!({ "tab_name": st }), &["tab_name"]) },
         { "name": "closeAllDiffTabs", "description": tr!("Alle Diffs schliessen", "Close all diffs"), "inputSchema": s(json!({}), &[]) },
-        { "name": "getDiagnostics", "description": tr!("Fehler und Warnungen der Language-Server im Editor von L'Atelier de Claude \
-            (nur Projekte mit freigeschalteten Language-Servern; manche Server melden nur für im Editor geöffnete Dateien). \
-            Ohne uri alle Dateien.", "Errors and warnings of the language servers in the L'Atelier de Claude editor \
-            (only projects with enabled language servers; some servers only report files open in the editor). \
+        { "name": "getDiagnostics", "description": tr!("Fehler und Warnungen der Language-Server und Erweiterungen im Editor von L'Atelier de Claude \
+            (Language-Server nur in Projekten mit Freigabe; manche Server melden nur für im Editor geöffnete Dateien). \
+            Ohne uri alle Dateien.", "Errors and warnings of the language servers and extensions in the L'Atelier de Claude editor \
+            (language servers only in projects with approval; some servers only report files open in the editor). \
             Without uri all files."), "inputSchema": s(json!({ "uri": { "type": "string", "description": tr!("file://-URI einer Datei", "file:// URI of a file") } }), &[]) },
     ])
 }
@@ -434,7 +434,22 @@ async fn ide_call<R: Runtime>(ctx: &Ctx<R>, name: &str, a: &Value) -> Result<Vec
         }
         "getDiagnostics" => {
             let uri = a["uri"].as_str().filter(|u| !u.is_empty());
-            let d = ctx.app.try_state::<crate::lsp::Lsps>().map_or(json!([]), |l| l.diagnostics(&ctx.repo, uri));
+            let mut d = ctx.app.try_state::<crate::lsp::Lsps>().map_or(json!([]), |l| l.diagnostics(&ctx.repo, uri));
+            // Befunde der Plugins (ctx.editor.setDiagnostics) kommen dazu, gleiche Form.
+            if let (Some(list), Some(p)) = (d.as_array_mut(), ctx.app.try_state::<crate::plugins::PluginDiags>()) {
+                for extra in p.diagnostics(&ctx.repo, uri) {
+                    // Dieselbe Datei (gleiche URI, auch bei anderer Kodierung) bekommt ein Objekt, nicht zwei.
+                    let same = |v: &Value| v["uri"].as_str().zip(extra["uri"].as_str()).is_some_and(|(a, b)| a == b || (crate::lsp::norm(a).is_some() && crate::lsp::norm(a) == crate::lsp::norm(b)));
+                    match list.iter_mut().find(|v| same(v)) {
+                        Some(v) => {
+                            if let (Some(to), Some(from)) = (v["diagnostics"].as_array_mut(), extra["diagnostics"].as_array()) {
+                                to.extend(from.iter().cloned());
+                            }
+                        }
+                        None => list.push(extra),
+                    }
+                }
+            }
             Ok(vec![text(&d.to_string())])
         }
         "closeAllDiffTabs" => {
