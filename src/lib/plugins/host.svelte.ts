@@ -22,7 +22,7 @@ import type { Context, Disposable, Doc, Mount, PluginModule, SettingValue, Viewe
 /** Meldungsleiste des Editors (Notice) und Zustand je Plugin fuer Einstellungen › Erweiterungen. */
 export const plugins = $state({
   notice: "",
-  noticeKind: "error" as "error" | "note",
+  noticeKind: "error" as "error" | "warning" | "note",
   status: {} as Record<string, { phase: "loading" | "active" | "error"; error?: string }>,
   /** Zaehlt hoch, wenn ein Plugin gestoppt wurde (Update, aus/an): PluginPane haengt seine Panels dann neu ein. */
   gen: {} as Record<string, number>,
@@ -447,7 +447,7 @@ function makeCtx(r: Running, e: Entry): Context {
     storage: { project: (opts) => kv(project(opts)) },
     ui: uiApi(`${m.id}#${r.inst}`, alive, (message, kind = "info") => {
       plugins.notice = message;
-      plugins.noticeKind = kind === "info" ? "note" : "error";
+      plugins.noticeKind = kind === "info" ? "note" : kind;
     }),
     editor: {
       ...editorApi({ own, alive, project, current: () => current.repo, plugin: m.id, inst: r.inst }),

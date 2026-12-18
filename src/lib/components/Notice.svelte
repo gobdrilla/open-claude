@@ -12,7 +12,7 @@
     kind = "error",
     timeout = kind === "error" ? 8000 : 5000,
     children,
-  }: { text: string; kind?: "error" | "note" | "ok"; timeout?: number; /** Extra action before × */ children?: Snippet } = $props();
+  }: { text: string; kind?: "error" | "warning" | "note" | "ok"; timeout?: number; /** Extra action before × */ children?: Snippet } = $props();
 
   let expanded = $state(false);
   let hover = $state(false);
@@ -36,7 +36,9 @@
     role="status"
     class="flex items-start gap-2 border-b px-3 py-1 text-meta {kind === 'error'
       ? 'bg-destructive/10 text-destructive border-destructive/20'
-      : kind === 'ok'
+      : kind === 'warning'
+        ? 'bg-warning/10 text-warning border-warning/20'
+        : kind === 'ok'
         ? 'bg-success/10 text-success border-success/20'
         : 'text-muted-foreground border-border font-mono'}"
     onmouseenter={() => (hover = true)}

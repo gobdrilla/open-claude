@@ -25,7 +25,7 @@
   import ProblemsPane from "./ProblemsPane.svelte";
   import SearchPane from "./SearchPane.svelte";
   import PluginPane from "./PluginPane.svelte";
-  import { current, keyCommand, panelInfo, plugins, runCommand } from "$lib/plugins/host.svelte";
+  import { current, keyCommand, panelInfo, runCommand } from "$lib/plugins/host.svelte";
   import { lsp } from "$lib/lsp.svelte";
   import { problems } from "$lib/lsp.logic";
   import { mergeDiags } from "$lib/plugins/edits";
@@ -218,7 +218,6 @@
     </DropdownMenu.Root>
   </div>
   <Notice bind:text={() => s.error, (v) => (s.error = v)} />
-  <Notice bind:text={plugins.notice} kind={plugins.noticeKind} />
   <div class="min-h-0 flex-1 p-1">
     <Dock
       layout={s.layout}

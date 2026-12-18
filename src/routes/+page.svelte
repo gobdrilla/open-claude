@@ -34,7 +34,7 @@
   import ThemeEditor from "$lib/components/theme/ThemeEditor.svelte";
   import { themeEditor } from "$lib/themes.svelte";
   import { initExtensions } from "$lib/extensions.svelte";
-  import { initPlugins } from "$lib/plugins/host.svelte";
+  import { initPlugins, plugins } from "$lib/plugins/host.svelte";
   import PluginDialogs from "$lib/components/editor/PluginDialogs.svelte";
   import { ContextMenu, DropdownMenu } from "bits-ui";
   import Notice from "$lib/components/Notice.svelte";
@@ -1509,6 +1509,8 @@
   <Notice bind:text={notice} />
   {#if !notice}<Notice bind:text={okNotice} kind="ok" />{/if}
   <Notice bind:text={ide.notice} kind="note" timeout={3000} />
+  <!-- Meldungen von Erweiterungen in jeder Ansicht, wie ihre Dialoge -->
+  <Notice bind:text={plugins.notice} kind={plugins.noticeKind} />
   <!-- Session tabs at the top in every view (also the start page), from the first session on. -->
   {#if sessions.length}
     <SessionTabs groups={tabView} {active} onopen={openSessionTab} onend={endSession} onrename={renameSession} onreorder={(ids) => (order = ids)} />
