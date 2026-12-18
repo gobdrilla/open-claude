@@ -60,7 +60,6 @@ export default {
   "Kürzel „{spec}“ gehört dem System (Kopieren, Einfügen, Bearbeiten, Cursor)": "Shortcut “{spec}” belongs to the system (copy, paste, editing, cursor)",
   "Kürzel „{spec}“ mit Alt auf einer Zeichentaste tippt auf manchen Tastaturen Zeichen (@, {, €)": "Shortcut “{spec}” with Alt on a character key types characters (@, {, €) on some keyboards",
   "Kürzel {spec} ist vom Editor belegt und wird nicht ausgelöst": "Shortcut {spec} is used by the editor and will not trigger",
-  "Erweiterungen, die Programme starten, werden noch nicht unterstützt": "Extensions that start programs are not supported yet",
   "activationEvents darf nur onStartup und onLanguage:<id> enthalten": "activationEvents may only contain onStartup and onLanguage:<id>",
   "{path}area muss left, right, bottom oder editor sein": "{path}area must be left, right, bottom or editor",
   "{path}command „{command}“ ist kein Befehl dieser Erweiterung": "{path}command “{command}” is not a command of this extension",

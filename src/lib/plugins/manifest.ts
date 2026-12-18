@@ -137,7 +137,6 @@ export function parsePluginManifest(src: string): Parsed {
     if (permissions !== undefined) {
       if (!isObj(permissions) || (permissions.process !== undefined && typeof permissions.process !== "boolean"))
         bad(t("permissions.process muss true oder false sein"));
-      if ((permissions as Record<string, unknown>).process === true) return { error: t("Erweiterungen, die Programme starten, werden noch nicht unterstützt") };
     }
     const events = activationEvents ?? [];
     if (!Array.isArray(events) || !events.every((e) => typeof e === "string" && (e === "onStartup" || /^onLanguage:.+/.test(e))))

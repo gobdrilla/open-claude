@@ -20,7 +20,71 @@
   }: { text: string; base?: string; root?: string; onerror?: (e: string) => void; size?: string } = $props();
 
   // Fremdes Markdown: ohne DOMPurify waere {@html} XSS mit Zugriff auf alle Tauri-Commands.
-  const html = $derived(DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: true, async: false })));
+  const html = $derived(render(marked.parse(text, { gfm: true, breaks: true, async: false })));
+
+  function render(raw: string): string {
+    if (base) return DOMPurify.sanitize(raw);
+    // RETURN_DOM: der Baum liegt in einem inerten Dokument (laedt nichts) und wird nur einmal serialisiert.
+    const body = DOMPurify.sanitize(raw, { RETURN_DOM: true }) as HTMLElement;
+    offline(body);
+    return body.innerHTML;
+  }
+
+  /** Wuerde der Browser das von ausserhalb laden? Per Aufloesung statt Muster ("/\host", "https:host", Steuerzeichen
+   *  vorne ...). Erlaubt sind nur eigener Origin, data: und blob:; "\\host\x" wird unter Windows file://host (SMB) und
+   *  ist damit fremd, ebenso alles, was sich nicht aufloesen laesst. Ausnahme: Laufwerkspfade (C:\..., file:///C:/...),
+   *  die der $effect unten ueber fs_image laedt (Rust nimmt nur lokale Laufwerke). */
+  function remote(v: string): boolean {
+    if (/^\s*(file:\/\/\/)?[A-Za-z]:[\\/]/i.test(v)) return false;
+    try {
+      const u = new URL(v, document.baseURI);
+      if (u.protocol === "data:" || u.protocol === "blob:") return false;
+      return !((u.protocol === "http:" || u.protocol === "https:") && u.host === location.host);
+    } catch {
+      return true;
+    }
+  }
+
+  const URL_ATTRS = ["src", "href", "xlink:href", "poster", "srcset", "background", "data", "action", "formaction"];
+  /** Ohne base (Ausgaben von Claude und Agenten): nichts von fremden Servern laden. Eine Prompt-Injection koennte sonst Daten
+   *  in einer Bild-URL hinausschicken. Bilder, Videos und Audio mit fremder Quelle werden Links, Stil-URLs und andere
+   *  Quellen fallen weg; Links (a href) bleiben, Klicks oeffnet der System-Browser. Mit base (Release-Notes der Forge)
+   *  bleibt alles, wie es ist. */
+  function offline(body: HTMLElement) {
+    const doc = body.ownerDocument;
+    const link = (url: string, label: string | null) => {
+      const a = doc.createElement("a");
+      a.setAttribute("href", url);
+      // Die Adresse sichtbar: so faellt auf, wohin ein Bild Daten schicken wollte.
+      a.textContent = label ? `${label}: ${url}` : url;
+      return a;
+    };
+    for (const s of body.querySelectorAll("style")) s.remove();
+    for (const el of [...body.querySelectorAll("*")]) {
+      if (!el.isConnected) continue;
+      el.removeAttribute("style");
+      // SVG: fill, filter, mask, clip-path, marker-*, stroke ... mit url(...) ausser Verweisen ins eigene Dokument (#id).
+      for (const a of [...el.attributes]) if (/url\s*\(\s*(?!['"]?\s*#)/i.test(a.value)) el.removeAttribute(a.name);
+      const name = el.localName;
+      if (["img", "video", "audio"].includes(name)) {
+        // Medien samt <source>/<track>: jede fremde Quelle als Link statt des Elements.
+        const urls = [el, ...el.querySelectorAll("source, track")].flatMap((m) =>
+          ["src", "poster"].map((a) => m.getAttribute(a)).filter((v): v is string => v !== null && remote(v)),
+        );
+        if (urls.length) {
+          const label = el.getAttribute("alt") || (name === "img" ? null : name);
+          el.replaceWith(...urls.flatMap((u) => [link(u, label), doc.createTextNode(" ")]));
+          continue;
+        }
+      }
+      for (const a of URL_ATTRS) {
+        const v = el.getAttribute(a);
+        if (v === null || (name === "a" && a === "href")) continue;
+        // srcset ist eine Liste, die keiner einzeln prueft: weg.
+        if (a === "srcset" || remote(v)) el.removeAttribute(a);
+      }
+    }
+  }
 
   // Claude verlinkt Bilder als lokale Pfade (/Users/..., C:\..., file://, out/x.png); die WebView kann die nicht laden.
   let el: HTMLDivElement;
@@ -37,8 +101,9 @@
         continue;
       }
       // Relativ (ohne Schema wie https:/data:) gegen root, absolut direkt.
-      if (!/^(\/(?!\/)|[A-Za-z]:[\\/])/.test(path)) {
-        if (!root || /^([a-z][\w+.-]*:|\/\/)/i.test(path)) continue;
+      // "/\host" und "\\host" sind UNC: Windows verbaende sich per SMB (NTLM-Hash geht raus), Rust lehnt das ohnehin ab.
+      if (!/^(\/(?![\/\\])|[A-Za-z]:[\\/])/.test(path)) {
+        if (!root || /^([a-z][\w+.-]*:|[\/\\]{2})/i.test(path)) continue;
         path = `${root.replace(/[\\/]+$/, "")}/${path}`;
       }
       // Fehlschlag nicht merken: das Bild entsteht evtl. erst noch.

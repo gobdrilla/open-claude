@@ -62,7 +62,8 @@ export function listenIde(onopen: (repo: string, path: string, line?: number) =>
 
 export function decide(d: IdeDiff, accept: boolean) {
   ide.diffs = ide.diffs.filter((x) => x.id !== d.id);
-  invoke("ide_reply", { id: d.id, accept, content: accept ? d.content : null }).catch(() => {});
+  // Rust nimmt bei Annehmen Claudes Vorschlag selbst, nie Text aus dem WebView.
+  invoke("ide_reply", { id: d.id, accept }).catch(() => {});
 }
 
 /** true = mindestens ein IDE-Client hat es bekommen. */

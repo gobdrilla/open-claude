@@ -5,7 +5,7 @@
 //! und es nennt nur einen Schluessel aus SERVERS, nie einen Befehl.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{mpsc, Arc, Mutex};
@@ -54,7 +54,7 @@ struct Server {
 #[derive(Default)]
 pub struct Lsps(Mutex<HashMap<(PathBuf, String), Server>>);
 
-fn guard<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn guard<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -111,9 +111,22 @@ pub(crate) fn norm(uri: &str) -> Option<PathBuf> {
     Some(if cfg!(windows) { p.to_string_lossy().to_lowercase().into() } else { p })
 }
 
-/// Naechste vollstaendige Nachricht aus buf entnehmen. None = noch unvollstaendig, Err = Header ohne Content-Length.
-fn frame(buf: &mut Vec<u8>) -> Option<Result<String, String>> {
-    let end = buf.windows(4).position(|w| w == b"\r\n\r\n")?;
+/// Obergrenzen eines Rahmens: Header und Nachricht. Begrenzen den Puffer auch gegen Server, die Unsinn schicken.
+const MAX_HEAD: usize = 8 * 1024;
+const MAX_BODY: usize = 64 << 20;
+
+/// Naechste vollstaendige Nachricht aus buf entnehmen. None = noch unvollstaendig.
+/// Err = kaputter Rahmen (kein Content-Length, zu gross, Header zu lang): der Puffer ist dann geleert und der
+/// Datenstrom nicht mehr synchron, der Aufrufer beendet die Verbindung.
+pub(crate) fn frame(buf: &mut Vec<u8>) -> Option<Result<String, String>> {
+    // Nur im moeglichen Header suchen: ohne Trenner waechst der Puffer sonst unbegrenzt und jede Suche wird laenger.
+    let Some(end) = buf[..buf.len().min(MAX_HEAD + 4)].windows(4).position(|w| w == b"\r\n\r\n") else {
+        if buf.len() <= MAX_HEAD + 4 {
+            return None;
+        }
+        buf.clear();
+        return Some(Err(tr!("Header ohne Ende (über 8 KiB)", "Header without end (over 8 KiB)")));
+    };
     let head = String::from_utf8_lossy(&buf[..end]).to_string();
     let len = head
         .lines()
@@ -121,14 +134,20 @@ fn frame(buf: &mut Vec<u8>) -> Option<Result<String, String>> {
         .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
         .and_then(|(_, v)| v.trim().parse::<usize>().ok());
     let Some(len) = len else {
-        buf.drain(..end + 4);
+        buf.clear();
         return Some(Err(tr!("Header ohne Content-Length: {head}", "Header without Content-Length: {head}")));
     };
-    if buf.len() < end + 4 + len {
+    if len > MAX_BODY {
+        buf.clear();
+        return Some(Err(tr!("Nachricht zu groß ({len} Bytes, höchstens 64 MiB)", "Message too large ({len} bytes, at most 64 MiB)")));
+    }
+    // Kein Ueberlauf: end <= MAX_HEAD und len <= MAX_BODY.
+    let total = end + 4 + len;
+    if buf.len() < total {
         return None;
     }
-    let body = String::from_utf8_lossy(&buf[end + 4..end + 4 + len]).into_owned();
-    buf.drain(..end + 4 + len);
+    let body = String::from_utf8_lossy(&buf[end + 4..total]).into_owned();
+    buf.drain(..total);
     Some(Ok(body))
 }
 
@@ -155,7 +174,7 @@ fn remember(diags: &Mutex<HashMap<String, Value>>, msg: &str) {
 /// node_modules/.bin/<tool> ab cwd aufwaerts bis zum Projektordner (Windows: .cmd/.exe).
 pub(crate) fn local_bin(repo: &Path, cwd: &Path, tool: &str, windows: bool, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     // Windows: npm/pnpm legen .cmd-Shims an, bun .exe
-    let exes: Vec<String> = if windows { vec![format!("{tool}.cmd"), format!("{tool}.exe")] } else { vec![tool.into()] };
+    let exes = crate::deps::exe_names(tool, windows);
     cwd.ancestors()
         .take_while(|d| d.starts_with(repo))
         .flat_map(|d| exes.iter().map(move |e| d.join("node_modules").join(".bin").join(e)))
@@ -172,10 +191,7 @@ fn resolve(root: &Path, cmd: &str, npm: bool, own: &Path) -> Option<PathBuf> {
     // LLVM-Installer (Windows) traegt clangd nur optional in den PATH ein.
     let llvm = env("ProgramFiles").unwrap_or_default().join("LLVM").join("bin");
     let dirs = [own.join("node_modules").join(".bin"), cargo, gobin, home.join(".dotnet").join("tools"), llvm];
-    let exts: &[&str] = if cfg!(windows) { &[".cmd", ".exe"] } else { &[""] };
-    local
-        .or_else(|| crate::deps::which(cmd))
-        .or_else(|| dirs.iter().find_map(|d| exts.iter().map(|e| d.join(format!("{cmd}{e}"))).find(|p| p.is_file())))
+    local.or_else(|| crate::deps::which(cmd)).or_else(|| dirs.iter().find_map(|d| crate::deps::exe_in(d, cmd)))
 }
 
 /// Installs from before the typescript@6 pin pulled typescript 7, which has no lib/tsserver.js:
@@ -361,15 +377,25 @@ fn start<R: Runtime>(app: AppHandle<R>, repo: &str, server: &str, on: Channel<Ou
         }
     });
     let out = Arc::new(on);
+    // Letzte Zeilen von stderr fuer die Meldung, falls der Server abstuerzt.
+    let tail = Arc::new(Mutex::new(Vec::<String>::new()));
     let reader = {
-        let out = out.clone();
+        let (out, tail) = (out.clone(), tail.clone());
         std::thread::spawn(move || {
             let Some(mut r) = stdout else { return };
             let (mut buf, mut chunk) = (Vec::new(), vec![0u8; 64 << 10]);
             while let Ok(n @ 1..) = r.read(&mut chunk) {
                 buf.extend_from_slice(&chunk[..n]);
                 while let Some(m) = frame(&mut buf) {
-                    let Ok(m) = m else { continue };
+                    let m = match m {
+                        Ok(m) => m,
+                        // Kaputter Rahmen: Server beenden (sonst gilt er weiter als laufend); der Waechter meldet das Ende samt Grund.
+                        Err(e) => {
+                            guard(&tail).push(e);
+                            crate::kill_tree(pid);
+                            return;
+                        }
+                    };
                     remember(&diags, &m);
                     if out.send(Out::Msg { m }).is_err() {
                         return;
@@ -378,19 +404,21 @@ fn start<R: Runtime>(app: AppHandle<R>, repo: &str, server: &str, on: Channel<Ou
             }
         })
     };
-    // Letzte Zeilen von stderr fuer die Meldung, falls der Server abstuerzt.
-    let tail = Arc::new(Mutex::new(Vec::<String>::new()));
     let errs = {
         let tail = tail.clone();
         std::thread::spawn(move || {
-            let Some(e) = stderr else { return };
+            let Some(mut e) = stderr else { return };
             // Bytes statt lines(): kein UTF-8 (Windows-Codepage) beendete sonst das Lesen, der volle Pipe-Puffer blockiert den Server.
-            for line in BufReader::new(e).split(b'\n').map_while(Result::ok) {
+            // Zeilen hoechstens 64 KiB (lines_take), in der Meldung gekuerzt: eine Zeile ohne Ende fuellte sonst den Speicher.
+            let (mut buf, mut chunk) = (Vec::new(), vec![0u8; 64 << 10]);
+            while let Ok(n @ 1..) = e.read(&mut chunk) {
+                buf.extend_from_slice(&chunk[..n]);
                 let mut t = guard(&tail);
-                t.push(String::from_utf8_lossy(&line).trim_end().to_string());
-                if t.len() > 20 {
-                    t.remove(0);
+                for line in crate::plugin_proc::lines_take(&mut buf) {
+                    t.push(line.trim_end().chars().take(2000).collect());
                 }
+                let over = t.len().saturating_sub(20);
+                t.drain(..over);
             }
         })
     };
@@ -513,6 +541,25 @@ mod tests {
         let mut b = b"X: 1\r\n\r\n".to_vec();
         assert!(matches!(frame(&mut b), Some(Err(_))));
         assert!(b.is_empty());
+    }
+
+    #[test]
+    fn frame_ohne_ueberlauf_und_begrenzt() {
+        // usize::MAX lief frueher in `end + 4 + len` ueber (Panic, mit panic = "abort" das Ende der App).
+        for len in [u64::MAX.to_string(), (MAX_BODY + 1).to_string(), "99999999999999999999999".into()] {
+            let mut b = format!("Content-Length: {len}\r\n\r\n{{}}").into_bytes();
+            assert!(matches!(frame(&mut b), Some(Err(_))), "{len}");
+            assert!(b.is_empty());
+        }
+        // Ohne Header-Ende: bis 8 KiB warten, danach Fehler statt endlos puffern.
+        let mut b = vec![b'x'; MAX_HEAD];
+        assert_eq!(frame(&mut b), None);
+        b.extend_from_slice(&[b'x'; 5]);
+        assert!(matches!(frame(&mut b), Some(Err(_))));
+        assert!(b.is_empty());
+        // Groesste erlaubte Laenge: unvollstaendig, kein Fehler.
+        let mut b = format!("Content-Length: {MAX_BODY}\r\n\r\nab").into_bytes();
+        assert_eq!(frame(&mut b), None);
     }
 
     #[test]

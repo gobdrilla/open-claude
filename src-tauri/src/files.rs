@@ -2,8 +2,9 @@
 //! Alle Pfade sind relativ zum Repo und werden gegen Ausbruch geprueft (`..`, `.git`, Symlinks).
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::OnceLock;
 use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
@@ -31,8 +32,98 @@ pub struct FileText {
     mtime: u64,
 }
 
-/// Pfad im Repo, der auch ueber Symlinks nicht nach draussen zeigt.
+/// Plugin-Ablage in den App-Daten (Plugins, ihre Daten, Freigaben, Protokolle), beim Start gesetzt (lib.rs).
+static LOCKED: OnceLock<Vec<PathBuf>> = OnceLock::new();
+
+pub(crate) fn lock_app_data(app_data: &Path) {
+    let _ = std::fs::create_dir_all(app_data);
+    let base = app_data.canonicalize().unwrap_or_else(|_| app_data.to_path_buf());
+    let _ = LOCKED.set(["plugins", "plugin-data", "plugin-grants.json", "plugin-logs"].iter().map(|n| base.join(n)).collect());
+}
+
+/// Windows vergleicht ohne Gross-/Kleinschreibung (der noch nicht vorhandene Teil ist nicht kanonisch).
+fn low(p: &Path) -> PathBuf {
+    PathBuf::from(if cfg!(windows) { p.to_string_lossy().to_lowercase() } else { p.to_string_lossy().into_owned() })
+}
+
+/// Gehoert zur Plugin-Ablage (kanonischer Pfad erwartet).
+pub(crate) fn locked(p: &Path) -> bool {
+    let Some(l) = LOCKED.get() else { return false };
+    let q = low(p);
+    l.iter().any(|d| q.starts_with(low(d))) || aliased(p, l)
+}
+
+/// Nicht-lokale Pfade (\\localhost\C$\..., auch \\?\UNC\...) kanonisiert Windows nicht aufs Laufwerk, der Pfadvergleich
+/// greift dort nicht: dann zaehlt "<App-Datenordner>\<gesperrter Eintrag>" an beliebiger Stelle.
+/// shortcut: eine eigens angelegte Freigabe direkt auf den App-Datenordner faellt durch; bei Bedarf Dateiidentitaet pruefen.
+fn aliased(p: &Path, l: &[PathBuf]) -> bool {
+    if local_disk(&p.to_string_lossy()) {
+        return false;
+    }
+    let names: Vec<String> = p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect();
+    l.iter().any(|d| {
+        let (Some(base), Some(name)) = (d.parent().and_then(Path::file_name), d.file_name()) else { return false };
+        let (base, name) = (base.to_string_lossy().to_lowercase(), name.to_string_lossy().to_lowercase());
+        names.windows(2).any(|w| w[0] == base && w[1] == name)
+    })
+}
+
+/// Die Ablage selbst oder ein Ordner darueber: Umbenennen oder Loeschen naehme sie mit (kanonischer Pfad erwartet).
+fn holds_locked(p: &Path) -> bool {
+    let Some(l) = LOCKED.get() else { return false };
+    let q = low(p);
+    l.iter().any(|d| low(d).starts_with(&q))
+        // Ueber eine Freigabe: Vorfahren der Ablage per Dateiidentitaet (nur hier, Umbenennen/Loeschen ist selten).
+        || (!local_disk(&p.to_string_lossy()) && l.iter().any(|d| d.ancestors().any(|a| same_file::is_same_file(p, a).unwrap_or(false))))
+}
+
+/// Lokaler Pfad. Windows: nur mit Laufwerk (C:\..., \\?\C:\...) oder ab Wurzel des aktuellen Laufwerks. UNC (auch "/\host",
+/// \\?\UNC) und Geraetepfade oeffnen beim Zugriff eine SMB/WebDAV-Verbindung, Windows schickt dabei den NTLM-Hash mit.
+pub(crate) fn local_disk(p: &str) -> bool {
+    if !cfg!(windows) {
+        return true;
+    }
+    let b = p.as_bytes();
+    match Path::new(p).components().next() {
+        Some(Component::Prefix(x)) => matches!(x.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
+        Some(Component::RootDir) => !(b.len() > 1 && matches!(b[1], b'/' | b'\\')),
+        _ => false,
+    }
+}
+
+/// Pfad im Repo, der auch ueber Symlinks nicht nach draussen zeigt und nicht in der Plugin-Ablage der App liegt
+/// (sonst schriebe jeder WebView-Code ueber die fs-Commands Freigaben oder Plugins an Rust vorbei; Modell A bleibt:
+/// git_custom und Programme koennen es weiterhin, das hier schliesst nur den bequemsten Weg).
 pub(crate) fn within(repo: &str, path: &str) -> Result<PathBuf, String> {
+    let file = contained(repo, path)?;
+    if locked(&real_path(&file)) {
+        return Err(tr!("Ablage der Erweiterungen ist gesperrt: {path}", "Extension storage is locked: {path}"));
+    }
+    Ok(file)
+}
+
+/// Umbenennen/Loeschen: nicht die Plugin-Ablage samt einem Ordner darueber (z. B. repo = %APPDATA%, "com...openclaude" -> "x").
+fn unlocked_above(file: &Path, path: &str) -> Result<(), String> {
+    if holds_locked(&real_path(file)) {
+        return Err(tr!("Ablage der Erweiterungen ist gesperrt: {path}", "Extension storage is locked: {path}"));
+    }
+    Ok(())
+}
+
+/// Kanonischer Pfad; fuer noch nicht vorhandene Dateien der tiefste vorhandene Vorfahr plus der Rest.
+fn real_path(file: &Path) -> PathBuf {
+    let mut probe = file;
+    loop {
+        if let Ok(p) = probe.canonicalize() {
+            return p.join(file.strip_prefix(probe).unwrap_or(Path::new("")));
+        }
+        let Some(up) = probe.parent() else { return file.to_path_buf() };
+        probe = up;
+    }
+}
+
+/// Wie within, ohne Sperre der Plugin-Ablage: fuer Rust selbst (plugin://-Schema, Plugin-Ordner).
+pub(crate) fn contained(repo: &str, path: &str) -> Result<PathBuf, String> {
     let file = inside(repo, path)?;
     let root = Path::new(repo).canonicalize().map_err(|e| tr!("Projekt nicht gefunden: {e}", "Project not found: {e}"))?;
     // Neue Dateien gibt es noch nicht: den tiefsten vorhandenen Vorfahren pruefen.
@@ -198,6 +289,9 @@ fn create(repo: &str, path: &str, dir: bool) -> Result<(), String> {
 
 fn rename(repo: &str, from: &str, to: &str) -> Result<(), String> {
     let (src, dst) = (within(repo, from)?, within(repo, to)?);
+    for (p, name) in [(&src, from), (&dst, to)] {
+        unlocked_above(p, name)?;
+    }
     // Nur Gross-/Kleinschreibung geaendert: auf Windows/macOS ist das dieselbe Datei, unter Linux evtl. eine zweite.
     let same = || matches!((src.canonicalize(), dst.canonicalize()), (Ok(a), Ok(b)) if a == b);
     if dst.exists() && !same() {
@@ -350,6 +444,10 @@ fn image_type(path: &str) -> Option<&'static str> {
 pub async fn fs_image(path: String) -> Result<String, String> {
     use base64::Engine;
     let mt = image_type(&path).ok_or_else(|| tr!("Kein Bild (png, jpg, gif, webp)", "Not an image (png, jpg, gif, webp)"))?;
+    // Pfad kommt aus Claudes Markdown (Prompt-Injection moeglich): nie ins Netz.
+    if !local_disk(&path) {
+        return Err(tr!("Nur lokale Bilder", "Local images only"));
+    }
     blocking(move || {
         if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > 50 << 20 {
             return Err(tr!("Bild groesser als 50 MB", "Image larger than 50 MB"));
@@ -479,6 +577,7 @@ pub async fn fs_rename(repo: String, from: String, to: String) -> Result<(), Str
 pub async fn fs_delete(repo: String, path: String) -> Result<(), String> {
     blocking(move || {
         let file = within(&repo, &path)?;
+        unlocked_above(&file, &path)?;
         trash::delete(&file).map_err(|e| tr!("Löschen fehlgeschlagen: {e}", "Delete failed: {e}"))
     })
     .await
@@ -487,6 +586,54 @@ pub async fn fs_delete(repo: String, path: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugin_ablage_gesperrt() {
+        let t = crate::test_util::Tmp::new("files-locked");
+        let data = t.join("appdata");
+        std::fs::create_dir_all(data.join("plugins/p")).unwrap();
+        lock_app_data(&data);
+        let repo = data.to_string_lossy().into_owned();
+        // Auch ueber einen weiteren Projektordner (z. B. Home) und fuer noch nicht vorhandene Dateien.
+        for p in ["plugins/p/main.js", "plugins/neu.js", "plugin-grants.json", "plugin-logs/p.log", "plugin-data/p/x"] {
+            assert!(within(&repo, p).is_err(), "{p}");
+            assert!(within(&t.to_string_lossy(), &format!("appdata/{p}")).is_err(), "{p}");
+        }
+        if cfg!(windows) {
+            assert!(within(&repo, "PLUGIN-GRANTS.JSON").is_err());
+        }
+        assert!(within(&repo, "settings.json").is_ok());
+        assert!(within(&repo, "plugins-alt/x").is_ok());
+        // Rust selbst liefert Plugin-Dateien weiter aus.
+        assert!(contained(&data.join("plugins/p").to_string_lossy(), "main.js").is_ok());
+        // Ordner darueber umbenennen oder loeschen naehme die Ablage mit.
+        let parent = t.to_string_lossy().into_owned();
+        assert!(rename(&parent, "appdata", "x").is_err() && data.exists());
+        assert!(rename(&repo, "plugins", "y").is_err());
+        assert!(unlocked_above(&data, "appdata").is_err());
+        std::fs::write(data.join("frei.txt"), "x").unwrap();
+        assert!(rename(&repo, "frei.txt", "frei2.txt").is_ok());
+        // Windows: dieselben Dateien ueber die Loopback-Freigabe \\localhost\C$ (falls vorhanden).
+        let real = data.canonicalize().unwrap().to_string_lossy().into_owned();
+        if let Some(rest) = real.strip_prefix(r"\\?\C:\").filter(|_| Path::new(r"\\localhost\C$\").exists()) {
+            let unc = format!(r"\\localhost\C$\{rest}");
+            assert!(within(&unc, "plugin-grants.json").is_err());
+            assert!(within(&unc, "plugins/p/main.js").is_err());
+            assert!(within(&unc, "settings.json").is_ok());
+            let up = Path::new(&unc).parent().unwrap().to_string_lossy().into_owned();
+            assert!(rename(&up, "appdata", "x").is_err() && data.exists());
+        }
+    }
+
+    #[test]
+    fn nur_lokale_pfade() {
+        assert!(local_disk(r"C:\x\a.png") && local_disk(r"\\?\C:\x") && local_disk("/x/a.png"));
+        if cfg!(windows) {
+            for p in [r"\\evil.com\s\x.png", "//evil.com/s/x.png", r"/\evil.com\s\x.png", r"\/evil.com/s", r"\\?\UNC\evil.com\s\x", r"\\.\C:\x", "x.png"] {
+                assert!(!local_disk(p), "{p}");
+            }
+        }
+    }
 
     #[test]
     fn bildtyp_nach_endung() {

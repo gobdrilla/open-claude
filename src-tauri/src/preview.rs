@@ -11,19 +11,31 @@ use crate::files::within;
 
 /// Projekte, deren Editor gerade offen ist (kanonische Pfade). Nur daraus liefert das Schema Dateien,
 /// sonst koennte jede Seite in der WebView ueber die URL beliebige Pfade der Platte laden.
-/// Alle Projekte teilen sich einen Origin: Seiten im iframe sollten deshalb in einer Sandbox
-/// ohne allow-same-origin laufen: sie koennen die Dateien einbinden, aber nicht per fetch lesen.
+/// Alle Projekte teilen sich einen Origin: jede Antwort traegt deshalb PAGE_CSP (Sandbox mit opakem Origin);
+/// Seiten koennen die Dateien einbinden, aber nicht per fetch lesen.
 #[derive(Default)]
 pub struct PreviewRoots(Mutex<HashSet<PathBuf>>);
 
-/// `on` false: Editor des Projekts geschlossen, das Schema liefert nichts mehr daraus.
+impl PreviewRoots {
+    /// Editor des Projekts (kanonischer Pfad) ist offen; dieselbe Menge begrenzt auch ctx.process (plugin_proc.rs).
+    pub fn has(&self, root: &Path) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).contains(root)
+    }
+}
+
+/// `on` false: Editor des Projekts geschlossen, das Schema liefert nichts mehr daraus und Plugin-Prozesse darin enden.
 #[tauri::command]
-pub fn preview_allow(repo: String, on: bool, state: tauri::State<'_, PreviewRoots>) -> Result<(), String> {
+pub fn preview_allow(app: tauri::AppHandle, repo: String, on: bool, state: tauri::State<'_, PreviewRoots>) -> Result<(), String> {
     let root = Path::new(&repo).canonicalize().map_err(|e| tr!("Projekt nicht gefunden: {e}", "Project not found: {e}"))?;
+    // Die Plugin-Ablage ist kein Projekt (Schema und ctx.process sonst darin); Dateien darunter sperrt within ohnehin.
+    if on && crate::files::locked(&root) {
+        return Err(tr!("Ablage der Erweiterungen ist gesperrt", "Extension storage is locked"));
+    }
     let mut roots = state.0.lock().unwrap();
     if on {
         roots.insert(root);
     } else {
+        app.state::<crate::plugin_proc::Procs>().kill_project(&root);
         roots.remove(&root);
     }
     Ok(())
@@ -103,6 +115,11 @@ pub(crate) fn status(code: StatusCode) -> Response<Vec<u8>> {
     res
 }
 
+/// Fuer Seiten aus dem Projekt: eigener, opaker Origin (auch wenn ein iframe allow-same-origin setzt oder die Seite direkt
+/// geoeffnet wird), also kein Lesen anderer Projekte ueber dasselbe Schema; laden nur aus dem Schema, data: und blob:, nichts von
+/// fremden Servern (Projektinhalt koennte sonst Daten hinausschicken). Fuer Bilder u. ae. wirkungslos.
+const PAGE_CSP: &str = "sandbox allow-scripts; default-src preview: http://preview.localhost data: blob: 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'";
+
 /// Antwort des Schemas. Die Query (`?v=`) ist nur Cache-Brecher und steckt nicht in `uri().path()`.
 // ponytail: keine Range-Anfragen, Videos laden komplett (WKWebView spielt sie evtl. nicht). Nachruesten, wenn Videos wichtig werden.
 fn respond(roots: &HashSet<PathBuf>, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
@@ -121,6 +138,7 @@ fn respond(roots: &HashSet<PathBuf>, req: &Request<Vec<u8>>) -> Response<Vec<u8>
     head.insert(header::CONTENT_TYPE, header::HeaderValue::from_static(content_type(&file)));
     // Die Datei aendert sich beim Speichern: nie aus dem Cache.
     head.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    head.insert(header::HeaderName::from_static("content-security-policy"), header::HeaderValue::from_static(PAGE_CSP));
     res
 }
 
@@ -218,6 +236,8 @@ mod tests {
         let head = req("HEAD", "index.html");
         assert_eq!((head.status(), head.body().len()), (StatusCode::OK, 0));
         assert_eq!(head.headers()[header::CONTENT_TYPE], "text/html; charset=utf-8");
+        // Seiten immer in der Sandbox (opaker Origin), auch wenn das iframe allow-same-origin setzt.
+        assert!(head.headers()["content-security-policy"].to_str().unwrap().starts_with("sandbox allow-scripts;"));
         assert_eq!(req("POST", "index.html").status(), StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(req("GET", "fehlt.png").status(), StatusCode::NOT_FOUND);
         assert_eq!(req("GET", "sub%20dir/.git/config").status(), StatusCode::FORBIDDEN);

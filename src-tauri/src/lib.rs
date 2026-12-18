@@ -53,6 +53,8 @@ mod share;
 mod extensions;
 // Plugins API v2: Ordner, Installieren, Schema plugin://.
 mod plugins;
+// Plugins API v2: Programme starten (ctx.process), Projektfreigaben, Protokoll je Plugin.
+mod plugin_proc;
 #[cfg(test)]
 pub(crate) mod test_util;
 
@@ -397,6 +399,7 @@ fn shutdown(app: &tauri::AppHandle) {
     app.state::<pty::Ptys>().close_all();
     app.state::<ide::Ides>().close_all();
     app.state::<lsp::Lsps>().kill_all();
+    app.state::<plugin_proc::Procs>().kill_all();
     awake::stop(app);
     unity::kill_all();
 }
@@ -480,6 +483,10 @@ fn path_kinds(paths: Vec<String>) -> Vec<Option<(String, bool)>> {
                 Some(rest) => skills::home().join(rest),
                 None => PathBuf::from(&p),
             };
+            // Claudes Ausgabe ist fremder Text: Netzpfade nie anfassen (schon das Pruefen verbindet per SMB).
+            if !files::local_disk(&full.to_string_lossy()) {
+                return None;
+            }
             let meta = std::fs::metadata(&full).ok()?;
             Some((full.to_string_lossy().into_owned(), meta.is_dir()))
         })
@@ -785,6 +792,13 @@ pub fn run() {
         .manage(ide::Ides::<tauri::Wry>::default())
         .manage(lsp::Lsps::default())
         .manage(plugins::PluginDiags::default())
+        .manage(plugin_proc::Procs::default())
+        // WebView neu geladen: die Plugins der alten Seite sind weg, ihre Programme haetten keinen Besitzer mehr.
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                webview.state::<plugin_proc::Procs>().reset();
+            }
+        })
         .register_asynchronous_uri_scheme_protocol("plugin", |ctx, req, responder| {
             plugins::serve(ctx.app_handle(), req, responder)
         })
@@ -915,6 +929,12 @@ pub fn run() {
             files::fs_info,
             plugins::plugin_diagnostics,
             plugins::plugin_diagnostics_clear,
+            plugin_proc::plugin_spawn,
+            plugin_proc::plugin_proc_page,
+            plugin_proc::plugin_proc_send,
+            plugin_proc::plugin_proc_end,
+            plugin_proc::plugin_proc_kill,
+            plugin_proc::plugin_which,
             files::fs_create,
             files::fs_rename,
             files::fs_delete,
@@ -966,6 +986,9 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            if let Ok(d) = app.path().app_data_dir() {
+                files::lock_app_data(&d);
+            }
             awake::start(app.handle());
             #[cfg(debug_assertions)]
             devbridge::start(app.handle());

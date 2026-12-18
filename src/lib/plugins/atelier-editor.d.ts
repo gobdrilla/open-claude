@@ -1,12 +1,16 @@
 /**
- * Plugin-API v2 von L'Atelier de Claude: oeffentlicher Vertrag fuer Plugins (umgesetzt: editor, commands, panels, settings, storage, fs, ui, cm,
- * preview; process und mcp folgen).
+ * Plugin-API v2 von L'Atelier de Claude: oeffentlicher Vertrag fuer Plugins (umgesetzt: editor, commands, panels, settings, storage, fs, process,
+ * ui, cm, preview; mcp folgt).
  * Quelle der API-Referenz (TypeDoc) und spaeter des npm-Pakets mit den Typen; kommt deshalb ohne App-Importe aus.
  * Heutiger v1-Loader: src/lib/extensions.logic.ts und src/lib/extensions.svelte.ts.
  *
  * Grundsaetze:
  * - Plugins sind vertraut (Modell A) und laufen im App-Fenster. Systemzugriffe gehen trotzdem nur ueber `ctx`;
  *   Rust bekommt bei jedem Aufruf die pluginId (Protokoll, Freigaben, spaetere Sandbox ohne API-Bruch).
+ * - Grenze ehrlich: Plugin-Code teilt sich den JS-Realm mit der App, die pluginId ist nur eine Behauptung. Ein installiertes
+ *   Plugin mit `main` kann alles, was die App kann: Dateien schreiben, in Claudes Terminal tippen (also auch Rueckfragen
+ *   bestaetigen), Diffs fuer Claude annehmen, die pluginId eines anderen Plugins benutzen. Freigaben und Protokoll schuetzen vor
+ *   Versehen und machen sichtbar, wer was startet; die Grenze gegen fremden Code ist die Installation (nativ bestaetigt).
  * - Sicherheitsdialoge (Install, Update, Projektfreigabe, MCP-Freigabe, Theme-CSS) zeigt Rust als nativen OS-Dialog oder in
  *   einem eigenen Fenster ohne Plugins. Die Antwort kommt nie per `invoke` aus dem Haupt-WebView, sonst koennte ein Plugin sie geben.
  * - Alles, was ein Plugin ueber `ctx` anmeldet, liefert ein Disposable und wird beim Ausschalten automatisch entfernt.
@@ -169,7 +173,10 @@ export interface Contributes {
  */
 export type ActivationEvent = "onStartup" | `onLanguage:${string}`;
 
-/** Manifest v2 (`manifest.json` im Plugin-Ordner). Ohne `main` ist das Plugin rein deklarativ und braucht keine Bestaetigung. */
+/**
+ * Manifest v2 (`manifest.json` im Plugin-Ordner). Ohne `main` ist das Plugin rein deklarativ. Jede Installation bestaetigt der User
+ * in einem nativen Dialog (Name, ID, Version, Quelle, Code ja/nein, Programme, Werkzeuge fuer Claude).
+ */
 export interface Manifest {
   $schema?: string;
   manifestVersion: 2;
@@ -190,7 +197,8 @@ export interface Manifest {
     /**
      * true: darf Programme starten (`ctx.process`). Der Install-Dialog warnt deutlich. Zusaetzlich fragt Rust pro Projekt einmal
      * nativ, ob das Plugin dort Programme starten darf (sie fuehren Projektcode aus); das ersetzt die LSP-Leiste
-     * "Enable language servers?". Ohne beides rejected `spawn`.
+     * "Enable language servers?". Ohne beides rejected `spawn`. Jeder Start, jede Freigabe und Ablehnung steht im Protokoll des Plugins
+     * (App-Daten, plugin-logs/<id>.log).
      */
     process?: boolean;
   };
@@ -460,8 +468,12 @@ export interface SpawnOptions extends InProject {
 }
 
 /**
- * Laufender Prozess. dispose() beendet den ganzen Prozessbaum; beim Ausschalten des Plugins beendet die App alle seine Prozesse.
- * Ausgaben puffert die App bis zum ersten Listener, frueh startende Programme verlieren also nichts.
+ * Laufender Prozess. dispose() beendet den ganzen Prozessbaum (Windows: Job Object, auch Enkel ohne Eltern); ebenso enden alle
+ * Prozesse eines Plugins beim Ausschalten, beim Schliessen des Projekt-Editors, beim Neuladen und beim Ende der App. Endet der
+ * Prozess selbst, beendet die App auch seine uebrigen Kinder.
+ * Ausgaben puffert die App bis zum ersten Listener (je Strom hoechstens etwa 1 MiB, Aelteres faellt weg), frueh startende
+ * Programme verlieren also nichts. stderr kommt in ganzen Zeilen, eine oder mehrere je Aufruf (ueberlange Zeilen in Stuecken
+ * von 64 KiB). Bei einer Flut bremst die App das Programm ueber die Pipe, statt die Oberflaeche zu blockieren.
  */
 export interface ProcessBase extends Disposable {
   readonly onStderr: Listen<string>;
@@ -472,12 +484,17 @@ export interface ProcessBase extends Disposable {
 /** stdout/stdin als UTF-8-Text in Stuecken (nicht zeilenweise). */
 export interface TextProcess extends ProcessBase {
   readonly onStdout: Listen<string>;
+  /** Reiht ein, in Reihenfolge. Liest das Programm nicht, nimmt die App hoechstens 1024 Nachrichten an (write und send);
+   *  weitere gehen verloren und landen als Fehler in der Konsole. */
   write(text: string): void;
   /** Schliesst stdin (z. B. fuer Programme, die bis EOF lesen). */
   end(): void;
 }
 
-/** stdio mit JSON-RPC und Content-Length-Rahmen (LSP); Rust rahmt, wie heute lsp.rs. Nachrichten sind JSON-Strings. */
+/**
+ * stdio mit JSON-RPC und Content-Length-Rahmen (LSP); Rust rahmt, wie heute lsp.rs. Nachrichten sind JSON-Strings, hoechstens
+ * 64 MiB. Ein kaputter Rahmen (kein Content-Length, zu gross) beendet den Prozess, der Grund kommt ueber onStderr.
+ */
 export interface RpcProcess extends ProcessBase {
   readonly onMessage: Listen<string>;
   send(json: string): void;
@@ -486,7 +503,7 @@ export interface RpcProcess extends ProcessBase {
 export interface ProcessApi {
   /**
    * Startet ein Programm ohne Shell. Rejected ohne permissions.process, ohne Projektfreigabe (siehe Manifest) oder wenn
-   * das Programm fehlt.
+   * das Programm fehlt. Der Freigabedialog zeigt den aufgeloesten Pfad des Programms (`node_modules/.bin` geht PATH vor).
    */
   spawn(opts: SpawnOptions & { mode?: "text" }): Promise<TextProcess>;
   spawn(opts: SpawnOptions & { mode: "jsonrpc" }): Promise<RpcProcess>;
@@ -585,7 +602,12 @@ export interface McpApi {
 export interface PreviewApi {
   /**
    * URL einer Projektdatei fuer <img src> und <iframe src> (Schema preview://). Liefert nur Dateien von Projekten mit offenem
-   * Editor. iframes ohne allow-same-origin einbetten: alle Projekte teilen sich einen Origin.
+   * Editor. Seiten daraus laufen immer in einer Sandbox mit opakem Origin (Antwort-Header `Content-Security-Policy: sandbox
+   * allow-scripts`, auch mit allow-same-origin am iframe) und laden nichts von fremden Servern.
+   * Bewusster Kompromiss: Mit opakem Origin gehen Modul-Skripte (`<script type="module">`, also typische Vite-Builds),
+   * Webfonts per @font-face aus Projektdateien und fetch/XHR auf eigene Projektdateien nicht; klassische Skripte, CSS,
+   * Bilder, relative Verweise und @font-face mit data:-URL schon. Wer das braucht, baut die Seite als ein Bundle ohne Module
+   * und mit eingebetteten Fonts (oder liefert Daten per postMessage).
    * `version` haengt ?v=... an, um den Cache nach Aenderungen zu umgehen.
    */
   url(path: string, opts?: InProject & { version?: number | string }): string;

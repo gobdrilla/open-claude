@@ -1,4 +1,4 @@
-// ctx.fs, ctx.ui, ctx.preview und ctx.cm der Plugin-API v2 (Vertrag: atelier-editor.d.ts). ctx.editor steht in editorapi.ts.
+// ctx.fs, ctx.process, ctx.ui, ctx.preview und ctx.cm der Plugin-API v2 (Vertrag: atelier-editor.d.ts). ctx.editor steht in editorapi.ts.
 // Alle Projektangaben laufen durch `project` (nur Projekte mit offenem Editor); Pfadpruefungen bleiben bei den Rust-Commands.
 import * as cmState from "@codemirror/state";
 import * as cmView from "@codemirror/view";
@@ -9,6 +9,7 @@ import * as cmLint from "@codemirror/lint";
 import * as cmSearch from "@codemirror/search";
 import * as cmLspClient from "@codemirror/lsp-client";
 import * as lezerHighlight from "@lezer/highlight";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { buttonVariants, inputClass, paneBar } from "$lib/atelier-ui";
 import { answer, confirm, confirming } from "../confirm.svelte.ts";
 import { fs, previewUrl } from "../files.ts";
@@ -17,7 +18,8 @@ import { t } from "../i18n.ts";
 import { plugin as cmSlot } from "./cmhost.ts";
 import { docOf } from "./editorapi.ts";
 import { pick, prompt, track } from "./ui.svelte.ts";
-import type { CmApi, FsApi, InProject, PreviewApi, UiApi, Disposable } from "./atelier-editor";
+import { stream } from "./stream.ts";
+import type { CmApi, FsApi, InProject, Listen, PreviewApi, ProcessApi, RpcProcess, SpawnOptions, TextProcess, UiApi, Disposable } from "./atelier-editor";
 
 type Common = { alive: () => void; project: (opts?: InProject) => string };
 
@@ -58,6 +60,89 @@ export function fsApi({ alive, project }: Common): FsApi {
     async stat(path, opts) {
       alive();
       return fs.info(project(opts), path);
+    },
+  };
+}
+
+// rpc: alle Nachrichten eines Reads auf einmal (weniger evals bei vielen kleinen Nachrichten).
+type ProcMsg = { t: "out" | "err"; d: string } | { t: "rpc"; d: string[] } | { t: "exit"; code: number | null };
+
+// Marke dieser Seite: Rust nimmt nur spawns der zuletzt angemeldeten Seite an (siehe plugin_proc_page).
+const PAGE = crypto.randomUUID();
+/** Rust-Fehler, wenn eine andere Seite angemeldet ist (plugin_proc.rs STALE_PAGE). */
+const STALE_PAGE = "stale-page";
+let page: Promise<void> | undefined;
+
+/** Seite bei Rust anmelden (initPlugins beim Start, sonst vor dem ersten spawn); ein Fehlschlag wird beim naechsten Mal wiederholt. */
+export function registerPage(again = false): Promise<void> {
+  if (!page || again) page = invoke<void>("plugin_proc_page", { page: PAGE }).catch((e) => ((page = undefined), Promise.reject(e)));
+  return page;
+}
+
+/** Programme ueber Rust (plugin_proc.rs); Rust prueft Manifest-Recht, Projekt und Freigabe und fragt selbst. */
+export function processApi({ alive, project }: Common, pid: string, own: (undo: () => void) => Disposable): ProcessApi {
+  async function spawn(opts: SpawnOptions & { mode?: "text" | "jsonrpc" }): Promise<TextProcess & RpcProcess> {
+    alive();
+    const out = stream();
+    const err = stream();
+    let exit!: (code: number | null) => void;
+    const exited = new Promise<number | null>((ok) => (exit = ok));
+    const on = (m: ProcMsg) => {
+      if (m.t === "exit") exit(m.code);
+      else if (m.t === "rpc") m.d.forEach(out.push);
+      else (m.t === "out" ? out : err).push(m.d);
+    };
+    // Je Versuch ein neuer Channel: einen abgelehnten raeumt Tauri beim Drop in Rust ab (end), spaetere Nachrichten gingen verloren.
+    const start = () =>
+      invoke<number>("plugin_spawn", {
+        page: PAGE,
+        plugin: pid,
+        repo: project(opts),
+        command: opts.command,
+        args: opts.args ?? [],
+        cwd: opts.cwd ?? "",
+        env: opts.env ?? {},
+        rpc: opts.mode === "jsonrpc",
+        on: new Channel<ProcMsg>(on),
+      });
+    await registerPage();
+    // Eine verspaetete Anmeldung der alten Seite (Reload waehrend ihres invoke) hat uns verdraengt: neu anmelden, einmal wiederholen.
+    // Rust prueft die Seite vor der Freigabefrage, es gibt also keinen zweiten Dialog.
+    const id = await start().catch(async (e) => {
+      if (String(e) !== STALE_PAGE) throw e;
+      await registerPage(true);
+      return start();
+    });
+    const kill = () => void invoke("plugin_proc_kill", { id }).catch(() => {});
+    // Waehrend des Starts ausgeschaltet (z. B. Freigabedialog offen): der Prozess gehoert niemandem mehr.
+    try {
+      alive();
+    } catch (e) {
+      kill();
+      throw e;
+    }
+    const d = own(kill);
+    // Eine Kette: Tauri ordnet parallele invokes nicht, stdin braucht die Reihenfolge.
+    let chain = Promise.resolve();
+    const send = (cmd: string, args: Record<string, unknown>) =>
+      void (chain = chain.then(() => invoke<void>(cmd, { id, ...args })).catch((e) => console.error(`[${pid}]`, e)));
+    void exited.then(() => d.dispose());
+    return {
+      onStdout: out.listen,
+      onMessage: out.listen,
+      onStderr: err.listen,
+      exited,
+      write: (text) => send("plugin_proc_send", { data: text }),
+      send: (json) => send("plugin_proc_send", { data: json }),
+      end: () => send("plugin_proc_end", {}),
+      dispose: () => d.dispose(),
+    };
+  }
+  return {
+    spawn,
+    async which(name, opts) {
+      alive();
+      return invoke<string | null>("plugin_which", { plugin: pid, repo: project(opts), name, dirs: opts?.dirs ?? [] });
     },
   };
 }

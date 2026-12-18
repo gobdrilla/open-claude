@@ -2,7 +2,7 @@
 // Ladeweg: Ausloeser (Befehl, Panel sichtbar, onStartup) -> ensureActive -> import(plugin://<id>/<version>/<main>) -> activate(ctx).
 // Was ein Plugin ueber ctx anmeldet, steht als Disposable in Running und wird beim Ausschalten (stop) in umgekehrter Reihenfolge entsorgt,
 // auch wenn activate wirft. Ein Fehler eines Plugins landet in plugins.notice/status, nie im Aufrufer.
-// ctx.editor/cm/fs/ui/preview stehen in editorapi.ts und ctxapi.ts; process (3.3) und mcp (3.5) sind Platzhalter, die beim Aufruf werfen.
+// ctx.editor/cm/fs/process/ui/preview stehen in editorapi.ts und ctxapi.ts; mcp (3.5) ist ein Platzhalter, der beim Aufruf wirft.
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { t } from "../i18n.ts";
 import { exts, isOn, loadRepo, setGlobal, setRepo, watchers, type Entry } from "../extensions.svelte.ts";
@@ -15,7 +15,7 @@ import { extOf } from "./edits.ts";
 import { matchKey, panelKey, splitPanelKey } from "./manifest.ts";
 import { clearPluginDiagnostics, resetPluginDiagnostics } from "./diag.svelte.ts";
 import { allDocs, editorApi, initEditorHooks } from "./editorapi.ts";
-import { cmApi, fsApi, previewApi, uiApi } from "./ctxapi.ts";
+import { cmApi, fsApi, previewApi, processApi, registerPage, uiApi } from "./ctxapi.ts";
 import { cancelUi } from "./ui.svelte.ts";
 import type { Context, Disposable, Doc, Mount, PluginModule, SettingValue, ViewerFile } from "./atelier-editor";
 
@@ -323,6 +323,8 @@ function activateFor(doc: Doc) {
 
 /** Einmal nach initExtensions: hoert auf die Liste und stellt den Anfangszustand her. */
 export function initPlugins() {
+  // Frueh anmelden: eine Anmeldung, die in einen Reload faellt, kann sonst die neue Seite verdraengen (ctxapi.ts registerPage).
+  registerPage().catch(() => {});
   resetPluginDiagnostics();
   initEditorHooks(activateFor);
   hooks.viewerFor = (path) => !!viewerFor(path);
@@ -461,7 +463,7 @@ function makeCtx(r: Running, e: Entry): Context {
     fs: fsApi({ alive, project }),
     cm: cmApi({ alive, project }, m.id, own, (id) => decl(m.contributes.languages, id, t("Sprache"))),
     preview: previewApi({ alive, project }),
-    process: later("process", "3.3"),
+    process: processApi({ alive, project }, m.id, own),
     mcp: later("mcp", "3.5"),
   };
 }

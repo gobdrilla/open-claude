@@ -56,8 +56,8 @@ test("engines: npm-Bereiche gegen API 2.0.0", () => {
   assert.match(err((m) => (m.engines = { atelier: "x" })), /Versionsbereich/);
 });
 
-test("permissions.process: nur Boolean, true wird abgelehnt", () => {
-  assert.match(err((m) => (m.permissions = { process: true })), /Programme starten/);
+test("permissions.process: nur Boolean", () => {
+  assert.ok("manifest" in parse((m) => (m.permissions = { process: true })));
   assert.match(err((m) => (m.permissions = { process: "yes" })), /true oder false/);
   assert.match(err((m) => (m.permissions = [])), /true oder false/);
   assert.ok("manifest" in parse((m) => (m.permissions = { process: false })));

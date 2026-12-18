@@ -4035,6 +4035,7 @@ dependencies = [
  "reedline",
  "regex",
  "reqwest",
+ "same-file",
  "serde",
  "serde_json",
  "tauri",

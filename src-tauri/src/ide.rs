@@ -80,7 +80,7 @@ impl<R: Runtime> Ides<R> {
 struct Pending {
     session: String,
     tab: String,
-    reply: oneshot::Sender<Value>,
+    reply: oneshot::Sender<bool>,
 }
 
 static PENDING: Mutex<Vec<(u64, Pending)>> = Mutex::new(Vec::new());
@@ -243,13 +243,15 @@ impl<R: Runtime> Ides<R> {
     }
 }
 
-/// Entscheidung zu einem Diff: accept mit (ggf. bearbeitetem) Inhalt, sonst abgelehnt.
+/// Entscheidung zu einem Diff. Nimmt keinen Inhalt aus dem WebView: jedes Skript dort (auch Plugin-Code) kann diesen Command
+/// aufrufen und koennte Claude sonst eigenen Text als "gespeichert" unterschieben. Annehmen bestaetigt nur Claudes Vorschlag.
+// shortcut: ob angenommen wird, kann ein Plugin weiter faelschen (Modell A); dicht erst mit Entscheidung ausserhalb des WebViews.
 #[tauri::command]
-pub fn ide_reply(id: u64, accept: bool, content: Option<String>) {
+pub fn ide_reply(id: u64, accept: bool) {
     let mut p = pending();
     if let Some(i) = p.iter().position(|(k, _)| *k == id) {
         let (_, x) = p.remove(i);
-        let _ = x.reply.send(json!({ "accept": accept, "content": content }));
+        let _ = x.reply.send(accept);
     }
 }
 
@@ -415,17 +417,13 @@ async fn ide_call<R: Runtime>(ctx: &Ctx<R>, name: &str, a: &Value) -> Result<Vec
     let arg = |k: &str| a[k].as_str().unwrap_or("").to_string();
     match name {
         "openDiff" => {
-            let (tab, (tx, rx)) = (arg("tab_name"), oneshot::channel());
+            let (tab, content, (tx, rx)) = (arg("tab_name"), arg("new_file_contents"), oneshot::channel());
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
             pending().push((id, Pending { session: ctx.session.clone(), tab: tab.clone(), reply: tx }));
-            let ev = json!({ "id": id, "repo": ctx.repo, "path": arg("new_file_path"), "content": arg("new_file_contents") });
+            let ev = json!({ "id": id, "repo": ctx.repo, "path": arg("new_file_path"), "content": content });
             ctx.app.emit("ide-diff", ev).map_err(|e| e.to_string())?;
-            // Weggefallen (close_tab, Session zu) = abgelehnt. TAB_CLOSED hiesse fuer claude "angenommen".
-            let r = rx.await.unwrap_or(Value::Null);
-            Ok(match r["content"].as_str() {
-                Some(c) if r["accept"] == true => vec![text("FILE_SAVED"), text(c)],
-                _ => vec![text("DIFF_REJECTED"), text(&tab)],
-            })
+            // Angenommen wird genau Claudes Vorschlag (die App bearbeitet ihn nicht). Weggefallen (close_tab, Session zu) = abgelehnt. TAB_CLOSED hiesse fuer claude "angenommen".
+            Ok(if rx.await.unwrap_or(false) { vec![text("FILE_SAVED"), text(&content)] } else { vec![text("DIFF_REJECTED"), text(&tab)] })
         }
         "close_tab" => {
             let tab = arg("tab_name");
@@ -698,7 +696,7 @@ mod tests {
         app.listen_any("ide-diff", |e| {
             let p: Value = serde_json::from_str(e.payload()).unwrap();
             if p["content"] == "neu" {
-                ide_reply(p["id"].as_u64().unwrap(), true, Some("neu".into()));
+                ide_reply(p["id"].as_u64().unwrap(), true);
             }
         });
 

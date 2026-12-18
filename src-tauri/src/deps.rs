@@ -1,18 +1,33 @@
 //! Voraussetzungen, beim Start geprueft: claude ueberall, Git unter Windows. Fehlt etwas, bietet die
 //! Titelleiste die Installation an (offizieller Claude-Installer, Git per winget).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 pub(crate) fn on_path(name: &str) -> bool {
     which(name).is_some()
 }
 
-/// Voller Pfad eines Programms aus PATH (Windows auch .exe/.cmd).
+/// Dateinamen, unter denen ein Programm liegen kann: Windows `<name>.exe/.cmd/.bat`, mit Endung nur der Name selbst.
+pub(crate) fn exe_names(name: &str, windows: bool) -> Vec<String> {
+    const EXTS: [&str; 3] = [".exe", ".cmd", ".bat"];
+    let lower = name.to_ascii_lowercase();
+    if !windows || EXTS.iter().any(|e| lower.ends_with(e)) {
+        vec![name.into()]
+    } else {
+        EXTS.iter().map(|e| format!("{name}{e}")).collect()
+    }
+}
+
+/// Programm in einem Ordner (Windows mit Endung).
+pub(crate) fn exe_in(dir: &Path, name: &str) -> Option<PathBuf> {
+    exe_names(name, cfg!(windows)).into_iter().map(|n| dir.join(n)).find(|p| p.is_file())
+}
+
+/// Voller Pfad eines Programms aus PATH (Windows auch .exe/.cmd/.bat).
 pub(crate) fn which(name: &str) -> Option<PathBuf> {
-    let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd"] } else { &[""] };
     let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).find_map(|d| exts.iter().map(|e| d.join(format!("{name}{e}"))).find(|p| p.is_file()))
+    std::env::split_paths(&path).find_map(|d| exe_in(&d, name))
 }
 
 /// Ziel des nativen Installers, auch bevor PATH es kennt.
@@ -116,5 +131,19 @@ fn refresh_path() {
     // Unter Windows ist set_var threadsicher (die Win32-Umgebung hat ein eigenes Lock).
     if out.status.success() && path.len() > 1 {
         std::env::set_var("PATH", path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programmnamen_mit_und_ohne_endung() {
+        assert_eq!(exe_names("node", true), ["node.exe", "node.cmd", "node.bat"]);
+        // Mit Endung (auch gross geschrieben) kein zweites Anhaengen: node.exe.exe gibt es nicht.
+        assert_eq!(exe_names("node.exe", true), ["node.exe"]);
+        assert_eq!(exe_names("Tool.CMD", true), ["Tool.CMD"]);
+        assert_eq!(exe_names("node", false), ["node"]);
     }
 }

@@ -112,25 +112,31 @@ export function setEnabled(id: string, on: boolean) {
   listChanged();
 }
 
-/** Plugin aus einem Ordner installieren (Rust prueft und kopiert); neu installierte sind aus. Liefert die id. */
-export async function installPlugin(src: string): Promise<string> {
-  const id = await invoke<string>("app_plugin_install", { src });
-  await rescan();
+/** Plugin aus einem Ordner installieren (Rust fragt nativ, prueft und kopiert); neu installierte sind aus. Liefert die id, null bei Abbruch. */
+export async function installPlugin(src: string): Promise<string | null> {
+  const id = await invoke<string | null>("app_plugin_install", { src });
+  if (id) await rescan();
   return id;
 }
 
-/** Installiertes Plugin samt Datenordner entfernen; die Laufzeit stoppt es ueber die neue Liste. */
+/** Installiertes Plugin samt Datenordner entfernen; vorher ausschalten, Rust beendet seine Programme und wartet darauf. */
 export async function removePlugin(folder: string) {
-  await invoke("app_plugin_remove", { id: folder });
-  delete exts.enabled[folder];
-  save();
-  // shortcut: storage.project liegt im localStorage (Kontingent mit der App geteilt); mit 3.3 in einen Rust-Speicher je Plugin verlegen.
+  // Erst stoppen: ein laufendes Plugin koennte sonst waehrend des Entfernens Programme starten (Freigabedialog mittendrin).
+  setEnabled(folder, false);
   try {
-    for (const k of Object.keys(localStorage)) if (k.startsWith(`plugin-kv:${folder}:`)) localStorage.removeItem(k);
-  } catch {
-    // Ohne localStorage gab es nichts zu loeschen.
+    await invoke("app_plugin_remove", { id: folder });
+  } finally {
+    // Auch nach einem Fehler (Ordner halb weg): Schalter und Speicher aufraeumen, die Liste zeigt den Rest.
+    delete exts.enabled[folder];
+    save();
+    // shortcut: storage.project liegt im localStorage (Kontingent mit der App geteilt); mit 3.3 in einen Rust-Speicher je Plugin verlegen.
+    try {
+      for (const k of Object.keys(localStorage)) if (k.startsWith(`plugin-kv:${folder}:`)) localStorage.removeItem(k);
+    } catch {
+      // Ohne localStorage gab es nichts zu loeschen.
+    }
+    await rescan();
   }
-  await rescan();
 }
 
 /** Empty string removes the global value, so the manifest default applies again. */

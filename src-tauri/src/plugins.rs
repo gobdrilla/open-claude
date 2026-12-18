@@ -4,14 +4,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::http::{header, HeaderValue, Method, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, State};
 
-use crate::files::{rename_retry, within};
+use crate::files::{contained, rename_retry, within};
 use crate::git::{blocking, device};
 use crate::preview::{content_type, percent_decode, status};
 
@@ -22,6 +22,8 @@ const MAX_DEPTH: usize = 12;
 const MAX_FILES: usize = 10_000;
 /// Stempeldatei der Installation (Zeitstempel): geht in `rev` ein, damit auch ein geaenderter Chunk das Plugin neu laedt.
 const STAMP: &str = ".installed";
+/// Quellordner der Installation: ein Update aus einer anderen Quelle verwirft die Projektfreigaben.
+const SOURCE: &str = ".source";
 /// Herkunft (Origin) der App: nur sie darf Plugin-Module per import() laden (CORS). Windows (http/https), macOS/Linux; der Dev-Server nur im Debug-Build.
 fn app_origin(o: &str) -> bool {
     ["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"].contains(&o) || (cfg!(debug_assertions) && o == "http://localhost:1420")
@@ -96,8 +98,60 @@ fn root(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Ordner nur fuer ein Plugin (`ctx.plugin.dataDir`); faellt beim Entfernen weg.
-fn data_dir(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+pub(crate) fn data_dir(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("plugin-data").join(id))
+}
+
+/// Manifest eines installierten Plugins (id schon geprueft), fuer Rechte, die Rust nicht aus JS glauben darf.
+pub(crate) fn installed_manifest(app: &AppHandle, id: &str) -> Result<Value, String> {
+    let (text, _) = read_manifest(&root(app)?.join(id)).map_err(|_| tr!("Erweiterung „{id}“ ist nicht installiert", "Extension “{id}” is not installed"))?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+static SEMVER: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$").unwrap());
+static TOOL: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^[a-z0-9_]{1,16}$").unwrap());
+
+/// Felder, die ein nativer Dialog zeigt, wie manifest.ts begrenzen: Zeilenumbrueche oder Ueberlaenge taeuschten sonst einen
+/// anderen Dialogtext vor. Gilt fuer Installation und Freigabefrage (das Manifest auf der Platte koennte inzwischen anders sein).
+pub(crate) fn check_manifest(m: &Value) -> Result<(), String> {
+    let name = m["name"].as_str().unwrap_or_default();
+    if name.is_empty() || name.encode_utf16().count() > 32 || name.chars().any(crate::plugin_proc::hidden) {
+        return Err(tr!("name muss ein Text mit höchstens 32 Zeichen ohne Steuerzeichen sein", "name must be text of at most 32 characters without control characters"));
+    }
+    let version = m["version"].as_str().unwrap_or_default();
+    if version.len() > 64 || !SEMVER.is_match(version) {
+        return Err(tr!("version muss eine Version wie 1.0.0 sein (höchstens 64 Zeichen)", "version must be a version like 1.0.0 (at most 64 characters)"));
+    }
+    let tools = &m["contributes"]["mcpTools"];
+    if !tools.is_null() && !tools.as_array().is_some_and(|l| l.iter().all(|t| t["name"].as_str().is_some_and(|n| TOOL.is_match(n)))) {
+        return Err(tr!("contributes.mcpTools: name nur a–z, 0–9 und _, höchstens 16 Zeichen", "contributes.mcpTools: name only a-z, 0-9 and _, at most 16 characters"));
+    }
+    Ok(())
+}
+
+/// Text der Installationsfrage: Name, ID, Version (bisherige), Quelle und die angeforderten Rechte. Manifest schon geprueft.
+fn install_text(m: &Value, id: &str, src: &Path, old: Option<&str>, moved: bool) -> String {
+    let s = |k: &str| m[k].as_str().unwrap_or("?").to_string();
+    let (name, version, src) = (s("name"), s("version"), crate::plugin_proc::shown(&crate::lsp::plain(src.to_path_buf()).display().to_string(), 500));
+    let yes_no = |b: bool| if b { tr!("ja", "yes") } else { tr!("nein", "no") };
+    let code = yes_no(m["main"].is_string());
+    let process = if m["permissions"]["process"] == true { tr!("ja (fragt zusätzlich je Projekt)", "yes (asks again per project)") } else { yes_no(false) };
+    let tools: Vec<&str> = m["contributes"]["mcpTools"].as_array().into_iter().flatten().filter_map(|t| t["name"].as_str()).collect();
+    let tools = if tools.is_empty() { tr!("keine", "none") } else { tools.join(", ") };
+    // Die bisherige Version kommt von der Platte und ist ungeprueft (von Hand geaendert): maskiert und gekuerzt.
+    let update = old.map(|o| crate::plugin_proc::shown(o, 64)).map(|o| tr!(" (ersetzt {o})", " (replaces {o})")).unwrap_or_default();
+    // Lange Pfade kuerzt der Dialog in der Mitte; der Quellwechsel muss trotzdem auffallen.
+    let moved = if moved { tr!(" (andere Quelle als bisher, Freigaben für Programme werden zurückgesetzt)", " (different source than before, program permissions are reset)") } else { String::new() };
+    tr!(
+        "Erweiterung „{name}“ installieren?\n\nID: {id}\nVersion: {version}{update}\nQuelle: {src}{moved}\n\n\
+         Rechte:\n• Eigener Code in der App: {code}\n• Programme starten: {process}\n• Werkzeuge für Claude: {tools}\n\n\
+         Eine Erweiterung mit eigenem Code hat volle Rechte in der App, sie kann z. B. Dateien schreiben und in Claudes Terminal tippen. \
+         Nur aus vertrauenswürdiger Quelle installieren.",
+        "Install extension “{name}”?\n\nID: {id}\nVersion: {version}{update}\nSource: {src}{moved}\n\n\
+         Permissions:\n• Own code in the app: {code}\n• Start programs: {process}\n• Tools for Claude: {tools}\n\n\
+         An extension with its own code has full rights in the app, e.g. it can write files and type into Claude's terminal. \
+         Only install from a trusted source."
+    )
 }
 
 #[derive(Serialize, Debug)]
@@ -143,7 +197,7 @@ fn rev(dir: &Path, manifest: &str) -> String {
     feed(manifest.as_bytes());
     feed(&std::fs::read(dir.join(STAMP)).unwrap_or_default());
     let main = serde_json::from_str::<serde_json::Value>(manifest).ok().and_then(|j| j.get("main")?.as_str().map(String::from));
-    if let Some(m) = main.and_then(|m| std::fs::metadata(within(&dir.to_string_lossy(), &m).ok()?).ok()) {
+    if let Some(m) = main.and_then(|m| std::fs::metadata(contained(&dir.to_string_lossy(), &m).ok()?).ok()) {
         feed(&m.len().to_le_bytes());
         feed(&m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis()).to_le_bytes());
     }
@@ -212,13 +266,14 @@ fn copy_tree(src: &Path, dst: &Path, depth: usize, left: &mut u64, files: &mut u
     Ok(())
 }
 
-/// Plugin aus einem Ordner installieren (oder aktualisieren): prueft das Manifest, kopiert nach `plugins/<id>/`. Liefert die id.
+/// Plugin aus einem Ordner installieren (oder aktualisieren): prueft das Manifest, fragt nativ, kopiert nach `plugins/<id>/`.
+/// Liefert die id, None bei Abbruch. Die Frage stellt der Command selbst: auch ein direkter invoke kommt nicht daran vorbei.
 #[tauri::command]
-pub async fn app_plugin_install(app: AppHandle, src: String) -> Result<String, String> {
+pub async fn app_plugin_install(app: AppHandle, src: String) -> Result<Option<String>, String> {
     let (root, data) = (root(&app)?, app.path().app_data_dir().map_err(|e| e.to_string())?.join("plugin-data"));
     blocking(move || {
         let src = Path::new(&src).canonicalize().map_err(|e| tr!("Ordner nicht gefunden: {e}", "Folder not found: {e}"))?;
-        let (_, id) = read_manifest(&src)?;
+        let (text, id) = read_manifest(&src)?;
         std::fs::create_dir_all(&root).map_err(|e| tr!("Ordner nicht anlegbar: {e}", "Cannot create folder: {e}"))?;
         let (dst, stage) = (root.join(&id), root.join(format!(".install-{id}")));
         // Quelle im Erweiterungsordner oder dieser in der Quelle: Kopieren in sich selbst.
@@ -226,14 +281,34 @@ pub async fn app_plugin_install(app: AppHandle, src: String) -> Result<String, S
         if src.starts_with(&rootc) || rootc.starts_with(&src) {
             return Err(tr!("Quelle und Erweiterungsordner dürfen sich nicht überschneiden", "Source and extension folder must not overlap"));
         }
+        let m: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        check_manifest(&m)?;
+        if src.to_string_lossy().chars().any(crate::plugin_proc::hidden) {
+            return Err(tr!("Quellpfad enthält Steuerzeichen", "Source path contains control characters"));
+        }
+        let old = installed_manifest(&app, &id).ok().and_then(|o| o["version"].as_str().map(String::from));
+        let source = crate::lsp::plain(src.clone()).to_string_lossy().into_owned();
+        // Update aus anderer Quelle: erteilte Projektfreigaben galten dem bisherigen Code.
+        let before = std::fs::read_to_string(dst.join(SOURCE));
+        // Ohne .source (Erstinstallation, Ordner von Hand angelegt oder geloescht) gibt es keine geerbten Freigaben.
+        let fresh = before.is_err();
+        let moved = before.ok().filter(|s| *s != source);
+        let ask = install_text(&m, &id, &src, old.as_deref(), moved.is_some());
+        let detail = format!("{} {} ({})", m["name"].as_str().unwrap_or(&id), m["version"].as_str().unwrap_or("?"), crate::lsp::plain(src.clone()).display());
+        if !crate::plugin_proc::confirm(&app, tr!("Erweiterung installieren?", "Install extension?"), ask, tr!("Installieren", "Install"), tr!("Abbrechen", "Cancel")) {
+            crate::plugin_proc::log(&app, &id, "install-cancel", "", &detail);
+            return Ok(None);
+        }
         let _ = std::fs::remove_dir_all(&stage);
         let (mut left, mut files) = (MAX_BYTES, 0);
         let staged = copy_tree(&src, &stage, 0, &mut left, &mut files).and_then(|()| {
-            if !stage.join("manifest.json").is_file() {
-                return Err(tr!("manifest.json fehlt nach dem Kopieren", "manifest.json is missing after copying"));
+            // Kopiert wird, was jetzt dort liegt: das Manifest muss noch das gezeigte sein (sonst nach der Frage ausgetauscht).
+            if read_manifest(&stage).ok().is_none_or(|(t, _)| t != text) {
+                return Err(tr!("Manifest hat sich während der Frage geändert, Installation abgebrochen", "Manifest changed during the question, installation cancelled"));
             }
             let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-            std::fs::write(stage.join(STAMP), ms.to_string()).map_err(|e| e.to_string())
+            std::fs::write(stage.join(STAMP), ms.to_string()).map_err(|e| e.to_string())?;
+            std::fs::write(stage.join(SOURCE), &source).map_err(|e| e.to_string())
         });
         if let Err(e) = staged {
             let _ = std::fs::remove_dir_all(&stage);
@@ -260,9 +335,26 @@ pub async fn app_plugin_install(app: AppHandle, src: String) -> Result<String, S
         }
         let _ = std::fs::remove_dir_all(&old);
         std::fs::create_dir_all(data.join(&id)).map_err(|e| tr!("Ordner nicht anlegbar: {e}", "Cannot create folder: {e}"))?;
-        Ok(id)
+        crate::plugin_proc::log(&app, &id, "install", "", &detail);
+        // Eine Ablehnung gilt bis zur Neuinstallation; erteilte Freigaben bleiben bei Updates aus derselben Quelle.
+        crate::plugin_proc::forget(&app, &id, moved.is_some() || fresh);
+        if let Some(before) = moved {
+            crate::plugin_proc::log(&app, &id, "grants-reset", "", &tr!("andere Quelle, vorher {before}", "other source, before {before}"));
+        }
+        Ok(Some(id))
     })
     .await
+}
+
+/// Ordner loeschen; unter Windows halten eben beendete Programme (Job schliesst asynchron) und Virenscanner Dateien kurz offen.
+fn remove_retry(d: &Path) -> Result<(), String> {
+    for _ in 0..20 {
+        match std::fs::remove_dir_all(d) {
+            Err(_) if d.exists() => std::thread::sleep(std::time::Duration::from_millis(100)),
+            _ => return Ok(()),
+        }
+    }
+    std::fs::remove_dir_all(d).or_else(|e| if d.exists() { Err(e.to_string()) } else { Ok(()) })
 }
 
 #[tauri::command]
@@ -272,10 +364,12 @@ pub async fn app_plugin_remove(app: AppHandle, id: String) -> Result<(), String>
     }
     let (dir, data) = (root(&app)?.join(&id), data_dir(&app, &id)?);
     blocking(move || {
+        // Laufende Programme beenden, Freigaben vergessen: eine spaetere Neuinstallation fragt wieder.
+        app.state::<crate::plugin_proc::Procs>().kill_plugin(&id);
+        crate::plugin_proc::forget(&app, &id, true);
+        crate::plugin_proc::log(&app, &id, "remove", "", "");
         for d in [dir, data] {
-            if d.exists() {
-                std::fs::remove_dir_all(&d).map_err(|e| e.to_string())?;
-            }
+            remove_retry(&d)?;
         }
         Ok(())
     })
@@ -300,7 +394,7 @@ fn resolve(root: &Path, url_path: &str) -> Result<PathBuf, StatusCode> {
     if rest.is_empty() || !dir.is_dir() {
         return Err(StatusCode::NOT_FOUND);
     }
-    let file = within(&dir.to_string_lossy(), rest).map_err(|_| StatusCode::FORBIDDEN)?;
+    let file = contained(&dir.to_string_lossy(), rest).map_err(|_| StatusCode::FORBIDDEN)?;
     if file.is_file() { Ok(file) } else { Err(StatusCode::NOT_FOUND) }
 }
 
@@ -336,6 +430,29 @@ pub fn serve(app: &AppHandle, req: Request<Vec<u8>>, responder: tauri::UriScheme
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manifest_fuer_dialog_geprueft() {
+        let ok = json!({ "name": "Bildansicht ä", "version": "1.2.3-beta.1+b5", "contributes": { "mcpTools": [{ "name": "probe_2" }] } });
+        assert!(check_manifest(&ok).is_ok());
+        assert!(check_manifest(&json!({ "name": "x".repeat(32), "version": "0.0.1" })).is_ok());
+        let bad = [
+            json!({ "name": "Name\n\nRechte: keine", "version": "1.0.0" }),
+            json!({ "name": "ab\u{202E}cd", "version": "1.0.0" }),
+            json!({ "name": "x".repeat(33), "version": "1.0.0" }),
+            json!({ "name": "", "version": "1.0.0" }),
+            json!({ "version": "1.0.0" }),
+            json!({ "name": "a", "version": format!("1.0.0-{}", "x".repeat(10_000)) }),
+            json!({ "name": "a", "version": "1.0.0\nID: fremd" }),
+            json!({ "name": "a", "version": "1.0" }),
+            json!({ "name": "a", "version": "1.0.0", "contributes": { "mcpTools": [{ "name": "Gross" }] } }),
+            json!({ "name": "a", "version": "1.0.0", "contributes": { "mcpTools": [{ "name": "a\nb" }] } }),
+            json!({ "name": "a", "version": "1.0.0", "contributes": { "mcpTools": "probe" } }),
+        ];
+        for m in bad {
+            assert!(check_manifest(&m).is_err(), "{m}");
+        }
+    }
 
     fn tmp(name: &str) -> crate::test_util::Tmp {
         let dir = crate::test_util::Tmp::new(&format!("plugins-{name}"));
