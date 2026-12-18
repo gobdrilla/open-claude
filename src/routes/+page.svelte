@@ -33,7 +33,7 @@
   import SettingsDialog from "$lib/components/SettingsDialog.svelte";
   import ThemeEditor from "$lib/components/theme/ThemeEditor.svelte";
   import { themeEditor } from "$lib/themes.svelte";
-  import { initExtensions } from "$lib/extensions.svelte";
+  import { exts, ignoreRecs, initExtensions, loadRecs, pendingRecs } from "$lib/extensions.svelte";
   import { initPlugins, plugins } from "$lib/plugins/host.svelte";
   import PluginDialogs from "$lib/components/editor/PluginDialogs.svelte";
   import { ContextMenu, DropdownMenu } from "bits-ui";
@@ -213,6 +213,15 @@
   let gitView = $state<GitView>();
   // Editor-Ansicht: wie Git nur gemountet, solange sie zu sehen ist; die Puffer liegen in $lib/editor.svelte.
   let editRepo = $state<Repo | null>(null);
+  // Empfehlungen des Projekts im Editor (nie automatisch installiert).
+  $effect(() => {
+    loadRecs(editRepo?.path ?? "");
+  });
+  let recText = $state("");
+  $effect(() => {
+    const n = pendingRecs().length;
+    recText = n && !exts.recs.ignored ? t("Dieses Projekt empfiehlt {n} Erweiterungen", { n }) : "";
+  });
   const view = $derived(editRepo ? "edit" : gitRepo ? "git" : active ? "term" : "list");
   const viewRepo = $derived(editRepo ?? gitRepo ?? activeSession?.repo);
   // Group session the editor/git view was opened from: all its repos stay switchable there, Claude goes back to it.
@@ -1511,6 +1520,11 @@
   <Notice bind:text={ide.notice} kind="note" timeout={3000} />
   <!-- Meldungen von Erweiterungen in jeder Ansicht, wie ihre Dialoge -->
   <Notice bind:text={plugins.notice} kind={plugins.noticeKind} />
+  <!-- Projekt empfiehlt Erweiterungen (.atelier/plugins.json): nur ein Hinweis, installiert wird einzeln in den Einstellungen -->
+  <Notice bind:text={recText} kind="note" timeout={0}>
+    <TextButton tone="inherit" underline onclick={() => ((exts.showTab = true), (settingsOpen = true))}>{t("Ansehen")}</TextButton>
+    <TextButton tone="inherit" underline onclick={ignoreRecs}>{t("Ignorieren")}</TextButton>
+  </Notice>
   <!-- Session tabs at the top in every view (also the start page), from the first session on. -->
   {#if sessions.length}
     <SessionTabs groups={tabView} {active} onopen={openSessionTab} onend={endSession} onrename={renameSession} onreorder={(ids) => (order = ids)} />

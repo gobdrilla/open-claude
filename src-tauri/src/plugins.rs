@@ -24,6 +24,21 @@ const MAX_FILES: usize = 10_000;
 const STAMP: &str = ".installed";
 /// Quellordner der Installation: ein Update aus einer anderen Quelle verwirft die Projektfreigaben.
 const SOURCE: &str = ".source";
+
+/// Herkunft einer Installation ausser "Ordner": Git (3.4, plugin_git.rs). Leer = Ordner, der Pfad ist die Quelle.
+#[derive(Default)]
+pub(crate) struct Origin {
+    /// Inhalt von `.source`; ein Wechsel setzt die Freigaben zurueck. Git: die URL, nicht der Commit.
+    pub source: Option<String>,
+    /// Quelle im Dialog (schon maskiert).
+    pub shown: Option<String>,
+    /// Zusatz am Ende des Dialogtexts (Warnungen, Aenderungen) und aufklappbarer Bereich.
+    pub extra: String,
+    pub expanded: Option<String>,
+    pub update: bool,
+    /// Eintrag der Lockdatei; None entfernt einen alten (Ordner-Installation).
+    pub pin: Option<crate::plugin_git::Pin>,
+}
 /// Herkunft (Origin) der App: nur sie darf Plugin-Module per import() laden (CORS). Windows (http/https), macOS/Linux; der Dev-Server nur im Debug-Build.
 fn app_origin(o: &str) -> bool {
     ["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"].contains(&o) || (cfg!(debug_assertions) && o == "http://localhost:1420")
@@ -129,25 +144,34 @@ pub(crate) fn check_manifest(m: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Text der Installationsfrage: Name, ID, Version (bisherige), Quelle und die angeforderten Rechte. Manifest schon geprueft.
-fn install_text(m: &Value, id: &str, src: &Path, old: Option<&str>, moved: bool) -> String {
+/// Text der Installationsfrage: Name, ID, Version (bisherige), Quelle (schon maskiert) und die angeforderten Rechte. Manifest schon geprueft.
+fn install_text(m: &Value, id: &str, src: &str, old: Option<&str>, moved: bool, update: bool) -> String {
+    let verb = if update { tr!("aktualisieren", "Update") } else { tr!("installieren", "Install") };
     let s = |k: &str| m[k].as_str().unwrap_or("?").to_string();
-    let (name, version, src) = (s("name"), s("version"), crate::plugin_proc::shown(&crate::lsp::plain(src.to_path_buf()).display().to_string(), 500));
+    let (name, version) = (s("name"), s("version"));
     let yes_no = |b: bool| if b { tr!("ja", "yes") } else { tr!("nein", "no") };
     let code = yes_no(m["main"].is_string());
     let process = if m["permissions"]["process"] == true { tr!("ja (fragt zusätzlich je Projekt)", "yes (asks again per project)") } else { yes_no(false) };
     let tools: Vec<&str> = m["contributes"]["mcpTools"].as_array().into_iter().flatten().filter_map(|t| t["name"].as_str()).collect();
-    let tools = if tools.is_empty() { tr!("keine", "none") } else { tools.join(", ") };
+    // Wie viele es auch sind: der Dialog hat begrenzten Platz (Update-Dialog mit Aenderungsliste).
+    let more = tools.len().saturating_sub(5);
+    let tools = if tools.is_empty() {
+        tr!("keine", "none")
+    } else if more > 0 {
+        format!("{} (+{more})", tools[..5].join(", "))
+    } else {
+        tools.join(", ")
+    };
     // Die bisherige Version kommt von der Platte und ist ungeprueft (von Hand geaendert): maskiert und gekuerzt.
     let update = old.map(|o| crate::plugin_proc::shown(o, 64)).map(|o| tr!(" (ersetzt {o})", " (replaces {o})")).unwrap_or_default();
     // Lange Pfade kuerzt der Dialog in der Mitte; der Quellwechsel muss trotzdem auffallen.
     let moved = if moved { tr!(" (andere Quelle als bisher, Freigaben für Programme werden zurückgesetzt)", " (different source than before, program permissions are reset)") } else { String::new() };
     tr!(
-        "Erweiterung „{name}“ installieren?\n\nID: {id}\nVersion: {version}{update}\nQuelle: {src}{moved}\n\n\
+        "Erweiterung „{name}“ {verb}?\n\nID: {id}\nVersion: {version}{update}\nQuelle: {src}{moved}\n\n\
          Rechte:\n• Eigener Code in der App: {code}\n• Programme starten: {process}\n• Werkzeuge für Claude: {tools}\n\n\
          Eine Erweiterung mit eigenem Code hat volle Rechte in der App, sie kann z. B. Dateien schreiben und in Claudes Terminal tippen. \
          Nur aus vertrauenswürdiger Quelle installieren.",
-        "Install extension “{name}”?\n\nID: {id}\nVersion: {version}{update}\nSource: {src}{moved}\n\n\
+        "{verb} extension “{name}”?\n\nID: {id}\nVersion: {version}{update}\nSource: {src}{moved}\n\n\
          Permissions:\n• Own code in the app: {code}\n• Start programs: {process}\n• Tools for Claude: {tools}\n\n\
          An extension with its own code has full rights in the app, e.g. it can write files and type into Claude's terminal. \
          Only install from a trusted source."
@@ -170,7 +194,7 @@ pub struct PluginFile {
 }
 
 /// Manifest lesen und auf Groesse, UTF-8 und JSON pruefen; liefert Text und `id`.
-fn read_manifest(dir: &Path) -> Result<(String, String), String> {
+pub(crate) fn read_manifest(dir: &Path) -> Result<(String, String), String> {
     let f = dir.join("manifest.json");
     let len = std::fs::metadata(&f).map_err(|e| tr!("Manifest nicht lesbar: {e}", "Manifest not readable: {e}"))?.len();
     if len > MAX_MANIFEST {
@@ -270,9 +294,17 @@ fn copy_tree(src: &Path, dst: &Path, depth: usize, left: &mut u64, files: &mut u
 /// Liefert die id, None bei Abbruch. Die Frage stellt der Command selbst: auch ein direkter invoke kommt nicht daran vorbei.
 #[tauri::command]
 pub async fn app_plugin_install(app: AppHandle, src: String) -> Result<Option<String>, String> {
-    let (root, data) = (root(&app)?, app.path().app_data_dir().map_err(|e| e.to_string())?.join("plugin-data"));
-    blocking(move || {
-        let src = Path::new(&src).canonicalize().map_err(|e| tr!("Ordner nicht gefunden: {e}", "Folder not found: {e}"))?;
+    blocking(move || install_dir(&app, &src, Origin::default())).await
+}
+
+/// Kern der Installation (blockiert, nie auf dem Haupt-Thread): Ordner `src` pruefen, nativ fragen, kopieren.
+pub(crate) fn install_dir(app: &AppHandle, src: &str, origin: Origin) -> Result<Option<String>, String> {
+    // Eine Installation zur Zeit: zwei offene Fragen teilten sich sonst den Staging-Ordner (und der User sieht zwei Dialoge uebereinander).
+    static BUSY: Mutex<()> = Mutex::new(());
+    let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    let (root, data) = (root(app)?, app.path().app_data_dir().map_err(|e| e.to_string())?.join("plugin-data"));
+    {
+        let src = Path::new(src).canonicalize().map_err(|e| tr!("Ordner nicht gefunden: {e}", "Folder not found: {e}"))?;
         let (text, id) = read_manifest(&src)?;
         std::fs::create_dir_all(&root).map_err(|e| tr!("Ordner nicht anlegbar: {e}", "Cannot create folder: {e}"))?;
         let (dst, stage) = (root.join(&id), root.join(format!(".install-{id}")));
@@ -286,17 +318,19 @@ pub async fn app_plugin_install(app: AppHandle, src: String) -> Result<Option<St
         if src.to_string_lossy().chars().any(crate::plugin_proc::hidden) {
             return Err(tr!("Quellpfad enthält Steuerzeichen", "Source path contains control characters"));
         }
-        let old = installed_manifest(&app, &id).ok().and_then(|o| o["version"].as_str().map(String::from));
-        let source = crate::lsp::plain(src.clone()).to_string_lossy().into_owned();
+        let old = installed_manifest(app, &id).ok().and_then(|o| o["version"].as_str().map(String::from));
+        let source = origin.source.clone().unwrap_or_else(|| crate::lsp::plain(src.clone()).to_string_lossy().into_owned());
         // Update aus anderer Quelle: erteilte Projektfreigaben galten dem bisherigen Code.
         let before = std::fs::read_to_string(dst.join(SOURCE));
         // Ohne .source (Erstinstallation, Ordner von Hand angelegt oder geloescht) gibt es keine geerbten Freigaben.
         let fresh = before.is_err();
         let moved = before.ok().filter(|s| *s != source);
-        let ask = install_text(&m, &id, &src, old.as_deref(), moved.is_some());
-        let detail = format!("{} {} ({})", m["name"].as_str().unwrap_or(&id), m["version"].as_str().unwrap_or("?"), crate::lsp::plain(src.clone()).display());
-        if !crate::plugin_proc::confirm(&app, tr!("Erweiterung installieren?", "Install extension?"), ask, tr!("Installieren", "Install"), tr!("Abbrechen", "Cancel")) {
-            crate::plugin_proc::log(&app, &id, "install-cancel", "", &detail);
+        let shown_src = origin.shown.clone().unwrap_or_else(|| crate::plugin_proc::shown(&crate::lsp::plain(src.clone()).display().to_string(), 500));
+        let ask = install_text(&m, &id, &shown_src, old.as_deref(), moved.is_some(), origin.update) + &origin.extra;
+        let detail = format!("{} {} ({})", m["name"].as_str().unwrap_or(&id), m["version"].as_str().unwrap_or("?"), shown_src);
+        let (title, yes) = if origin.update { (tr!("Erweiterung aktualisieren?", "Update extension?"), tr!("Aktualisieren", "Update")) } else { (tr!("Erweiterung installieren?", "Install extension?"), tr!("Installieren", "Install")) };
+        if !crate::plugin_proc::confirm_ex(app, title, ask, origin.expanded.clone(), yes, tr!("Abbrechen", "Cancel")) {
+            crate::plugin_proc::log(app, &id, "install-cancel", "", &detail);
             return Ok(None);
         }
         let _ = std::fs::remove_dir_all(&stage);
@@ -335,19 +369,22 @@ pub async fn app_plugin_install(app: AppHandle, src: String) -> Result<Option<St
         }
         let _ = std::fs::remove_dir_all(&old);
         std::fs::create_dir_all(data.join(&id)).map_err(|e| tr!("Ordner nicht anlegbar: {e}", "Cannot create folder: {e}"))?;
-        crate::plugin_proc::log(&app, &id, "install", "", &detail);
+        crate::plugin_proc::log(app, &id, "install", "", &detail);
         // Eine Ablehnung gilt bis zur Neuinstallation; erteilte Freigaben bleiben bei Updates aus derselben Quelle.
-        crate::plugin_proc::forget(&app, &id, moved.is_some() || fresh);
+        crate::plugin_proc::forget(app, &id, moved.is_some() || fresh);
         if let Some(before) = moved {
-            crate::plugin_proc::log(&app, &id, "grants-reset", "", &tr!("andere Quelle, vorher {before}", "other source, before {before}"));
+            crate::plugin_proc::log(app, &id, "grants-reset", "", &tr!("andere Quelle, vorher {before}", "other source, before {before}"));
+        }
+        // Das Plugin ist installiert; scheitert nur der Lockeintrag, steht das im Protokoll statt als Fehler (ein Retry installierte nicht neu).
+        if let Err(e) = crate::plugin_git::lock_set(app, &id, origin.pin.clone()) {
+            crate::plugin_proc::log(app, &id, "lock-error", "", &e);
         }
         Ok(Some(id))
-    })
-    .await
+    }
 }
 
 /// Ordner loeschen; unter Windows halten eben beendete Programme (Job schliesst asynchron) und Virenscanner Dateien kurz offen.
-fn remove_retry(d: &Path) -> Result<(), String> {
+pub(crate) fn remove_retry(d: &Path) -> Result<(), String> {
     for _ in 0..20 {
         match std::fs::remove_dir_all(d) {
             Err(_) if d.exists() => std::thread::sleep(std::time::Duration::from_millis(100)),
@@ -371,6 +408,8 @@ pub async fn app_plugin_remove(app: AppHandle, id: String) -> Result<(), String>
         for d in [dir, data] {
             remove_retry(&d)?;
         }
+        // Erst nach dem Loeschen: scheitert es, bleibt der Pin stehen und die Liste zeigt das Plugin weiter mit seiner Quelle.
+        crate::plugin_git::lock_set(&app, &id, None)?;
         Ok(())
     })
     .await

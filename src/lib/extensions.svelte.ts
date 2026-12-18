@@ -23,6 +23,10 @@ export type Entry = {
 };
 type PluginFile = { dir: string; id: string; text: string | null; error: string | null; rev: string; data_dir: string; removable: boolean };
 type RepoValues = Record<string, Record<string, string>>;
+/** Git-Quelle eines Plugins (plugins.lock.json): URL, Ref (leer = Standardzweig) und die gepinnte Commit-SHA. */
+export type Pin = { url: string; ref: string; sha: string };
+/** Empfehlung eines Projekts (.atelier/plugins.json); sha leer = nicht gepinnt. */
+export type Rec = Pin & { installed?: boolean };
 
 const BUILTIN = import.meta.glob("/src/extensions/*/manifest.json", { eager: true, query: "?raw", import: "default" }) as Record<string, string>;
 
@@ -33,6 +37,15 @@ export const exts = $state({
   /** Per-project values by repo path, loaded with loadRepo. */
   repo: {} as Record<string, RepoValues>,
   scanning: false,
+  /** Plugin-id -> Git-Quelle. */
+  pins: {} as Record<string, Pin>,
+  /** Plugin-id -> neuer Commit auf dem Ref (Hinweis, installiert wird nie von selbst). */
+  updates: {} as Record<string, string>,
+  checking: false,
+  /** Empfehlungen des geoeffneten Projekts, die noch nicht installiert sind; ignored = Hinweis abgewiesen. */
+  recs: { repo: "", list: [] as Rec[], ignored: false },
+  /** Einstellungen sollen auf dem Reiter Erweiterungen oeffnen (Hinweis auf Empfehlungen). */
+  showTab: false,
 });
 
 let store: Store | null = null;
@@ -65,7 +78,15 @@ export async function initExtensions(s: Store) {
           .map(([id, o]) => [id, Object.fromEntries(Object.entries(o as object).filter(([, x]) => typeof x === "string" || typeof x === "boolean"))]),
       );
   }
+  try {
+    const saved = JSON.parse(localStorage.getItem(UPDATES) ?? "{}");
+    if (isObj(saved)) exts.updates = Object.fromEntries(Object.entries(saved).filter(([, v]) => typeof v === "string")) as Record<string, string>;
+  } catch {
+    // Kein oder kaputter Speicher: der naechste Check fuellt die Liste neu.
+  }
   await rescan();
+  // Einmal pro App-Start, hoechstens alle 24 h; Fehler (offline) sind hier still.
+  void checkUpdates(false);
 }
 
 /** Built-ins first: on the same id the built-in wins, the user one shows "ID schon vergeben". */
@@ -87,6 +108,10 @@ export async function rescan() {
     if (e.manifest && list.some((x) => x.manifest?.id === e.manifest!.id)) e.error = t("ID schon vergeben");
     list.push(e);
   }
+  exts.pins = await invoke<Record<string, Pin>>("app_plugin_pins").catch(() => ({}));
+  // Hinweise nur fuer noch installierte Git-Plugins mit anderem Stand.
+  exts.updates = Object.fromEntries(Object.entries(exts.updates).filter(([id, sha]) => exts.pins[id] && exts.pins[id].sha !== sha));
+  exts.recs.list = exts.recs.list.map((r) => ({ ...r, installed: Object.values(exts.pins).some((p) => p.url === r.url) }));
   exts.list = list;
   exts.scanning = false;
   listChanged();
@@ -117,6 +142,86 @@ export async function installPlugin(src: string): Promise<string | null> {
   const id = await invoke<string | null>("app_plugin_install", { src });
   if (id) await rescan();
   return id;
+}
+
+/** Aus Git installieren (Rust klont, fragt nativ, pinnt die SHA); sha optional. Liefert die id, null bei Abbruch. */
+export async function installGit(url: string, ref: string, sha = ""): Promise<string | null> {
+  const id = await invoke<string | null>("app_plugin_install_git", { url: url.trim(), gitRef: ref.trim(), sha });
+  if (id) await rescan();
+  return id;
+}
+
+/** Git-Plugin auf den neuen Stand seines Refs bringen (Rust zeigt die Aenderungen nativ). Liefert die id, null bei Abbruch. */
+export async function updatePlugin(id: string): Promise<string | null> {
+  const r = await invoke<string | null>("app_plugin_update_git", { id });
+  if (r) await rescan();
+  return r;
+}
+
+const LAST_CHECK = "plugin-update-check";
+const UPDATES = "plugin-updates";
+
+/** git ls-remote je Git-Plugin. Ohne force hoechstens einmal in 24 h. Liefert eine Fehlermeldung (leer = ok). */
+export async function checkUpdates(force: boolean): Promise<string> {
+  if (exts.checking) return "";
+  try {
+    if (!force && Date.now() - Number(localStorage.getItem(LAST_CHECK) ?? 0) < 864e5) return "";
+  } catch {
+    return "";
+  }
+  if (!Object.keys(exts.pins).length) return "";
+  exts.checking = true;
+  try {
+    const res = await invoke<{ id: string; sha: string | null; error: string | null }[]>("app_plugin_updates");
+    // Nicht erreichbar: der bisherige Hinweis dieses Plugins bleibt stehen.
+    exts.updates = Object.fromEntries(res.map((r) => [r.id, r.error ? exts.updates[r.id] : r.sha]).filter(([, sha]) => sha) as [string, string][]);
+    const failed = res.filter((r) => r.error);
+    try {
+      localStorage.setItem(UPDATES, JSON.stringify(exts.updates));
+      if (failed.length < res.length) localStorage.setItem(LAST_CHECK, String(Date.now()));
+    } catch {
+      // Ohne Speicher gilt der Hinweis nur bis zum Neustart.
+    }
+    return failed.length ? t("Nicht erreichbar: {ids}", { ids: failed.map((r) => r.id).join(", ") }) : "";
+  } catch (e) {
+    return String(e);
+  } finally {
+    exts.checking = false;
+  }
+}
+
+const IGNORED = "plugin-recs-ignored";
+const sig = (l: Rec[]) => l.map((r) => [r.url, r.ref, r.sha].join("#")).join("|");
+const ignoredMap = (): Record<string, string> => {
+  try {
+    const m = JSON.parse(localStorage.getItem(IGNORED) ?? "{}");
+    return isObj(m) ? (m as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+};
+
+/** Noch nicht installierte Empfehlungen des Projekts. */
+export const pendingRecs = () => exts.recs.list.filter((r) => !r.installed);
+
+let recsFor = "";
+/** Empfehlungen aus <repo>/.atelier/plugins.json laden (nie installieren); der Hinweis erscheint nicht, wenn genau diese Liste ignoriert wurde. */
+export async function loadRecs(repo: string) {
+  recsFor = repo;
+  const list = repo ? await invoke<Rec[]>("app_plugin_recs", { repo }).catch(() => []) : [];
+  // Projektwechsel waehrend des Ladens: die Antwort gehoert zu einem alten Projekt.
+  if (recsFor !== repo) return;
+  exts.recs = { repo, list, ignored: !!list.length && ignoredMap()[repo] === sig(list) };
+}
+
+/** "Ignorieren": merkt sich die aktuelle Liste fuer dieses Projekt; aendert sie sich, erscheint der Hinweis wieder. */
+export function ignoreRecs() {
+  exts.recs.ignored = true;
+  try {
+    localStorage.setItem(IGNORED, JSON.stringify({ ...ignoredMap(), [exts.recs.repo]: sig(exts.recs.list) }));
+  } catch {
+    // Ohne Speicher gilt das Ignorieren bis zum Neustart.
+  }
 }
 
 /** Installiertes Plugin samt Datenordner entfernen; vorher ausschalten, Rust beendet seine Programme und wartet darauf. */

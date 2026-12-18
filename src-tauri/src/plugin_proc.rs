@@ -201,6 +201,8 @@ pub(crate) fn hidden(c: char) -> bool {
         || matches!(
             c,
             '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}'
+            // Fuell- und Variationszeichen (unsichtbare Bezeichner, GlassWorm); gleiche Liste wie der Unicode-Scan in plugin_git.rs
+            | '\u{115F}' | '\u{1160}' | '\u{3164}' | '\u{FFA0}' | '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}' | '\u{034F}' | '\u{17B4}' | '\u{17B5}' | '\u{FFF9}'..='\u{FFFB}'
         )
 }
 
@@ -273,12 +275,17 @@ pub(crate) fn forget(app: &AppHandle, plugin: &str, grants: bool) {
 
 /// Nativer Ja/Nein-Dialog, modal zum Hauptfenster. Blockiert: nie auf dem Haupt-Thread aufrufen.
 /// Enter, Leertaste (Fokus startet auf dem Standardknopf), Esc und Schliessen ergeben Nein.
-#[cfg(windows)]
 pub(crate) fn confirm(app: &AppHandle, title: String, text: String, yes: String, no: String) -> bool {
+    confirm_ex(app, title, text, None, yes, no)
+}
+
+/// Wie `confirm`, mit aufklappbarem Bereich (Windows: "Details" im TaskDialog) fuer lange Listen.
+#[cfg(windows)]
+pub(crate) fn confirm_ex(app: &AppHandle, title: String, text: String, expanded: Option<String>, yes: String, no: String) -> bool {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Controls::{
-        TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW,
+        TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TDF_ALLOW_DIALOG_CANCELLATION, TDF_EXPAND_FOOTER_AREA, TDF_POSITION_RELATIVE_TO_WINDOW,
         TDF_SIZE_TO_CONTENT, TD_WARNING_ICON,
     };
     // Eigener TaskDialog statt rfd: rfd setzt immer den ersten Knopf als Standard, vertauschte Knoepfe machten Esc zum Ja.
@@ -286,15 +293,21 @@ pub(crate) fn confirm(app: &AppHandle, title: String, text: String, yes: String,
     const NO: i32 = 1001;
     let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let (title, text, yes, no) = (w(&title), w(&text), w(&yes), w(&no));
+    let (more, less) = (w(&tr!("Details", "Details")), w(&tr!("Weniger", "Less")));
+    let expanded = expanded.map(|e| w(&e));
     let buttons = [TASKDIALOG_BUTTON { nButtonID: YES, pszButtonText: PCWSTR(yes.as_ptr()) }, TASKDIALOG_BUTTON { nButtonID: NO, pszButtonText: PCWSTR(no.as_ptr()) }];
     let parent = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).unwrap_or(HWND::default());
     let cfg = TASKDIALOGCONFIG {
         cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: parent,
-        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_POSITION_RELATIVE_TO_WINDOW,
+        // Aufgeklappter Bereich im Fussbereich (kleinere Schrift): der Dialog wird weniger hoch.
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_POSITION_RELATIVE_TO_WINDOW | if expanded.is_some() { TDF_EXPAND_FOOTER_AREA } else { TASKDIALOG_FLAGS(0) },
         pszWindowTitle: PCWSTR(title.as_ptr()),
         pszContent: PCWSTR(text.as_ptr()),
         Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: TD_WARNING_ICON },
+        pszExpandedInformation: expanded.as_ref().map_or(PCWSTR::null(), |e| PCWSTR(e.as_ptr())),
+        pszCollapsedControlText: if expanded.is_some() { PCWSTR(more.as_ptr()) } else { PCWSTR::null() },
+        pszExpandedControlText: if expanded.is_some() { PCWSTR(less.as_ptr()) } else { PCWSTR::null() },
         pButtons: buttons.as_ptr(),
         cButtons: buttons.len() as u32,
         nDefaultButton: NO,
@@ -309,8 +322,13 @@ pub(crate) fn confirm(app: &AppHandle, title: String, text: String, yes: String,
 // shortcut: macOS/Linux ungeprueft; der Standardknopf (Enter) ist dort der erste, also "yes". Vertauschen geht nicht
 // (das Dialog-Plugin macht aus Esc den Text des zweiten Knopfs). Mit den ersten macOS/Linux-Builds nativ wie unter Windows loesen.
 #[cfg(not(windows))]
-pub(crate) fn confirm(app: &AppHandle, title: String, text: String, yes: String, no: String) -> bool {
+pub(crate) fn confirm_ex(app: &AppHandle, title: String, text: String, expanded: Option<String>, yes: String, no: String) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+    // Ohne aufklappbaren Bereich: die Liste steht unter dem Text.
+    let text = match expanded {
+        Some(e) => format!("{text}\n\n{e}"),
+        None => text,
+    };
     let mut d = app.dialog().message(text).title(title).kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom(yes.clone(), no));
     if let Some(w) = app.get_webview_window("main") {
         d = d.parent(&w);

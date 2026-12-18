@@ -32,13 +32,13 @@ pub struct FileText {
     mtime: u64,
 }
 
-/// Plugin-Ablage in den App-Daten (Plugins, ihre Daten, Freigaben, Protokolle), beim Start gesetzt (lib.rs).
+/// Plugin-Ablage in den App-Daten (Plugins, ihre Daten, Freigaben, SHA-Lockdatei, Protokolle), beim Start gesetzt (lib.rs).
 static LOCKED: OnceLock<Vec<PathBuf>> = OnceLock::new();
 
 pub(crate) fn lock_app_data(app_data: &Path) {
     let _ = std::fs::create_dir_all(app_data);
     let base = app_data.canonicalize().unwrap_or_else(|_| app_data.to_path_buf());
-    let _ = LOCKED.set(["plugins", "plugin-data", "plugin-grants.json", "plugin-logs"].iter().map(|n| base.join(n)).collect());
+    let _ = LOCKED.set(["plugins", "plugin-data", "plugin-grants.json", "plugin-grants.json.tmp", "plugins.lock.json", "plugins.lock.json.tmp", "plugin-logs"].iter().map(|n| base.join(n)).collect());
 }
 
 /// Windows vergleicht ohne Gross-/Kleinschreibung (der noch nicht vorhandene Teil ist nicht kanonisch).
@@ -595,7 +595,7 @@ mod tests {
         lock_app_data(&data);
         let repo = data.to_string_lossy().into_owned();
         // Auch ueber einen weiteren Projektordner (z. B. Home) und fuer noch nicht vorhandene Dateien.
-        for p in ["plugins/p/main.js", "plugins/neu.js", "plugin-grants.json", "plugin-logs/p.log", "plugin-data/p/x"] {
+        for p in ["plugins/p/main.js", "plugins/neu.js", "plugin-grants.json", "plugin-grants.json.tmp", "plugins.lock.json", "plugins.lock.json.tmp", "plugin-logs/p.log", "plugin-data/p/x"] {
             assert!(within(&repo, p).is_err(), "{p}");
             assert!(within(&t.to_string_lossy(), &format!("appdata/{p}")).is_err(), "{p}");
         }

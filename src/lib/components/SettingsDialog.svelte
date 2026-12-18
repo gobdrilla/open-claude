@@ -17,6 +17,7 @@
   import PuzzleIcon from "@lucide/svelte/icons/puzzle";
   import PaletteIcon from "@lucide/svelte/icons/palette";
   import ExtensionsTab from "./ExtensionsTab.svelte";
+  import { exts } from "$lib/extensions.svelte";
   import ThemeTab from "./theme/ThemeTab.svelte";
 
   // App settings; state and side effects stay in +page.svelte. Sub-dialogs replace this one (openSub there),
@@ -82,6 +83,13 @@
     ["Info", "info", InfoIcon],
   ] as const;
   let tab = $state<(typeof TABS)[number][1]>("general");
+  // Hinweis auf Projekt-Empfehlungen: auf Erweiterungen springen.
+  $effect(() => {
+    if (open && exts.showTab) {
+      tab = "extensions";
+      exts.showTab = false;
+    }
+  });
   let lang = $state<LangPref>(langPref);
   const RATES: [string, number][] = [[t("Selten"), 3], ["Normal", 1], [t("Oft"), 0.4]];
   const mod = $derived(mac ? "⌘" : t("Strg"));

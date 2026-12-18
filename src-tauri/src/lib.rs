@@ -55,6 +55,8 @@ mod extensions;
 mod plugins;
 // Plugins API v2: Programme starten (ctx.process), Projektfreigaben, Protokoll je Plugin.
 mod plugin_proc;
+// Plugins API v2: Installieren aus Git, SHA-Lockdatei, Update-Hinweis, Unicode-Scan, .atelier/plugins.json.
+mod plugin_git;
 #[cfg(test)]
 pub(crate) mod test_util;
 
@@ -911,6 +913,11 @@ pub fn run() {
             plugins::app_plugins_list,
             plugins::app_plugin_install,
             plugins::app_plugin_remove,
+            plugin_git::app_plugin_install_git,
+            plugin_git::app_plugin_update_git,
+            plugin_git::app_plugin_pins,
+            plugin_git::app_plugin_updates,
+            plugin_git::app_plugin_recs,
             git::git_conflict,
             git::git_resolve,
             git::git_resolve_side,
