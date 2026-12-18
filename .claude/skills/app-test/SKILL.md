@@ -13,6 +13,8 @@ description: Die echte Dev-App schnell und ohne Maus, Tastatur oder Fensterfokus
 node scripts/dev-bg.mjs      # statt npm run tauri dev; im Hintergrund, Bash mit dangerouslyDisableSandbox
 ```
 
+Unter Windows immer `node scripts/dev-bg.mjs --offscreen`: Die Dev-Bridge schiebt das Fenster nach (20000, 20000), außerhalb jedes Monitors, samt nativer Dialoge. Rendern (~60 fps), `shot`, `size` und Klicks gehen dort normal. `x`/`y` per `--config` ignoriert Windows, darum setzt `devbridge.rs` die Position (Env `OCUI_OFFSCREEN`).
+
 `dev-bg.mjs` startet die App hinter der App, die gerade vorne ist, auch bei jedem Neustart nach einer Rust-Änderung. Bereit ist sie, sobald `node scripts/ui.mjs eval "return 1"` mit `1` antwortet; nach einer Rust-Änderung startet sie neu, Port und Token wechseln, das CLI liest sie jedes Mal neu.
 
 ## Befehle

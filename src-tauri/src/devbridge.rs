@@ -53,6 +53,11 @@ pub fn start(app: &AppHandle) {
             }
         });
     }
+    // scripts/dev-bg.mjs --offscreen: outside every monitor, so tests never show up on the user's screen.
+    // Set here because Windows ignores x/y from --config.
+    if let (Some(_), Some(w)) = (std::env::var_os("OCUI_OFFSCREEN"), app.get_webview_window("main")) {
+        let _ = w.set_position(tauri::PhysicalPosition::new(20000, 20000));
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut b = [0u8; 16];
