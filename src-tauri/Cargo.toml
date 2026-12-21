@@ -46,6 +46,8 @@ getrandom = { version = "0.3", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 # Sitzung teilen (src/share.rs): QUIC mit Hole-Punching, Relay als Rueckfall
 iroh = "1.4"
+# Bild aus der Zwischenablage selbst einfuegen (share.rs paste_image), schneller als claudes PowerShell unter Windows
+arboard = { version = "3", default-features = false, features = ["image-data"] }
 
 # keyring ohne Plattform-Feature haelt den Token nur im RAM, darum je Ziel ein echter Speicher
 [target.'cfg(windows)'.dependencies]

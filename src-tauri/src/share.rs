@@ -351,6 +351,23 @@ fn paste_path(p: &std::path::Path, windows: bool) -> String {
     format!("\x1b[200~{q} \x1b[201~")
 }
 
+/// Bild aus der eigenen Zwischenablage als Datei einfuegen (Strg+V/Alt+V unter Windows): claude holte es sonst
+/// selbst per PowerShell, das dauert spuerbar. Antwort: das PNG fuer die Vorschau, leer = kein Bild da.
+#[tauri::command(async)]
+pub fn paste_image(app: AppHandle, id: String) -> Result<tauri::ipc::Response, String> {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    use image::ImageEncoder;
+    let Ok(img) = arboard::Clipboard::new().and_then(|mut c| c.get_image()) else { return Ok(tauri::ipc::Response::new(vec![])) };
+    let mut png = Vec::new();
+    // Schnelle Kompression: ein 4K-Screenshot braucht mit der Standardstufe merklich laenger.
+    PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::Adaptive)
+        .write_image(&img.bytes, img.width as u32, img.height as u32, image::ExtendedColorType::Rgba8)
+        .map_err(|e| e.to_string())?;
+    let p = save_image(&png)?;
+    crate::pty::write(&app.state::<crate::pty::Ptys>(), &id, paste_path(&p, cfg!(windows)))?;
+    Ok(tauri::ipc::Response::new(png))
+}
+
 fn json(v: Result<impl serde::Serialize, String>) -> Result<Value, String> {
     v.and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
 }

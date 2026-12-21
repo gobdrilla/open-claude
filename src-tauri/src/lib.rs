@@ -817,6 +817,7 @@ pub fn run() {
             share::share_join,
             share::share_call,
             share::share_image,
+            share::paste_image,
             complete::ai_complete,
             accounts::claude_accounts,
             accounts::claude_account_add,

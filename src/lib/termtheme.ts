@@ -130,7 +130,8 @@ export function clipboardKey(term: { hasSelection(): boolean; getSelection(): st
     // readText kann unter WebKitGTK/WebView2 abgelehnt werden: dann wenigstens den Fallback (Bild) versuchen.
     navigator.clipboard.readText().then(
       async (t) => {
-        if (!t) await noText?.();
+        // noText true = Bild schon selbst eingefuegt, dann kein leeres Einfuegen hinterher.
+        if (!t && (await noText?.()) === true) return;
         term.paste(t);
       },
       () => noText?.(),

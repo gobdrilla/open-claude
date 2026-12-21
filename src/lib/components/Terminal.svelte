@@ -206,8 +206,22 @@
     } catch {}
   }
 
+  // Windows: Bild selbst als Datei einfuegen, claude holte es per PowerShell spuerbar langsamer. true = eingefuegt.
+  async function pasteImage() {
+    const b = new Uint8Array(await invoke<ArrayBuffer>("paste_image", { id }).catch(() => new ArrayBuffer(0)));
+    if (!b.length) return false;
+    grab(new Blob([b], { type: "image/png" }));
+    return true;
+  }
+
   function onKeyEvent(e: KeyboardEvent) {
     if (e.type !== "keydown") return true;
+    if (win && !guest && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === "v") {
+      e.preventDefault();
+      // Kein Bild: wie bisher Alt+V an claude.
+      pasteImage().then((ok) => ok || invoke("pty_write", { id, data: "\x1bv" }).catch(() => {}));
+      return false;
+    }
     // Strg+1/2/3 and Strg+Umschalt+E never get here: the app takes them in the capture phase (+page.svelte).
     // Umschalt+Esc fuehrt zur Liste zurueck; einfaches Esc bleibt bei claude (abbrechen, zurueckspringen).
     if (e.shiftKey && e.key === "Escape") return false;
@@ -221,7 +235,7 @@
     // Gast: leeres Einfuegen liesse claude beim Host dessen Zwischenablage lesen.
     const t = term!;
     const target = guest ? { hasSelection: () => t.hasSelection(), getSelection: () => t.getSelection(), clearSelection: () => t.clearSelection(), paste: (s: string) => s && t.paste(s) } : t;
-    return !clipboardKey(target, e, mac, grabClipboard);
+    return !clipboardKey(target, e, mac, win && !guest ? pasteImage : grabClipboard);
   }
 
   onMount(() => {
