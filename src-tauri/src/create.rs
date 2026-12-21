@@ -18,7 +18,8 @@ const LANGS: &[Lang] = &[
     Lang { id: "none", label: "Leer", tool: None, ignore: "" },
     Lang { id: "node", label: "Node", tool: Some("npm"), ignore: "node_modules/\ndist/\n.env\n*.log\n" },
     Lang { id: "rust", label: "Rust", tool: Some("cargo"), ignore: "/target\n" },
-    Lang { id: "dotnet", label: ".NET", tool: Some("dotnet"), ignore: "bin/\nobj/\n.vs/\n*.user\n" },
+    // dotnet new console legt ein C#-Projekt an.
+    Lang { id: "dotnet", label: "C#", tool: Some("dotnet"), ignore: "bin/\nobj/\n.vs/\n*.user\n" },
     Lang {
         id: "python",
         label: "Python",
@@ -26,6 +27,15 @@ const LANGS: &[Lang] = &[
         ignore: "__pycache__/\n*.py[cod]\n.venv/\n.env\ndist/\n*.egg-info/\n",
     },
     Lang { id: "go", label: "Go", tool: Some("go"), ignore: "/bin/\n*.exe\n*.test\n*.out\n" },
+    Lang { id: "java", label: "Java", tool: Some("gradle"), ignore: ".gradle/\nbuild/\n*.class\n.idea/\nout/\n" },
+    Lang { id: "kotlin", label: "Kotlin", tool: Some("gradle"), ignore: ".gradle/\nbuild/\n.kotlin/\n.idea/\nout/\n" },
+    // Kein einheitliches Scaffold-Tool (CMake, Meson, MSBuild ...), nur die .gitignore.
+    Lang {
+        id: "cpp",
+        label: "C++",
+        tool: None,
+        ignore: "build/\nout/\n*.o\n*.obj\n*.a\n*.lib\n*.so\n*.dll\n*.exe\n.vs/\n.cache/\n",
+    },
     // Unity-Projekte entstehen im Hub, hier nur die .gitignore.
     Lang {
         id: "unity",
@@ -113,6 +123,9 @@ fn scaffold_args(id: &str, name: &str, mit: bool) -> Option<Vec<String>> {
         "dotnet" => vec!["new", "console", "-n", name, "-o", ".", "--no-restore"],
         "python" => vec!["init", "--vcs", "none", "--name", name],
         "go" => vec!["mod", "init", name],
+        // stdin ist null: gradle fragt nicht nach, sondern nimmt fuer alles Uebrige die Standardwerte.
+        "java" => vec!["init", "--type", "java-application", "--dsl", "kotlin", "--project-name", name],
+        "kotlin" => vec!["init", "--type", "kotlin-application", "--dsl", "kotlin", "--project-name", name],
         _ => return None,
     };
     Some(a.into_iter().map(String::from).collect())
