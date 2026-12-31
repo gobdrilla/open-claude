@@ -1,6 +1,6 @@
 // Tastenbelegung: Befehlstabelle, keybindings.json, Rangfolge User > App > Plugin, Abgleich und Anzeige. Rein, ohne Laufzeit.
 import { t } from "./i18n.ts";
-import { checkKey, matchKey } from "./plugins/manifest.ts";
+import { checkKey, matchKey } from "./plugins/keyspec.ts";
 
 export type Context = "global" | "app" | "list" | "editor" | "code" | "git" | "merge";
 export type Command = { id: string; contexts: readonly Context[]; keys: readonly string[]; mac?: readonly string[] };
@@ -66,6 +66,57 @@ export const COMMANDS: readonly Command[] = [
 ];
 const BY_ID = new Map(COMMANDS.map((c) => [c.id, c]));
 
+/** Lesbarer Name eines App-Befehls; unbekannte bleiben ihre ID. */
+export function commandName(id: string): string {
+  const n = /^start\.open(\d)$/.exec(id)?.[1];
+  if (n) return t("Treffer {n} öffnen", { n });
+  const names: Record<string, string> = {
+    "view.claude": t("Claude-Ansicht"),
+    "view.editor": t("Editor-Ansicht"),
+    "view.git": t("Git-Ansicht"),
+    "project.reveal": t("Projektordner im Dateimanager öffnen"),
+    "help.toggle": t("Tastenkürzel-Übersicht"),
+    "view.back": t("Zurück zu den Projekten"),
+    "start.search": t("Suche fokussieren"),
+    "start.rescan": t("Neu einlesen"),
+    "start.root": t("Dev-Ordner wechseln"),
+    "start.pin": t("Projekt anpinnen"),
+    "start.clone": t("Repo klonen"),
+    "start.create": t("Neues Repo anlegen"),
+    "start.free": t("Claude ohne Projekt"),
+    "editor.save": t("Datei speichern"),
+    "editor.quickOpen": t("Datei suchen und öffnen"),
+    "editor.projectSymbols": t("Symbol im Projekt suchen"),
+    "editor.search": t("In Dateien suchen"),
+    "editor.fileSymbols": t("Symbol in der Datei suchen"),
+    "editor.commands": t("Befehlspalette"),
+    "editor.problems": t("Probleme ein- und ausblenden"),
+    "editor.gotoLine": t("Zu Zeile springen"),
+    "editor.wrap": t("Zeilenumbruch umschalten"),
+    "editor.mention": t("Auswahl an Claude erwähnen"),
+    "editor.back": t("Zur vorigen Cursorposition"),
+    "editor.forward": t("Zur nächsten Cursorposition"),
+    "editor.selectMore": t("Auswahl vergrößern"),
+    "editor.selectLess": t("Auswahl verkleinern"),
+    "git.changes": t("Git: Änderungen"),
+    "git.history": t("Git: Verlauf"),
+    "git.releases": t("Git: Releases"),
+    "git.ci": t("Git: CI"),
+    "git.unity": t("Git: Unity"),
+    "git.fetch": "Git: Fetch",
+    "git.push": "Git: Push",
+    "git.pull": "Git: Pull",
+    "git.jump": t("Git: zur Referenz springen"),
+    "git.refresh": t("Git: Aktualisieren"),
+    "git.commit": "Git: Commit",
+    "git.commitPush": t("Git: Commit und Push"),
+    "merge.next": t("Merge-Editor: nächster Konflikt"),
+    "merge.prev": t("Merge-Editor: vorheriger Konflikt"),
+    "merge.save": t("Merge-Editor: speichern"),
+  };
+  return names[id] ?? id;
+}
+
 /** Zeichen je Scan-Code-Name, das erste ist das Grundzeichen; "_" ist Umschalt+Minus (US und QWERTZ). */
 const CHARS: Record<string, string> = {
   Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Semicolon: ";", Quote: "'",
@@ -96,11 +147,8 @@ function refuse(spec: string, key: string, mac: boolean): string | null {
     // Zoom (zoom.ts): Strg/Cmd mit + = - 0, ohne Alt
     (primary && !has("Alt") && (name === "Equal" || (!has("Shift") && (name === "Minus" || name === "0"))));
   if (reserved) return t("Kürzel „{spec}“ ist reserviert", { spec });
-  const wrong = checkKey(key);
-  // checkKey verbietet Alt auf Zeichentasten ganz (Plugins). User duerfen Alt ohne Strg ausserhalb macOS (Alt+1 ist Standard).
-  // Die Alt-Regel prueft checkKey zuletzt, alles andere ist dann schon bestanden.
-  if (!mac && !has("Ctrl") && wrong === t("Kürzel „{spec}“ mit Alt auf einer Zeichentaste tippt auf manchen Tastaturen Zeichen (@, {, €)", { spec: key })) return null;
-  return wrong?.replace(key, spec) ?? null;
+  // Alt ohne Strg ausserhalb macOS darf der User (Alt+1 ist Standard), Plugins nicht.
+  return checkKey(key, !mac && !has("Ctrl"))?.replace(key, spec) ?? null;
 }
 
 /** Inhalt der keybindings.json; fehlerhafte Eintraege fallen einzeln weg. */
@@ -135,6 +183,22 @@ export function parseKeys(text: string, mac: boolean): { rules: Rule[]; errors: 
     rules.push(remove ? { command, key, remove } : { command, key });
   });
   return { rules, errors };
+}
+
+/** Kanonische Taste zur Anzeige, z. B. "Strg+Umschalt+F". */
+export function keyName(key: string, mac: boolean, sep = "+"): string {
+  const names: Record<string, string> = {
+    Ctrl: mac ? "⌃" : t("Strg"),
+    Meta: mac ? "⌘" : "Meta",
+    Alt: mac ? "⌥" : "Alt",
+    Shift: mac ? "⇧" : t("Umschalt"),
+    Escape: "Esc",
+    ArrowLeft: "←",
+    ArrowRight: "→",
+    ArrowUp: "↑",
+    ArrowDown: "↓",
+  };
+  return key.split("+").map((p) => names[p] ?? CHARS[p]?.[0] ?? p).join(sep);
 }
 
 /**
@@ -194,20 +258,7 @@ export function command(map: Keymap, e: KeyEvent, context: Context | readonly Co
 
 /** Anzeige aller wirksamen Tasten eines Befehls, z. B. ["Strg+Umschalt+F"]; `sep` steht zwischen den Teilen. */
 export function keyLabels(map: Keymap, id: string, sep = "+"): string[] {
-  const names: Record<string, string> = {
-    Ctrl: map.mac ? "⌃" : t("Strg"),
-    Meta: map.mac ? "⌘" : "Meta",
-    Alt: map.mac ? "⌥" : "Alt",
-    Shift: map.mac ? "⇧" : t("Umschalt"),
-    Escape: "Esc",
-    ArrowLeft: "←",
-    ArrowRight: "→",
-    ArrowUp: "↑",
-    ArrowDown: "↓",
-  };
-  return map.bindings
-    .filter((b) => b.command === id)
-    .map((b) => b.key.split("+").map((p) => names[p] ?? CHARS[p]?.[0] ?? p).join(sep));
+  return map.bindings.filter((b) => b.command === id).map((b) => keyName(b.key, map.mac, sep));
 }
 
 /** Die erste Taste; "" ohne Belegung. */
@@ -228,13 +279,42 @@ export function keyRange(map: Keymap, ids: readonly string[], dots: boolean, sep
   return labels.some(Boolean) ? labels.map((l) => l || "—").join("\n") : "";
 }
 
+const meets = (a: readonly Context[], b: readonly Context[]) => a.includes("global") || b.includes("global") || a.some((c) => b.includes(c));
+
+/** Standardbelegungen (App, Plugin), deren Taste eine hoehere Quelle mit anderem Befehl belegt; vom User entfernte zaehlen nicht. */
+export function shadowed(map: Keymap, rules: readonly Rule[], plugins: readonly { command: string; key: string }[]): { command: string; key: string; by: string }[] {
+  const defaults = [
+    ...buildKeymap([], [], map.mac).bindings,
+    ...plugins.map((p): Binding => ({ command: p.command, key: canon(p.key, map.mac) ?? "", source: "plugin", contexts: ["editor"] })),
+  ];
+  return defaults.flatMap((d) => {
+    if (rules.some((r) => r.remove && r.command === d.command && (!r.key || r.key === d.key))) return [];
+    // Plugin-Kuerzel feuern nur im Editor: dort gehen ihnen auch App- und CodeMirror-Befehle vor.
+    const at: readonly Context[] = d.source === "plugin" ? ["editor", "code", "app"] : d.contexts;
+    const win = map.bindings.find(
+      (b) => b.key === d.key && b.command !== d.command && (b.source === "user" || (b.source === "app" && d.source === "plugin")) && meets(b.contexts, at),
+    );
+    return win ? [{ command: d.command, key: d.key, by: win.command }] : [];
+  });
+}
+
+// Feste Tasten von CodeMirror (basicSetup, Suche) und der Erweiterung "lsp".
+// shortcut: von Hand gepflegte Auswahl, nur fuer den Hinweis im Tab; keine Abfrage der laufenden Keymaps.
+const FIXED = [
+  "Mod+F", "Mod+D", "Mod+G", "F3", "Mod+U", "Mod+I", "Mod+Enter", "Mod+Slash", "Alt+A", "Alt+L", "Mod+BracketLeft", "Mod+BracketRight",
+  "Mod+Shift+K", "Mod+Shift+L", "Mod+Shift+Backslash", "Mod+Alt+Backslash", "Mod+Alt+G", "Alt+ArrowUp", "Alt+ArrowDown", "Shift+Alt+ArrowUp",
+  "Shift+Alt+ArrowDown", "Mod+Alt+ArrowUp", "Mod+Alt+ArrowDown", "Mod+Space", "Ctrl+Space", "F8", "Alt+Enter", "Mod+Period", "F2", "F12",
+  "Mod+F12", "Shift+F12", "Alt+F12", "Alt+Space", "Shift+Alt+F",
+];
+/** Kanonische Taste, die im Code-Editor schon fest belegt ist. */
+export const fixedInCode = (key: string, mac: boolean): boolean => FIXED.some((f) => canon(f, mac) === key);
+
 /** Wirksame Tasten mit mehreren Befehlen, deren Kontexte sich treffen ("global" trifft alle). */
 export function conflicts(map: Keymap): { key: string; commands: string[] }[] {
   const found = new Map<string, Set<string>>();
   map.bindings.forEach((a, i) => {
     for (const b of map.bindings.slice(i + 1)) {
-      const meet = a.contexts.includes("global") || b.contexts.includes("global") || a.contexts.some((c) => b.contexts.includes(c));
-      if (a.key !== b.key || a.command === b.command || !meet) continue;
+      if (a.key !== b.key || a.command === b.command || !meets(a.contexts, b.contexts)) continue;
       found.set(a.key, (found.get(a.key) ?? new Set()).add(a.command).add(b.command));
     }
   });

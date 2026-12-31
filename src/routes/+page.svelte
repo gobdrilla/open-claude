@@ -15,7 +15,7 @@
   import ThemeEditor from "$lib/components/theme/ThemeEditor.svelte";
   import { themeEditor } from "$lib/themes.svelte";
   import { exts, ignoreRecs, initExtensions, loadRecs, pendingRecs } from "$lib/extensions.svelte";
-  import { initPlugins, plugins } from "$lib/plugins/host.svelte";
+  import { initPlugins, pluginKeys, plugins } from "$lib/plugins/host.svelte";
   import Notice from "$lib/components/Notice.svelte";
   import { clampZoom, zoomKey, zoomStep } from "$lib/zoom";
   import { installLinkLock, installZoomGestures, windowOp } from "$lib/shell";
@@ -40,7 +40,7 @@
   import { projects, rescan, type Cache } from "$lib/projects.svelte";
   import { loadSkills } from "$lib/projectskills.svelte";
   import { baseName, installPoll, pollTitles, renameSession, sessionOf, sessions } from "$lib/sessions.svelte";
-  import { keyCmd, overlayOpen } from "$lib/keys.svelte";
+  import { keyCmd, keys, loadKeys, overlayOpen, setPluginKeys } from "$lib/keys.svelte";
   import type { Context } from "$lib/keys.logic";
   import { LANG, t } from "$lib/i18n";
 
@@ -74,10 +74,14 @@
     if (nav.view === "term") nav.groupFrom = activeSession?.group ? activeSession.id : null;
     else if (nav.view === "list") nav.groupFrom = null;
   });
+  // Editor-Puffer oder ungespeicherte keybindings.json.
+  const unsaved = () => isDirty() || keys.draft !== null;
   // Rust fragt vor dem Beenden nach, solange irgendwo ungespeicherte Aenderungen liegen.
   $effect(() => {
-    editorDirty(isDirty()).catch(() => {});
+    editorDirty(unsaved()).catch(() => {});
   });
+  onMount(() => void loadKeys());
+  $effect(() => setPluginKeys(pluginKeys()));
   async function toggleAutostart() {
     try {
       await (autostart ? disable() : enable());
@@ -154,14 +158,14 @@
     // Mit Tray nur verstecken; window.close() ginge durch CloseRequested und beendete wie Alt+F4.
     if (tray) return void invoke("hide_window");
     if (!byKey) return void windowOp("close");
-    const lost = [sessions.list.length ? sessionsLost() : "", isDirty() ? t("Ungespeicherte Änderungen im Editor gehen dabei verloren.") : ""].filter(Boolean);
+    const lost = [sessions.list.length ? sessionsLost() : "", unsaved() ? t("Ungespeicherte Änderungen gehen dabei verloren.") : ""].filter(Boolean);
     const message = [t("Esc schließt das Fenster und beendet die App."), ...lost].join(" ");
     if (await confirm(message, t("Beenden"), t("L'Atelier de Claude beenden?"))) await invoke("quit_now");
   }
 
   /** Ein Neustart laeuft an der Rueckfrage in Rust vorbei: hier fragen. */
   async function mayRestart(title: string, ask = confirm) {
-    if (isDirty() && !(await ask(t("Ungespeicherte Änderungen im Editor gehen dabei verloren."), t("Neu starten"), title))) return false;
+    if (unsaved() && !(await ask(t("Ungespeicherte Änderungen gehen dabei verloren."), t("Neu starten"), title))) return false;
     return !sessions.list.length || (await ask(sessionsLost(), t("Neu starten"), title));
   }
 
@@ -380,7 +384,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} onkeydowncapture={noteCtrl} onkeyup={noteAlt} onblur={() => (altHeld = false)} />
+<svelte:window onkeydown={onKey} onkeydowncapture={noteCtrl} onkeyup={noteAlt} onfocus={loadKeys} onblur={() => (altHeld = false)} />
 
 {#if amongUs.on}<IdleAmongUs rate={amongUs.rate} volume={amongUs.volume} />{/if}
 

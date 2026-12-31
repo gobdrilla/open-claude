@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkKey, folderFindings, matchKey, parsePluginManifest, satisfies, splitPanelKey, panelKey } from "./plugins/manifest.ts";
+import { folderFindings, parsePluginManifest, satisfies, splitPanelKey, panelKey } from "./plugins/manifest.ts";
+import { checkKey, matchKey } from "./plugins/keyspec.ts";
 
 const base = {
   manifestVersion: 2,

@@ -16,6 +16,8 @@
   import InfoIcon from "@lucide/svelte/icons/info";
   import PuzzleIcon from "@lucide/svelte/icons/puzzle";
   import PaletteIcon from "@lucide/svelte/icons/palette";
+  import KeyboardIcon from "@lucide/svelte/icons/keyboard";
+  import KeysTab from "./KeysTab.svelte";
   import ExtensionsTab from "./ExtensionsTab.svelte";
   import { exts } from "$lib/extensions.svelte";
   import ThemeTab from "./theme/ThemeTab.svelte";
@@ -76,6 +78,7 @@
   const TABS = [
     [t("Allgemein"), "general", SettingsIcon],
     ["Themes", "themes", PaletteIcon],
+    [t("Tastatur"), "keys", KeyboardIcon],
     ["Terminal", "terminal", TerminalIcon],
     ["Git", "git", GitBranchIcon],
     ["Claude", "claude", BotIcon],
@@ -216,6 +219,8 @@
           </SettingsSection>
         {:else if tab === "themes"}
           <ThemeTab onclose={() => (open = false)} />
+        {:else if tab === "keys"}
+          <KeysTab />
         {:else if tab === "terminal"}
           {#if claudeCfg}
             <SettingsSection title={t("Claude (neue Sitzungen)")}>

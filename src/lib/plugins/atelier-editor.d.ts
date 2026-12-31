@@ -91,11 +91,15 @@ export interface CommandDecl {
   icon?: string;
 }
 
-/** Standard-Tastenkuerzel. Der User kann es in keybindings.json aendern oder mit "-<befehl>" entfernen. */
+/**
+ * Standard-Tastenkuerzel, wirkt nur im Editor und nicht unter Dialogen. Der User kann es unter Einstellungen > Tastatur
+ * (keybindings.json) aendern oder entfernen: { "key": "Alt+J", "command": "plugin:<pluginId>/<befehl>" }, "-plugin:..." entfernt.
+ * Seine Regeln und die Kuerzel der App gehen vor.
+ */
 export interface KeybindingDecl {
   /** Lokale Befehls-ID aus contributes.commands. */
   command: string;
-  /** Z. B. "Mod+Shift+V"; Mod = Cmd auf macOS, sonst Strg. Tasten gelten als Scan-Codes (QWERTZ-fest). */
+  /** Z. B. "Mod+Shift+V"; Mod = Cmd auf macOS, sonst Strg. Buchstaben und Satzzeichen gelten nach Tastaturlayout, Ziffern und benannte Tasten als Scan-Code. */
   key: string;
 }
 

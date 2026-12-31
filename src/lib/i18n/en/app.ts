@@ -61,7 +61,7 @@ export default {
   "Update installieren?": "Install update?",
   "Aktualisiere…": "Updating…",
   "Neu starten": "Restart",
-  "Ungespeicherte Änderungen im Editor gehen dabei verloren.": "Unsaved changes in the editor will be lost.",
+  "Ungespeicherte Änderungen gehen dabei verloren.": "Unsaved changes will be lost.",
   "1 laufende Claude-Sitzung wird dabei beendet.": "1 running Claude session will be ended.",
   "{n} laufende Claude-Sitzungen werden dabei beendet.": "{n} running Claude sessions will be ended.",
   "Fehlt auf diesem Rechner: {list}. Klick installiert.": "Missing on this computer: {list}. Click to install.",

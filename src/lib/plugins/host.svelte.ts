@@ -14,7 +14,7 @@ import { previewUrl } from "../files.ts";
 import { hooks } from "./bus.ts";
 import { extOf } from "./edits.ts";
 import { syncLanguages } from "./declared.ts";
-import { matchKey, panelKey, splitPanelKey } from "./manifest.ts";
+import { panelKey, splitPanelKey } from "./manifest.ts";
 import { clearPluginDiagnostics, resetPluginDiagnostics } from "./diag.svelte.ts";
 import { allDocs, editorApi, initEditorHooks } from "./editorapi.ts";
 import { cmApi, fsApi, previewApi, processApi, registerPage, uiApi } from "./ctxapi.ts";
@@ -101,13 +101,11 @@ export function commandButton(pluginId: string, id: string, project: string): { 
   return c && { name: c.title, run: () => void runCommand(pluginId, id, project) };
 }
 
-const mac = typeof navigator !== "undefined" && navigator.userAgent.includes("Mac");
-/** Befehl, dessen Standard-Tastenkuerzel (contributes.keybindings) das Ereignis trifft. */
-export function keyCommand(e: KeyboardEvent): { pluginId: string; id: string } | null {
-  for (const x of coded())
-    for (const k of x.manifest!.contributes.keybindings ?? []) if (matchKey(k.key, e, mac)) return { pluginId: x.manifest!.id, id: k.command };
-  return null;
-}
+/** Befehle und Standard-Kuerzel (contributes.keybindings) der laufenden Erweiterungen fuer die Tastenbelegung. */
+export const pluginKeys = () => ({
+  commands: commandList().map((c) => ({ id: panelKey(c.pluginId, c.id), title: `${c.plugin}: ${c.title}` })),
+  bindings: coded().flatMap((e) => (e.manifest!.contributes.keybindings ?? []).map((k) => ({ command: panelKey(e.manifest!.id, k.command), key: k.key }))),
+});
 
 /** Titel und Plugin-Name eines Panels ("plugin:<id>/<panel>"), solange das Plugin eingeschaltet ist. */
 export function panelInfo(key: string): { title: string; plugin: string } | null {

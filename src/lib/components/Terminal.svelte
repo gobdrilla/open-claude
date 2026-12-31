@@ -27,6 +27,7 @@
   import { ContextItem, menuContent } from "$lib/atelier-ui";
   import { shares } from "$lib/share.svelte";
   import { t } from "$lib/i18n";
+  import { keyCmd } from "$lib/keys.svelte";
 
   let {
     id,
@@ -209,12 +210,11 @@
   function onKeyEvent(e: KeyboardEvent) {
     if (e.type !== "keydown") return true;
     // Strg+1/2/3 and Strg+Umschalt+E never get here: the app takes them in the capture phase (+page.svelte).
-    // Umschalt+Esc fuehrt zur Liste zurueck; einfaches Esc bleibt bei claude (abbrechen, zurueckspringen).
-    if (e.shiftKey && e.key === "Escape") return false;
+    // "Zurueck zu den Projekten" (Standard Umschalt+Esc, Strg+Umschalt+W) gehoert der App; einfaches Esc bleibt bei claude.
+    // false = xterm ignoriert das Event, es blubbert zum App-Handler am window.
+    if (keyCmd(e, "app") === "view.back") return false;
     if (!e.ctrlKey) return true;
     const key = e.key.toLowerCase();
-    // false = xterm ignoriert das Event, es blubbert zum App-Handler am window.
-    if (e.shiftKey && key === "w") return false;
     // Linux: WebKitGTK lehnt clipboard.readText() ab. Strg+(Umschalt+)V als natives Einfuegen durchlassen,
     // xterm nimmt den Text aus dem paste-Event (wie Cmd+V am Mac), statt ^V an die Shell zu schicken.
     if (linux && key === "v" && !e.altKey) return false;

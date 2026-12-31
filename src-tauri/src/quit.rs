@@ -28,7 +28,7 @@ fn losses(dirty: bool, sessions: usize) -> String {
         lines.push(tr!("{sessions} laufende Claude-Sitzungen werden beendet.", "{sessions} running Claude sessions will be ended."));
     }
     if dirty {
-        lines.push(tr!("Ungespeicherte Änderungen im Editor gehen verloren.", "Unsaved changes in the editor will be lost."));
+        lines.push(tr!("Ungespeicherte Änderungen gehen verloren.", "Unsaved changes will be lost."));
     }
     lines.join("\n")
 }
@@ -66,6 +66,6 @@ mod tests {
     fn beenden_fragt_bei_sitzungen_und_ungespeichertem() {
         assert_eq!(losses(false, 0), "");
         assert_eq!(losses(false, 2), "2 laufende Claude-Sitzungen werden beendet.");
-        assert_eq!(losses(true, 1), "1 laufende Claude-Sitzung wird beendet.\nUngespeicherte Änderungen im Editor gehen verloren.");
+        assert_eq!(losses(true, 1), "1 laufende Claude-Sitzung wird beendet.\nUngespeicherte Änderungen gehen verloren.");
     }
 }

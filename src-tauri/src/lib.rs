@@ -25,6 +25,7 @@ mod unity;
 // Skill-Manager: SKILL.md lesen, settings.local.json schreiben.
 mod skills;
 mod files;
+mod keys;
 // Claude-Sessions: IDE-Protokoll (Diffs, Auswahl) und MCP-Server mit Git/GitHub/GitLab-Tools.
 mod ide;
 // Debug builds: test bridge for scripts/ui.mjs (eval in the webview, no focus needed).
@@ -1024,6 +1025,8 @@ pub fn run() {
             skills::skills_write_local,
             skills::claude_settings_read,
             skills::claude_settings_write,
+            keys::keys_read,
+            keys::keys_write,
             skills::claude_global_read,
             skills::claude_global_write,
             skills::mods_list,

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildKeymap, command, conflicts, keyLabel, keyLabels, keyPair, keyRange, parseKeys, type KeyEvent } from "./keys.logic.ts";
+import { COMMANDS, buildKeymap, command, commandName, conflicts, fixedInCode, keyLabel, keyLabels, keyPair, keyRange, parseKeys, shadowed, type KeyEvent } from "./keys.logic.ts";
 
 type Mod = "ctrl" | "meta" | "alt" | "shift" | "altgr";
 const ev = (key: string, code: string, ...m: Mod[]): KeyEvent => ({
@@ -123,4 +123,21 @@ test("Anzeige: alle Tasten, Trenner, Bereiche und Paare", () => {
   assert.equal(keyRange(buildKeymap([{ command: "view.claude", remove: true }], [], false), views, false), "—\nStrg+2\nStrg+3");
   assert.equal(keyPair("F7", ""), "F7 / —");
   assert.equal(keyPair("", ""), "");
+});
+
+test("Tab Tastatur: Namen, verdeckte Plugin-Tasten, Mod+S nur im Editor, feste Code-Tasten", () => {
+  for (const c of COMMANDS) assert.notEqual(commandName(c.id), c.id, c.id);
+  const plugins = [{ command: "plugin:a/x", key: "Mod+P" }, { command: "plugin:a/y", key: "alt+j" }];
+  const rules = parseKeys(JSON.stringify([{ key: "Alt+J", command: "git.push" }, { key: "Mod+S", command: "editor.quickOpen" }]), false).rules;
+  const map = buildKeymap(rules, plugins, false);
+  assert.deepEqual(
+    shadowed(map, rules, plugins).filter((h) => h.command.startsWith("plugin:")),
+    [{ command: "plugin:a/x", key: "Ctrl+P", by: "editor.quickOpen" }],
+    "git-Regel verdeckt im Editor nichts",
+  );
+  assert.equal(command(map, ev("s", "KeyS", "ctrl"), "merge"), "merge.save");
+  assert.equal(command(map, ev("s", "KeyS", "ctrl"), ["code", "editor"]), "editor.quickOpen");
+  const git = parseKeys(JSON.stringify([{ key: "Mod+S", command: "git.push" }]), false).rules;
+  assert.equal(command(buildKeymap(git, [], false), ev("s", "KeyS", "ctrl"), ["code", "editor"]), "editor.save");
+  assert.ok(fixedInCode("Ctrl+D", false) && fixedInCode("Meta+D", true) && !fixedInCode("Ctrl+D", true));
 });

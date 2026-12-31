@@ -24,7 +24,8 @@
   import ProblemsPane from "./ProblemsPane.svelte";
   import SearchPane from "./SearchPane.svelte";
   import PluginPane from "./PluginPane.svelte";
-  import { current, keyCommand, panelInfo, runCommand } from "$lib/plugins/host.svelte";
+  import { current, panelInfo, runCommand } from "$lib/plugins/host.svelte";
+  import { splitPanelKey } from "$lib/plugins/manifest";
   import { problems } from "$lib/plugins/edits";
   import { pluginDiags } from "$lib/plugins/diag.svelte";
   import { notifyActive } from "$lib/plugins/editorapi";
@@ -88,6 +89,13 @@
 
   function onKey(e: KeyboardEvent) {
     const cmd = keyCmd(e, "editor");
+    // Kuerzel der Erweiterungen (und User-Regeln dafuer): nie, was CodeMirror schon genutzt hat, nie unter Dialog oder Menue.
+    const plugin = splitPanelKey(cmd ?? "");
+    if (plugin) {
+      if (e.defaultPrevented || overlayOpen()) return;
+      e.preventDefault();
+      return void runCommand(...plugin);
+    }
     // Schnellsuche offen: Strg+P, Strg+Umschalt+P ... wechseln dort die Art der Suche.
     if (cmd && !quick && overlayOpen()) return e.preventDefault();
     // Go to line like VS Code: Ctrl+G everywhere, also on the Mac (Cmd+G stays find next there). CodeMirror swallows it (gotoline.ts).
@@ -109,18 +117,7 @@
   }
 </script>
 
-<!-- Die Kuerzel der Erweiterungen (contributes.keybindings) kommen nach dem Kern: was onKey oder CodeMirror belegt hat, bleibt unangetastet. -->
-<svelte:window
-  onkeydown={(e) => {
-    onKey(e);
-    // Nicht bei AltGr (tippt Zeichen) und nicht, solange ein Dialog oder Menue offen ist.
-    const skip = e.defaultPrevented || e.getModifierState("AltGraph") || overlayOpen();
-    const cmd = skip ? null : keyCommand(e);
-    if (!cmd) return;
-    e.preventDefault();
-    void runCommand(cmd.pluginId, cmd.id);
-  }}
-/>
+<svelte:window onkeydown={onKey} />
 
 <QuickOpen {repo} bind:open={quick} initial={quickInit} />
 <TabSwitcher {repo} />

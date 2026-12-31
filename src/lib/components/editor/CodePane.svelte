@@ -86,7 +86,7 @@
       extensions: [
         keymap.of([
           // Belegung aus der Befehlstabelle, erst beim Tastendruck gelesen: Aenderungen wirken ohne Neuoeffnen.
-          { any: (v, e) => codeKeys[keyCmd(e, "code") ?? ""]?.(v, repo, path) ?? false },
+          { any: (v, e) => codeKeys[keyCmd(e, ["code", "editor"]) ?? ""]?.(v, repo, path) ?? false },
           indentWithTab,
         ]),
         gotoLineKey,
