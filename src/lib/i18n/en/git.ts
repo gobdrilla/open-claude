@@ -259,6 +259,7 @@ export default {
   "Ausgabe anzeigen": "Show output",
   "Änderungen": "Changes",
   "Verlauf": "History",
+  "Seitenleiste": "Sidebar",
   "Status konnte nicht gelesen werden.": "Could not read status.",
   "Lese Status …": "Reading status …",
   "Neuer Branch": "New branch",

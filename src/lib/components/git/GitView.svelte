@@ -3,7 +3,7 @@
   import { t } from "$lib/i18n";
   import { canLeave, curOf, gitOf, refresh, run, track } from "$lib/gitstore.svelte";
   import Notice from "$lib/components/Notice.svelte";
-  import { Button, Checkbox, ConfirmDialog, Dialog, DiffDialog, IconButton, PromptDialog, RefreshButton, Tabs, TextButton, menuContent, menuItem, menuSeparator, menuShortcut } from "$lib/atelier-ui";
+  import { Button, Checkbox, ConfirmDialog, Dialog, DiffDialog, IconButton, PromptDialog, RefreshButton, TextButton, menuContent, menuItem, menuSeparator, menuShortcut } from "$lib/atelier-ui";
   import { onDestroy, tick, untrack } from "svelte";
   import { DropdownMenu } from "bits-ui";
   import { invoke } from "@tauri-apps/api/core";
@@ -21,7 +21,10 @@
   import MergeEditor from "./MergeEditor.svelte";
   import RepoExtensionsDialog from "./RepoExtensionsDialog.svelte";
   import { active } from "$lib/extensions.svelte";
-  import Splitter, { stored } from "$lib/components/Splitter.svelte";
+  import PanelGrid from "./PanelGrid.svelte";
+  import { groupOf, type Group, type Node } from "$lib/dock";
+  import { insertLike, standardSet, visible } from "$lib/layout.logic";
+  import { effective } from "$lib/layouts.svelte";
   import GitBranchIcon from "@lucide/svelte/icons/git-branch";
   import GitBranchPlusIcon from "@lucide/svelte/icons/git-branch-plus";
   import CloudDownloadIcon from "@lucide/svelte/icons/cloud-download";
@@ -72,15 +75,34 @@
     s.trail = next;
   }
 
-  let side = $state(stored("git.side", 240));
-  // Forge-Tabs erst beim ersten Oeffnen mounten: sonst API-Calls, obwohl nie hingeschaut wird.
-  let seen = $state({ releases: false, ci: false, unity: false });
   let ciKind = $state<ForgeKind | null>(null);
-  $effect(() => {
-    if (s.tab !== "changes" && s.tab !== "history") seen[s.tab] = true;
-  });
+
+  // Was gezeichnet wird: das wirksame Layout ohne die hier nicht vorhandenen Panels.
+  const layout = () => {
+    const tree = visible(effective(repo).git, (p) => p in LABELS && (p !== "git.unity" || isUnity));
+    return s.peek && !groupOf(tree, "git.history") ? insertLike(tree, standardSet().git, "git.history") : tree;
+  };
+  // Solange ein Merge geloest wird, gilt die bisherige Anordnung weiter.
+  let drawn: Node | undefined;
+  const tree = $derived.by(() => (s.conflictPath && drawn ? drawn : (drawn = layout())));
+  const LABELS: Record<string, () => { label: string; title: string; count?: number }> = {
+    "git.sidebar": () => ({ label: t("Seitenleiste"), title: t("Seitenleiste") }),
+    "git.changes": () => ({ label: t("Änderungen"), title: withKey(t("Änderungen"), "git.changes"), count: status?.files.length }),
+    "git.history": () => ({ label: t("Verlauf"), title: withKey(t("Verlauf"), "git.history") }),
+    "git.releases": () => ({ label: "Releases", title: withKey("Releases", "git.releases") }),
+    "git.ci": () => ({ label: "CI", title: withKey(ciKind === "gitlab" ? "GitLab Pipelines" : ciKind === "github" ? "GitHub Actions" : "CI", "git.ci") }),
+    "git.unity": () => ({ label: "Unity", title: withKey("Unity", "git.unity") }),
+  };
+  const front = (g: Group) => [s.tab, s.front[g.id], g.active].find((p) => p && g.tabs.includes(p)) ?? g.tabs[0];
+  /** Panel in seiner Gruppe nach vorn; ein ausgeblendetes bleibt weg. */
+  function show(panel: string) {
+    const g = groupOf(tree, panel);
+    if (!g) return;
+    s.front[g.id] = panel;
+    s.tab = panel;
+  }
   let outOpen = $state(false);
-  let shown = $state<{ title: string; diff: string } | null>(null);
+  let diffShown = $state<{ title: string; diff: string } | null>(null);
   let confirm = $state<{ title: string; message: string; label: string; run: () => Promise<unknown> } | null>(null);
   // Offen-Flag getrennt, weil PromptDialog einen String bindet
   let branchOpen = $state(false);
@@ -259,8 +281,10 @@
   async function selectRef(ref: string) {
     if (!(await canLeave(repo))) return;
     s.conflictPath = null;
-    s.tab = "history";
+    s.peek = true; // nur wirksam, wenn das Layout den Verlauf ausblendet
     s.jumpTo = null;
+    await tick();
+    show("git.history");
     await tick();
     s.jumpTo = ref;
   }
@@ -268,11 +292,7 @@
   function onkeydown(e: KeyboardEvent) {
     const cmd = keyCmd(e, "git");
     if (cmd && overlayOpen()) return e.preventDefault();
-    if (cmd === "git.changes") s.tab = "changes";
-    else if (cmd === "git.history") s.tab = "history";
-    else if (cmd === "git.releases") s.tab = "releases";
-    else if (cmd === "git.ci") s.tab = "ci";
-    else if (cmd === "git.unity" && isUnity) s.tab = "unity";
+    if (cmd && cmd in LABELS) show(cmd);
     else if (cmd === "git.fetch") doFetch();
     else if (cmd === "git.push") push();
     else if (cmd === "git.pull") pull();
@@ -323,6 +343,19 @@
       </DropdownMenu.Content>
     </DropdownMenu.Portal>
   </DropdownMenu.Root>
+{/snippet}
+
+{#snippet merge()}
+  <MergeEditor
+    repo={cur}
+    path={s.conflictPath!}
+    bind:dirty={s.mergeDirty}
+    onclose={() => {
+      s.conflictPath = null;
+      s.mergeDirty = false;
+      refresh(s);
+    }}
+  />
 {/snippet}
 
 <div data-ui="git" class="flex h-full min-h-0 flex-col gap-2 p-2 text-ui">
@@ -498,82 +531,47 @@
   {/if}
 
   {#if status}
-    <!-- Sidebar und Inhalt in einer gemeinsamen Karte -->
+    <!-- Alle Panels in einer gemeinsamen Karte -->
     <div class="bg-card glow ring-foreground/5 rounded-xl shadow-lg ring-1 shadow-black/10 dark:shadow-black/30 flex min-h-0 flex-1 overflow-hidden">
-      <div data-ui="git.sidebar" class="border-border/60 shrink-0 border-r" style="width:{side}px; max-width:max(240px, 25%)">
-        <Sidebar
-          repo={cur}
-          {status}
-          refreshKey={s.refreshKey}
-          forgeKey={s.forgeKey}
-          busy={!!busy}
-          track={trackPanel}
-          onchange={() => refresh(s)}
-          onselectref={selectRef}
-          onshowdiff={(title, diff) => (shown = { title, diff })}
-          onsubmodule={(p) => goto([...s.trail, p])}
-          oncommand={runCmd}
-        />
-      </div>
-      <Splitter bind:size={side} min={160} max={480} key="git.side" />
-      <div class="flex min-w-0 flex-1 flex-col">
-        {#if s.conflictPath}
-          <MergeEditor
-            repo={cur}
-            path={s.conflictPath}
-            bind:dirty={s.mergeDirty}
-            onclose={() => {
-              s.conflictPath = null;
-              s.mergeDirty = false;
-              refresh(s);
-            }}
-          />
-        {:else}
-          <Tabs
-            pill
-            bind:value={s.tab}
-            tabs={[
-              { id: "changes", label: t("Änderungen"), title: withKey(t("Änderungen"), "git.changes"), count: status.files.length },
-              { id: "history", label: t("Verlauf"), title: withKey(t("Verlauf"), "git.history") },
-              { id: "releases", label: "Releases", title: withKey("Releases", "git.releases") },
-              { id: "ci", label: "CI", title: withKey(ciKind === "gitlab" ? "GitLab Pipelines" : ciKind === "github" ? "GitHub Actions" : "CI", "git.ci") },
-              ...(isUnity ? [{ id: "unity" as const, label: "Unity", title: withKey("Unity", "git.unity") }] : []),
-            ]}
-          />
-          <div class="min-h-0 flex-1">
-            <!-- Einmal geoeffnet bleiben alle gemountet: Auswahl und Scrollstand ueberleben den Tabwechsel. -->
-            <div class="h-full {s.tab === 'changes' ? '' : 'hidden'}">
-              <ChangesPanel
+      <PanelGrid {tree} {front} onfront={(_, p) => show(p)} eager={["git.changes", "git.history"]} label={(p) => LABELS[p]()} cover={s.conflictPath ? merge : undefined}>
+        {#snippet panel(p: string, shown: boolean)}
+          {#if p === "git.sidebar"}
+            <div data-ui="git.sidebar" class="h-full">
+              <Sidebar
                 repo={cur}
                 {status}
-                onedit={edit}
+                refreshKey={s.refreshKey}
+                forgeKey={s.forgeKey}
+                busy={!!busy}
+                track={trackPanel}
+                onchange={() => refresh(s)}
+                onselectref={selectRef}
+                onshowdiff={(title, diff) => (diffShown = { title, diff })}
                 onsubmodule={(p) => goto([...s.trail, p])}
                 oncommand={runCmd}
-                busy={!!busy}
-                track={(label, action) => track(s, label, action)}
-                onchange={(remote = false) => refresh(s, remote, remote)} onconflict={(p) => (s.conflictPath = p)} />
+              />
             </div>
-            <div class="h-full {s.tab === 'history' ? '' : 'hidden'}">
-              <HistoryPanel repo={cur} jumpTo={s.jumpTo} refreshKey={s.refreshKey} busy={!!busy} track={trackPanel} onchange={() => refresh(s)} onedit={edit} oncommand={runCmd} />
-            </div>
-            {#if seen.releases}
-              <div class="h-full {s.tab === 'releases' ? '' : 'hidden'}">
-                <ReleasesPanel repo={cur} refreshKey={s.forgeKey} />
-              </div>
-            {/if}
-            {#if seen.ci}
-              <div class="h-full {s.tab === 'ci' ? '' : 'hidden'}">
-                <PipelinesPanel repo={cur} refreshKey={s.forgeKey} visible={s.tab === "ci"} bind:kind={ciKind} />
-              </div>
-            {/if}
-            {#if seen.unity}
-              <div class="h-full {s.tab === 'unity' ? '' : 'hidden'}">
-                <UnityPanel {repo} />
-              </div>
-            {/if}
-          </div>
-        {/if}
-      </div>
+          {:else if p === "git.changes"}
+            <ChangesPanel
+              repo={cur}
+              {status}
+              onedit={edit}
+              onsubmodule={(p) => goto([...s.trail, p])}
+              oncommand={runCmd}
+              busy={!!busy}
+              track={(label, action) => track(s, label, action)}
+              onchange={(remote = false) => refresh(s, remote, remote)} onconflict={(p) => (s.conflictPath = p)} />
+          {:else if p === "git.history"}
+            <HistoryPanel repo={cur} jumpTo={s.jumpTo} refreshKey={s.refreshKey} busy={!!busy} track={trackPanel} onchange={() => refresh(s)} onedit={edit} oncommand={runCmd} />
+          {:else if p === "git.releases"}
+            <ReleasesPanel repo={cur} refreshKey={s.forgeKey} />
+          {:else if p === "git.ci"}
+            <PipelinesPanel repo={cur} refreshKey={s.forgeKey} visible={shown} bind:kind={ciKind} />
+          {:else}
+            <UnityPanel {repo} />
+          {/if}
+        {/snippet}
+      </PanelGrid>
     </div>
   {:else if s.loadError}
     <div class="text-muted-foreground flex items-center gap-2 px-4 py-6">
@@ -599,7 +597,7 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<DiffDialog diff={shown?.diff ?? null} title={shown?.title ?? ""} onclose={() => (shown = null)} />
+<DiffDialog diff={diffShown?.diff ?? null} title={diffShown?.title ?? ""} onclose={() => (diffShown = null)} />
 
 <ConfirmDialog
   open={confirm !== null}

@@ -20,7 +20,8 @@
     invert = false,
     flip = false,
     key,
-  }: { size: number; axis?: "x" | "y"; min?: number; max?: number; invert?: boolean; flip?: boolean; key?: string } =
+    measure,
+  }: { size: number; axis?: "x" | "y"; min?: number; max?: number; invert?: boolean; flip?: boolean; key?: string; measure?: () => { shown: number; limit: number } } =
     $props();
   // flip: der Elternteil zeigt die Reihenfolge per CSS umgekehrt (*-reverse); invert meint weiter die im DOM.
   const sign = $derived(invert === flip ? 1 : -1);
@@ -29,6 +30,7 @@
 
   /** Tatsaechlich dargestellte Groesse (CSS kann size begrenzen) und Obergrenze, bei der der Nachbar min behaelt. */
   function bounds() {
+    if (measure) return measure();
     const dim = (n: Element | null) => (n ? (axis === "x" ? n.getBoundingClientRect().width : n.getBoundingClientRect().height) : 0);
     const [before, after] = [dim(el.previousElementSibling), dim(el.nextElementSibling)];
     const shown = invert ? after : before;

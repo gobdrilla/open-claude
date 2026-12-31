@@ -13,7 +13,12 @@ export type GitState = {
   status: Status | null;
   // Notice blendet error aus; ohne eigenes Flag stuende danach ewig "Lese Status …".
   loadError: boolean;
-  tab: "changes" | "history" | "releases" | "ci" | "unity";
+  /** Zuletzt benutztes Panel der Git-Ansicht ("git.changes", ...). */
+  tab: string;
+  /** Vorderes Panel je Gruppe des Layouts. */
+  front: Record<string, string>;
+  /** Ausgeblendeter Verlauf wegen eines Ref-Klicks doch gezeigt. */
+  peek: boolean;
   refreshKey: number;
   // Forge-Panels kosten API-Calls: nur nachziehen, wenn sich HEAD/Branch bewegt oder das Remote angefasst wurde.
   forgeKey: number;
@@ -55,7 +60,7 @@ export function gitOf(repo: string): GitState {
   let s = states.get(key);
   if (!s) {
     const fresh = $state<GitState>({
-      repo, trail: [], status: null, loadError: false, tab: "changes", refreshKey: 0, forgeKey: 0,
+      repo, trail: [], status: null, loadError: false, tab: "git.changes", front: {}, peek: false, refreshKey: 0, forgeKey: 0,
       busy: "", error: "", note: "", cmdOut: null, conflictPath: null, mergeDirty: false, jumpTo: null,
       seq: 0, force: false, remote: false,
     });
