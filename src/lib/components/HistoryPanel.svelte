@@ -77,7 +77,7 @@
   {/if}
 {/snippet}
 
-<div class="flex flex-col gap-3">
+<div data-ui="claude.history" class="flex flex-col gap-3">
   <Input density="xs" type="search" bind:value={q} placeholder={t("Sitzungen durchsuchen")} aria-label={t("Sitzungen durchsuchen")} />
   {#if error}<p class="text-destructive px-1">{error}</p>{/if}
 

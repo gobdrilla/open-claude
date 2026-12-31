@@ -29,7 +29,7 @@
 </script>
 
 {#if waiting.length}
-  <section aria-label={t("Wartet auf dich")} class="px-3 pt-3">
+  <section data-ui="sessions.overview" aria-label={t("Wartet auf dich")} class="px-3 pt-3">
     <h2 class="{head} text-warning">{t("Wartet auf dich")} <span class="text-muted-foreground font-normal">{waiting.length}</span></h2>
     <div class="flex flex-col gap-1.5">
       {#each waiting as it (it.id)}

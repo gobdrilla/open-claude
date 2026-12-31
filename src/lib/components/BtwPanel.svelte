@@ -40,7 +40,7 @@
   }
 </script>
 
-<div class="border-border shrink-0 border-t p-2">
+<div data-ui="claude.question" class="border-border shrink-0 border-t p-2">
   {#if list.length}
     <!-- flex-col-reverse keeps the scroll pinned to the newest answer, right above the field. -->
     <div class="mb-2 flex max-h-64 flex-col-reverse gap-2 overflow-x-hidden overflow-y-auto">

@@ -23,5 +23,5 @@
   });
 </script>
 
-<div bind:this={el} data-viewer-pane={path} class="text-ui h-full min-h-0 overflow-auto {error ? 'hidden' : ''}"></div>
+<div data-ui="editor.viewer" bind:this={el} data-viewer-pane={path} class="text-ui h-full min-h-0 overflow-auto {error ? 'hidden' : ''}"></div>
 {#if error}<Empty>{error}</Empty>{/if}

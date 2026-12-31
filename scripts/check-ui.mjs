@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { HOOKS } from "../src/lib/hooks.ts";
 
 // fileURLToPath, not .pathname: on Windows that is "/C:/…" and join() makes "C:\C:\…".
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -41,39 +42,8 @@ for (const f of files(bundled)) {
     else if (/^\$(lib|app)\b/.test(m[1]) || (m[1].startsWith(".") && !join(dirname(f), m[1]).startsWith(own + sep))) bad.push(`${relative(root, f)}  mitgeliefertes Plugin importiert App-Code (${m[1]})`);
 }
 
-// data-ui: stabile Bereichsnamen fuer Tests und Doku. Jeder Name hier muss als festes Literal in src stehen, und umgekehrt.
-const UI_NAMES = [
-  "app.titlebar", // Titelleiste oben mit Fensterknoepfen
-  "notice", // Hinweisleiste fuer Fehler und Meldungen
-  "dialog", // jeder offene Dialog
-  "sessions.tabs", // Sitzungs-Tabs ueber allen Ansichten
-  "start", // Startliste mit Suche und Projekten
-  "start.toolbar", // Suchleiste der Startliste
-  "start.list", // Projektliste
-  "start.statusbar", // Fusszeile mit Status und Tastenhinweisen
-  "claude.bar", // Claude-Leiste mit Ansichtswechsel
-  "claude.terminal", // ein Claude-Terminal
-  "claude.activity", // Aktivitaetspanel neben dem Terminal
-  "git", // Git-Ansicht
-  "git.toolbar", // Git-Werkzeugleiste (Fetch, Pull, Push ...)
-  "git.sidebar", // Git-Seitenleiste (Branches, Remotes ...)
-  "git.changes", // Aenderungen-Tab
-  "git.history", // Verlauf-Tab
-  "git.releases", // Releases-Tab
-  "git.pipelines", // CI-Tab
-  "git.unity", // Unity-Tab
-  "git.merge", // Merge-Editor bei Konflikt
-  "git.diff", // Diff-Ansicht
-  "editor", // Editor-Ansicht
-  "editor.toolbar", // Editor-Werkzeugleiste
-  "editor.group", // eine Editor-Gruppe
-  "editor.tabs", // Tab-Leiste einer Editor-Gruppe
-  "editor.code", // Code-Bereich
-  "editor.files", // Dateibaum
-  "editor.search", // Suche im Projekt
-  "editor.problems", // Probleme-Liste
-  "editor.plugin", // Plugin-Panel
-];
+// data-ui: stabile Bereichsnamen fuer Theme-CSS und Tests. Jeder Name muss als festes Literal in src stehen, und umgekehrt.
+const UI_NAMES = [...HOOKS.map((h) => h.name), "dialog"]; // dialog: nur fuer Tests, eigenes CSS wirkt dort nicht
 const uiSeen = new Map();
 for (const f of files(src, true)) {
   readFileSync(f, "utf8").split("\n").forEach((l, i) => {
@@ -82,7 +52,7 @@ for (const f of files(src, true)) {
   });
 }
 for (const n of UI_NAMES) if (!uiSeen.has(n)) bad.push(`data-ui="${n}" fehlt in src`);
-for (const [n, where] of uiSeen) if (!UI_NAMES.includes(n)) bad.push(`${where}  data-ui="${n}" ist nicht in UI_NAMES gelistet`);
+for (const [n, where] of uiSeen) if (!UI_NAMES.includes(n)) bad.push(`${where}  data-ui="${n}" fehlt in src/lib/hooks.ts`);
 
 if (bad.length) {
   console.error(`atelier-ui: ${bad.length} place(s) bypass the UI library (use a component from $lib/atelier-ui or add one there):`);

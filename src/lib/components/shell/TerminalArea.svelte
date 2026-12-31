@@ -40,7 +40,7 @@
 </script>
 
 <!-- Alle Terminals bleiben gemountet, sonst stirbt claude beim Zurueckgehen. -->
-<div class="flex min-h-0 flex-1 flex-col {nav.view === 'term' ? '' : 'hidden'}">
+<div data-ui="claude" class="flex min-h-0 flex-1 flex-col {nav.view === 'term' ? '' : 'hidden'}">
   {#if activeSession}
     {@const s = activeSession}
     {@const g = s.group ? projects.repoGroups.find((x) => x.name === s.group) : undefined}
