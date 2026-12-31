@@ -102,3 +102,9 @@ test("Kaputte Datei und Eintraege", () => {
   assert.equal(parseKeys('[{"key":"Alt+J","command":"git.push"}]', true).errors.length, 1);
   assert.equal(parseKeys('[{"key":"Mod+Alt+J","command":"git.push"}]', true).errors.length, 0);
 });
+
+test("mehrere Kontexte: eine lokale User-Regel nimmt dem globalen Standard die Taste", () => {
+  const map = buildKeymap([{ command: "git.push", key: "Ctrl+1" }], [], false);
+  assert.equal(command(map, ev("1", "Digit1", "ctrl"), ["global", "git"]), "git.push");
+  assert.equal(command(map, ev("1", "Digit1", "ctrl"), ["global", "editor"]), "view.claude");
+});

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keyCmd, overlayOpen } from "$lib/keys.svelte";
   import { t } from "$lib/i18n";
   import { confirm } from "$lib/confirm.svelte";
   import { MOD, SHIFT } from "$lib/editor.logic";
@@ -173,10 +174,12 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === "F7") {
+    const cmd = keyCmd(e, "merge");
+    if (cmd && overlayOpen()) return e.preventDefault();
+    if (cmd === "merge.next" || cmd === "merge.prev") {
       e.preventDefault();
-      jump(e.shiftKey ? -1 : 1);
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      jump(cmd === "merge.prev" ? -1 : 1);
+    } else if (cmd === "merge.save") {
       e.preventDefault();
       save();
     }

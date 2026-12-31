@@ -186,9 +186,10 @@ function hits(spec: string, e: KeyEvent, mac: boolean): boolean {
 }
 
 /** Befehl zum Tastendruck in diesem Kontext oder null. AltGr tippt Zeichen und zaehlt nie. */
-export function command(map: Keymap, e: KeyEvent, context: Context): string | null {
+export function command(map: Keymap, e: KeyEvent, context: Context | readonly Context[]): string | null {
   if (e.getModifierState("AltGraph")) return null;
-  return map.bindings.find((b) => b.contexts.includes(context) && hits(b.key, e, map.mac))?.command ?? null;
+  const active = [context].flat();
+  return map.bindings.find((b) => b.contexts.some((c) => active.includes(c)) && hits(b.key, e, map.mac))?.command ?? null;
 }
 
 /** Anzeige der ersten wirksamen Taste, z. B. "Strg+Umschalt+F"; "" ohne Belegung. */

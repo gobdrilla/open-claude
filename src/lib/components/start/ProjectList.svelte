@@ -27,6 +27,7 @@
 
 <script lang="ts">
   import { tick } from "svelte";
+  import { keyCmd } from "$lib/keys.svelte";
   import { ContextMenu, DropdownMenu } from "bits-ui";
   import { Badge, Button, Command, IconButton, TextButton, menuContent, menuItem, menuSeparator, menuShortcut } from "$lib/atelier-ui";
   import ChevronDownIcon from "@lucide/svelte/icons/chevron-down";
@@ -305,25 +306,24 @@
   export function handleKey(e: KeyboardEvent) {
     // Offenes Menue (+ Projekt, Kontextmenue): die Kuerzel wirkten sonst darunter weiter.
     if (document.querySelector('[role="menu"]')) return;
-    // Ohne Alt: AltGr ist unter Windows Strg+Alt und loest sonst Kuerzel statt Zeichen aus.
-    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
-    // Alt+1..9: n-th hit in its last view. By code: Option+digit on the Mac types a character.
-    const nth = e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code) ? flat[Number(e.code[5]) - 1] : undefined;
+    const cmd = keyCmd(e, "list");
+    // Alt+1..9: n-th hit in its last view.
+    const nth = cmd?.startsWith("start.open") ? flat[Number(cmd.slice(10)) - 1] : undefined;
     if (nth) {
       openRepo(nth.repo);
-    } else if (ctrl && e.key.toLowerCase() === "k") {
+    } else if (cmd === "start.search") {
       input?.select();
-    } else if (ctrl && e.key.toLowerCase() === "r") {
+    } else if (cmd === "start.rescan") {
       rescan();
-    } else if (ctrl && e.key.toLowerCase() === "o") {
+    } else if (cmd === "start.root") {
       pickRoot();
-    } else if (ctrl && e.key.toLowerCase() === "d") {
+    } else if (cmd === "start.pin") {
       if (current) togglePin(current.repo.path);
-    } else if (ctrl && e.shiftKey && e.key.toLowerCase() === "n") {
+    } else if (cmd === "start.create") {
       oncreate();
-    } else if (ctrl && e.key.toLowerCase() === "n") {
+    } else if (cmd === "start.clone") {
       onclone();
-    } else if (ctrl && e.key.toLowerCase() === "t") {
+    } else if (cmd === "start.free") {
       launchFree();
     } else if (e.key === "Escape") {
       if (query) query = "";

@@ -30,6 +30,7 @@
   import { pluginDiags } from "$lib/plugins/diag.svelte";
   import { notifyActive } from "$lib/plugins/editorapi";
   import ViewerPane from "./ViewerPane.svelte";
+  import { keyCmd, overlayOpen } from "$lib/keys.svelte";
   import { t } from "$lib/i18n";
 
   let { repo }: { repo: string } = $props();
@@ -87,30 +88,22 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    const cmd = keyCmd(e, "editor");
+    // Schnellsuche offen: Strg+P, Strg+Umschalt+P ... wechseln dort die Art der Suche.
+    if (cmd && !quick && overlayOpen()) return e.preventDefault();
     // Go to line like VS Code: Ctrl+G everywhere, also on the Mac (Cmd+G stays find next there). CodeMirror swallows it (gotoline.ts).
-    if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "g") {
-      e.preventDefault();
-      [quickInit, quick] = [":", true];
-      return;
-    }
+    if (cmd === "editor.gotoLine") [quickInit, quick] = [":", true];
+    else if (cmd === "editor.search") void findInFiles();
+    else if (cmd === "editor.fileSymbols") [quickInit, quick] = ["@", true];
+    else if (cmd === "editor.commands") [quickInit, quick] = [">", true];
     // CodeMirror speichert die eigene Datei selbst (Mod-s) und setzt dann defaultPrevented; Mod-Shift-m ebenso.
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-    if (e.shiftKey) {
-      const k = e.key.toLowerCase();
-      if (k === "f") void findInFiles();
-      else if (k === "o") [quickInit, quick] = ["@", true];
-      else if (k === "p") [quickInit, quick] = [">", true];
-      else if (k !== "m") return;
-      else if (!e.defaultPrevented) togglePanel(repo, "problems");
-      e.preventDefault();
-      return;
-    }
-    const key = e.key.toLowerCase();
-    if (key === "s") {
+    else if (cmd === "editor.problems") {
+      if (!e.defaultPrevented) togglePanel(repo, "problems");
+    } else if (cmd === "editor.save") {
       if (!e.defaultPrevented) save(repo);
-    } else if (key === "p") [quickInit, quick] = ["", true];
+    } else if (cmd === "editor.quickOpen") [quickInit, quick] = ["", true];
     // Nicht, wenn CodeMirror die Taste schon nutzt (Ctrl-T vertauscht auf dem Mac Zeichen).
-    else if (key === "t" && !e.defaultPrevented) [quickInit, quick] = ["#", true];
+    else if (cmd === "editor.projectSymbols" && !e.defaultPrevented) [quickInit, quick] = ["#", true];
     else return;
     // Auch Strg+P: sonst oeffnet die WebView den Druckdialog.
     e.preventDefault();

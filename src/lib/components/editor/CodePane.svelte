@@ -21,6 +21,7 @@
   import { parseDiff, type DiffFile, type Hunk } from "$lib/diff";
   import { revertHunk } from "$lib/revert.logic";
   import type { HunkAction } from "$lib/components/git/DiffView.svelte";
+  import { keyCmd } from "$lib/keys.svelte";
   import { t } from "$lib/i18n";
   import { hooks } from "$lib/plugins/bus";
   import { initial, trackView, untrackView } from "$lib/plugins/cmhost";
@@ -61,6 +62,22 @@
   };
   const revertActions: HunkAction[] = [{ label: t("Zurücksetzen"), lineLabel: t("Zeilen zurücksetzen"), run: revert }];
 
+  // Befehle des Kontexts "code"; false reicht die Taste an CodeMirror weiter.
+  const codeKeys: Record<string, (v: EditorView, repo: string, path: string) => boolean> = {
+    "editor.save": (_, repo, path) => (void save(repo, path), true),
+    "editor.wrap": () => (toggleWrap(), true),
+    // Wie in VS Code: Datei/Auswahl als @-Erwaehnung an Claude.
+    "editor.mention": (v, repo, path) => (mention(repo, path, v), true),
+    // Statt des Lint-Panels von basicSetup: Problems-Panel des Projekts.
+    "editor.problems": (_, repo) => (togglePanel(repo, "problems"), true),
+    // Zurueck/Vor wie in VS Code (ersetzt unter Windows/Linux cursorSyntaxLeft/Right).
+    "editor.back": (_, repo) => navigate(repo, false),
+    "editor.forward": (_, repo) => navigate(repo, true),
+    // Auswahl erweitern nach der Grammatik und zurueck; die Erweiterung "lsp" legt ihre genauere Fassung darueber (Prec.high).
+    "editor.selectMore": selectParentSyntax,
+    "editor.selectLess": undoSelection,
+  };
+
   // Die Callbacks greifen nur auf den Store zu, nie auf die Komponente: der EditorState ueberlebt sie. repo und path darum als
   // Werte, die Props sind nach dem Abbau nicht mehr lesbar.
   const fresh = (doc: string, repo: string, path: string) =>
@@ -68,21 +85,8 @@
       doc,
       extensions: [
         keymap.of([
-          { key: "Mod-s", run: () => (void save(repo, path), true) },
-          { key: "Alt-z", run: () => (toggleWrap(), true) },
-          // Wie in VS Code: Datei/Auswahl als @-Erwaehnung an Claude.
-          { key: "Mod-Alt-k", run: (v) => (mention(repo, path, v), true) },
-          // Statt des Lint-Panels von basicSetup: Problems-Panel des Projekts.
-          { key: "Mod-Shift-m", run: () => (togglePanel(repo, "problems"), true) },
-          // Zurueck/Vor wie in VS Code. Strg+- ist unter Windows/Linux Zoom (Capture in +page), dort zaehlt Alt+Pfeil
-          // (ersetzt cursorSyntaxLeft/Right); auf dem Mac ist Alt+Pfeil Wortsprung, darum Cmd+Alt+Pfeil.
-          { key: "Ctrl--", run: () => navigate(repo, false) },
-          { key: "Ctrl-Shift--", run: () => navigate(repo, true) },
-          { key: "Alt-ArrowLeft", mac: "Mod-Alt-ArrowLeft", run: () => navigate(repo, false) },
-          { key: "Alt-ArrowRight", mac: "Mod-Alt-ArrowRight", run: () => navigate(repo, true) },
-          // Auswahl erweitern nach der Grammatik und zurueck; die Erweiterung "lsp" legt ihre genauere Fassung darueber (Prec.high).
-          { key: "Shift-Alt-ArrowRight", mac: "Ctrl-Shift-Mod-ArrowRight", run: selectParentSyntax },
-          { key: "Shift-Alt-ArrowLeft", mac: "Ctrl-Shift-Mod-ArrowLeft", run: undoSelection },
+          // Belegung aus der Befehlstabelle, erst beim Tastendruck gelesen: Aenderungen wirken ohne Neuoeffnen.
+          { any: (v, e) => codeKeys[keyCmd(e, "code") ?? ""]?.(v, repo, path) ?? false },
           indentWithTab,
         ]),
         gotoLineKey,

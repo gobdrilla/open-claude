@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keyCmd } from "$lib/keys.svelte";
   import { t } from "$lib/i18n";
   import Notice from "$lib/components/Notice.svelte";
   import { Button, Checkbox, ConfirmDialog, ContextItem, Empty, Row, Textarea, fileIcon, menuContent, menuSeparator } from "$lib/atelier-ui";
@@ -574,10 +575,11 @@
           bind:ref={msgRef}
           bind:value={d.message}
           onkeydown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            const cmd = keyCmd(e, "git");
+            if (cmd === "git.commit" || cmd === "git.commitPush") {
               e.preventDefault();
               // Amend braeuchte nach einem Push Force: das bleibt dem Force-Push in der Toolbar.
-              commit(e.shiftKey && !d.amend);
+              commit(cmd === "git.commitPush" && !d.amend);
             }
           }}
         />

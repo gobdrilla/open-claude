@@ -40,6 +40,8 @@
   import { projects, rescan, type Cache } from "$lib/projects.svelte";
   import { loadSkills } from "$lib/projectskills.svelte";
   import { baseName, installPoll, pollTitles, renameSession, sessionOf, sessions } from "$lib/sessions.svelte";
+  import { keyCmd, overlayOpen } from "$lib/keys.svelte";
+  import type { Context } from "$lib/keys.logic";
   import { LANG, t } from "$lib/i18n";
 
   // raw: die Store-Instanz nicht proxien; null bis onMount geladen hat.
@@ -286,7 +288,6 @@
 
   // Esc gehoert offenen Dialogen/Menues. Die schliessen schon vor onKey, daher hier vorher nachsehen.
   let overlayOnEsc = false;
-  const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"]';
   // Alt held: the start page shows the Alt+1..9 hints only then.
   let altHeld = $state(false);
   const noteAlt = (e: KeyboardEvent) => {
@@ -305,13 +306,13 @@
       setZoom(dir);
       return;
     }
-    if (e.key === "Escape") overlayOnEsc = !!document.querySelector(OVERLAY);
+    if (e.key === "Escape") overlayOnEsc = overlayOpen();
     // F1 in jeder Ansicht, auch aus xterm (sendet sonst eine Escape-Folge) und CodeMirror.
     if (e.key === "F1") {
       e.preventDefault();
       e.stopPropagation();
       if (dialogs.help) dialogs.help = false;
-      else if (!anyDialog && !document.querySelector(OVERLAY)) dialogs.help = true;
+      else if (!anyDialog && !overlayOpen()) dialogs.help = true;
       return;
     }
     // WebView2 wuerde neu laden: Sitzungen verwaisen. Im Terminal gehoert Strg+R/F5 der Shell (xterm verhindert selbst).
@@ -319,10 +320,10 @@
     if (reload && !(e.target instanceof Element && e.target.closest(".xterm"))) e.preventDefault();
     // Strg+1/2/3 (Claude/Editor/Git) and Strg+Umschalt+E (file manager) in every view, also in xterm (Strg+2/3
     // would send NUL/ESC there) and CodeMirror. Digits by code, so AZERTY works too. AltGr = Strg+Alt stays input.
-    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
-    const n = ctrl && !e.shiftKey ? ["Digit1", "Digit2", "Digit3"].indexOf(e.code) : -1;
-    const files = ctrl && e.shiftKey && e.key.toLowerCase() === "e";
-    if ((n < 0 && !files) || document.querySelector(OVERLAY)) return;
+    const cmd = pageCmd(e, "global");
+    const n = ["view.claude", "view.editor", "view.git"].indexOf(cmd ?? "");
+    const files = cmd === "project.reveal";
+    if ((n < 0 && !files) || overlayOpen()) return;
     e.preventDefault();
     e.stopPropagation();
     // On the start page: the selected project.
@@ -332,14 +333,24 @@
     if (v !== nav.view && (nav.view === "list" || hasView(v))) VIEW_OPEN[v](repo);
   };
 
+  // Die lokalen Kontexte zaehlen mit: eine User-Regel dort steht vorn und nimmt dem App-Standard die Taste.
+  const localContexts = (e: KeyboardEvent): Context[] => {
+    if (nav.view === "list") return ["list"];
+    if (nav.view === "git") return document.querySelector('[data-ui="git.merge"]') ? ["git", "merge"] : ["git"];
+    if (nav.view !== "edit") return [];
+    return e.target instanceof Element && e.target.closest(".cm-editor") ? ["editor", "code"] : ["editor"];
+  };
+  const pageCmd = (e: KeyboardEvent, own: Context) => keyCmd(e, [own, ...localContexts(e)]);
+
   // Alle Dialoge ausser der Hilfe (F1 schaltet sie um)
   const anyDialog = $derived(dialogOpen() || !!list?.dialogOpen());
 
   function onKey(e: KeyboardEvent) {
     // Strg+/ in jeder Ansicht; im Editor kommentiert CodeMirror damit aus (defaultPrevented), xterm behaelt sie.
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "/" && !e.defaultPrevented) {
+    const cmd = pageCmd(e, "app");
+    if (cmd === "help.toggle" && !e.defaultPrevented) {
       if (dialogs.help) dialogs.help = false;
-      else if (!anyDialog && !document.querySelector(OVERLAY)) dialogs.help = true;
+      else if (!anyDialog && !overlayOpen()) dialogs.help = true;
       e.preventDefault();
       return;
     }
@@ -347,9 +358,10 @@
     // Die Git-Ansicht hat ihre eigenen Kuerzel in GitView.svelte.
     // Der Editor hat Strg+S/Esc selbst (EditorView, CodeMirror); Esc verlaesst ihn nicht.
     if (nav.view !== "list") {
-      if (((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "w") || (e.shiftKey && e.key === "Escape")) {
+      if (cmd === "view.back") {
         e.preventDefault();
-        back();
+        // Bei Umschalt+Esc hat der Dialog sich hier schon geschlossen, darum der Stand vor dem Tastendruck.
+        if (!overlayOpen() && !(e.key === "Escape" && overlayOnEsc)) back();
       } else if (e.key === "Escape" && nav.view === "git") {
         // Offene Dialoge/Menues schliessen sich selbst, Eingabefelder verlieren nur den Fokus.
         const el = document.activeElement;

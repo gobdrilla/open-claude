@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keyCmd, overlayOpen } from "$lib/keys.svelte";
   import { t } from "$lib/i18n";
   import { canLeave, curOf, gitOf, refresh, run, track } from "$lib/gitstore.svelte";
   import Notice from "$lib/components/Notice.svelte";
@@ -265,20 +266,18 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey; // AltGr = Strg+Alt
-    const k = e.key.toLowerCase();
-    // Strg+1/2/3 switch views globally, so tabs use Alt+digit (e.code: macOS Option changes e.key).
-    const alt = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
-    if (alt && e.code === "Digit1") s.tab = "changes";
-    else if (alt && e.code === "Digit2") s.tab = "history";
-    else if (alt && e.code === "Digit3") s.tab = "releases";
-    else if (alt && e.code === "Digit4") s.tab = "ci";
-    else if (alt && e.code === "Digit5" && isUnity) s.tab = "unity";
-    else if (ctrl && e.shiftKey && k === "f") doFetch();
-    else if (ctrl && e.shiftKey && k === "p") push();
-    else if (ctrl && e.shiftKey && k === "l") pull();
-    else if (ctrl && !e.shiftKey && k === "g") openJump();
-    else if (e.key === "F5") reload();
+    const cmd = keyCmd(e, "git");
+    if (cmd && overlayOpen()) return e.preventDefault();
+    if (cmd === "git.changes") s.tab = "changes";
+    else if (cmd === "git.history") s.tab = "history";
+    else if (cmd === "git.releases") s.tab = "releases";
+    else if (cmd === "git.ci") s.tab = "ci";
+    else if (cmd === "git.unity" && isUnity) s.tab = "unity";
+    else if (cmd === "git.fetch") doFetch();
+    else if (cmd === "git.push") push();
+    else if (cmd === "git.pull") pull();
+    else if (cmd === "git.jump") openJump();
+    else if (cmd === "git.refresh") reload();
     else return;
     e.preventDefault();
   }
