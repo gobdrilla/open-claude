@@ -21,5 +21,5 @@
   });
 </script>
 
-<div bind:this={el} data-plugin-pane={id} tabindex="-1" class="text-ui h-full min-h-0 overflow-auto p-2 outline-none {error ? 'hidden' : ''}"></div>
+<div bind:this={el} data-plugin-pane={id} tabindex="-1" class="text-ui h-full min-h-0 overflow-auto p-2 outline-none focus-visible:bg-none {error ? 'hidden' : ''}"></div>
 {#if error}<Empty>{error}</Empty>{/if}

@@ -165,7 +165,7 @@
       {#snippet action()}<Button size="xs" variant="outline" onclick={() => create("", false)}><FilePlusIcon /> {t("Neue Datei")}</Button>{/snippet}
     </Empty>
   {:else}
-  <div class="min-h-0 flex-1 overflow-y-auto px-1.5 py-1" bind:this={box} onkeydown={onKey} role="tree" tabindex="-1">
+  <div class="min-h-0 flex-1 overflow-y-auto px-1.5 py-1 outline-none" bind:this={box} onkeydown={onKey} role="tree" tabindex="-1">
     {#each visible as r (r.path)}
       <!-- Neues landet im Ordner selbst bzw. neben der Datei. -->
       {@const dir = r.dir ? r.path : dirname(r.path)}

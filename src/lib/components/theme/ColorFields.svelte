@@ -53,25 +53,26 @@
 </div>
 
 <style>
-  /* Global: the input sits inside <Slider>, outside this component's scope. */
-  :global(.picker-track) {
-    appearance: none;
+  /* Global: the input sits inside <Slider>, outside this component's scope. Same thumb geometry as every
+     slider (app.css); the track is the gradient itself, the thumb stays light so it shows on any color. */
+  :global(input.picker-track) {
+    height: 1.25rem;
+    margin-block: -0.25rem;
+  }
+  :global(input.picker-track::-webkit-slider-runnable-track) {
     height: 0.75rem;
-    border-radius: 9999px;
     background: var(--track);
     box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--foreground) 12%, transparent);
-    cursor: pointer;
   }
-  :global(.picker-track::-webkit-slider-thumb) {
-    appearance: none;
-    width: 0.875rem;
-    height: 0.875rem;
-    border-radius: 9999px;
+  :global(input.picker-track::-webkit-slider-thumb) {
+    margin-top: -0.0625rem;
     background: white;
     border: 2px solid oklch(0.2 0 0);
     box-shadow: 0 0 0 1px white;
   }
-  :global(.picker-track:focus-visible::-webkit-slider-thumb) {
-    box-shadow: 0 0 0 3px var(--ring);
+  :global(input.picker-track:focus-visible::-webkit-slider-thumb) {
+    box-shadow:
+      0 0 0 1px var(--background),
+      0 0 0 3px var(--ring);
   }
 </style>

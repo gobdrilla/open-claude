@@ -93,11 +93,16 @@ header > svg {
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
-  outline: none;
 }
-#scroll:focus-visible {
-  box-shadow: 0 0 0 1px var(--primary);
+/* Tastaturfokus wie in src/app.css. */
+:focus-visible {
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
   border-radius: 4px;
+}
+/* Outside: the text has no padding, an inset line would cross its first letters. */
+#scroll:focus-visible {
+  outline-offset: 4px;
 }
 p,
 pre {
@@ -148,15 +153,14 @@ button {
   font: inherit;
   font-size: 12px;
   font-weight: 500;
-  outline: none;
   cursor: pointer;
 }
 button:hover {
   background: var(--muted);
 }
 button:focus-visible {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 50%, transparent);
+  border-radius: 6px;
+  background-image: linear-gradient(color-mix(in oklab, var(--primary) 12%, transparent) 0 0);
 }
 #x {
   width: 28px;
@@ -166,6 +170,7 @@ button:focus-visible {
 #yes {
   background: var(--primary);
   color: var(--primary-foreground);
+  outline-offset: 1px;
 }
 #yes:disabled {
   background: var(--muted);

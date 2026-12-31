@@ -165,7 +165,8 @@
 
 @layer base {
   * {
-    @apply border-border;
+    /* outline-ring: otherwise transitions fade the focus line in from the text color. */
+    @apply border-border outline-ring;
   }
   /* Color on html only: an opaque body would cover the theme layers below (z-index -1). */
   html {
@@ -248,10 +249,62 @@
   input[type="checkbox"]:checked::before {
     transform: scale(1);
   }
-  /* Keine Browser-Fokusrahmen: Listen zeigen Auswahl per Hintergrund, Felder per ring (box-shadow). */
-  :focus,
+  /* The one focus indicator of the app: a 1px line in --ring, so no component needs its own. Inset: on a bordered
+     element it only recolors the border, and no overflow-hidden parent can clip it. */
   :focus-visible {
+    outline: 1px solid var(--ring);
+    outline-offset: -1px;
+  }
+  /* A 1px line alone is easy to lose on wide rows and small icon buttons: a faint tint on top of the element's own
+     background. Only for controls: text fields have the caret, and the webview also focuses whole scroll areas. */
+  :focus-visible:is(button, a, summary, select, [role="button"], [role="tab"], [role="option"], [role^="menuitem"]) {
+    background-image: linear-gradient(color-mix(in oklab, var(--focus-tint, var(--ring)) 12%, transparent) 0 0);
+  }
+  /* Too small or filled with the accent for an inset line: 1px gap, then the line. */
+  input[type="checkbox"]:focus-visible,
+  [role="switch"]:focus-visible {
+    outline-offset: 1px;
+  }
+  /* Slider.svelte (its --p is the filled share). The input is 20px high for the pointer but lays out like 16px;
+     the focus sits on the thumb only. Only -webkit- selectors: WebView2, WKWebView and WebKitGTK. */
+  input.slider {
+    appearance: none;
+    height: 1.25rem;
+    margin-block: -0.125rem;
+    background: transparent;
     outline: none;
+    cursor: pointer;
+  }
+  input.slider::-webkit-slider-runnable-track {
+    height: 0.25rem;
+    border-radius: 9999px;
+    /* The thumb's centre travels from 7px to width - 7px. */
+    --at: calc(0.4375rem + (100% - 0.875rem) * var(--p));
+    background: linear-gradient(to right, var(--primary) var(--at), color-mix(in oklch, var(--muted-foreground) 30%, transparent) var(--at));
+  }
+  input.slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 0.875rem;
+    height: 0.875rem;
+    margin-top: -0.3125rem;
+    border: 1px solid var(--primary);
+    border-radius: 9999px;
+    background: var(--background);
+  }
+  input.slider:enabled:hover::-webkit-slider-thumb {
+    border-width: 2px;
+  }
+  input.slider:focus-visible::-webkit-slider-thumb {
+    box-shadow:
+      0 0 0 1px var(--background),
+      0 0 0 3px var(--ring);
+    /* Forced colors drop box-shadows. */
+    outline: 1px solid transparent;
+    outline-offset: 1px;
+  }
+  input.slider:disabled {
+    cursor: default;
+    opacity: 0.5;
   }
   ::-webkit-scrollbar-thumb {
     background: var(--border);

@@ -443,7 +443,7 @@
         role="option"
         aria-selected={selected === c.sha}
         selected={selected === c.sha}
-        class="h-[26px] gap-2 py-0 focus-visible:ring-0"
+        class="h-[26px] gap-2 py-0 outline-none"
         onclick={() => select(c.sha)}
       >
         {#if row}
@@ -584,7 +584,7 @@
       tabindex="0"
       role="listbox"
       aria-label="Commits"
-      class="min-h-0 flex-1 overflow-y-auto outline-none"
+      class="min-h-0 flex-1 overflow-y-auto"
     >
       {#if filtered}
         {#each filtered as c (c.sha)}

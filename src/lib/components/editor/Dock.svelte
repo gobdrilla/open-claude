@@ -208,7 +208,7 @@
               aria-selected={n.active === id}
               aria-label={t.title}
               title={t.hint ?? t.title}
-              class="group/tab focus-visible:ring-ring/50 flex h-6 shrink-0 cursor-default items-center gap-1.5 rounded-md pr-1 pl-2 outline-none focus-visible:ring-2 {n.active ===
+              class="group/tab flex h-6 shrink-0 cursor-default items-center gap-1.5 rounded-md pr-1 pl-2 {n.active ===
               id
                 ? 'bg-card text-foreground ring-foreground/10 shadow-xs ring-1'
                 : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'} {drag?.on && drag.id === id ? 'opacity-50' : ''}"

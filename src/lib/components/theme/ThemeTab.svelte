@@ -58,7 +58,7 @@
         {@const l = look(x)}
         <TextButton
           tone="plain"
-          class="ring-foreground/10 hover:ring-foreground/25 flex h-16 flex-col items-stretch justify-between overflow-hidden rounded-lg p-2 ring-1 {x.id === th.id ? 'ring-ring! ring-2' : ''}"
+          class="ring-foreground/10 hover:ring-foreground/25 flex h-16 flex-col items-stretch justify-between overflow-hidden rounded-lg p-2 ring-1 outline-offset-3 {x.id === th.id ? 'ring-ring! ring-2' : ''}"
           style="background: {l.bg}"
           aria-pressed={x.id === th.id}
           onclick={() => ((note = ""), selectTheme(x.id))}
@@ -72,7 +72,7 @@
       {/each}
       <TextButton
         tone="plain"
-        class="border-border text-muted-foreground hover:text-foreground hover:border-foreground/30 flex h-16 items-center justify-center gap-1.5 rounded-lg border border-dashed"
+        class="border-border text-muted-foreground hover:text-foreground hover:border-foreground/30 flex h-16 items-center justify-center gap-1.5 rounded-lg border border-dashed -outline-offset-1"
         onclick={() => ((note = ""), newTheme())}><PlusIcon class="size-3.5" />{t("Neues Theme")}</TextButton
       >
     </div>

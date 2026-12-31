@@ -31,9 +31,9 @@
     <Popover.Content class="{menuContent} flex w-64 flex-col gap-2.5 p-3" sideOffset={4} align="end" collisionPadding={8}>
       <div class="grid grid-cols-9 gap-1">
         {#each SWATCHES as [name, h] (name)}
-          <IconButton size="bare" class="ring-foreground/15 aspect-square w-full rounded-full ring-1" label={t(name)} style="background: {at({ h, c: VIVID })}" onclick={() => onchange({ ...value, h, c: VIVID })} />
+          <IconButton size="bare" class="ring-foreground/15 aspect-square w-full rounded-full ring-1 outline-offset-1" label={t(name)} style="background: {at({ h, c: VIVID })}" onclick={() => onchange({ ...value, h, c: VIVID })} />
         {/each}
-        <IconButton size="bare" class="ring-foreground/15 aspect-square w-full rounded-full ring-1" label={t("Grau")} style="background: {at({ c: 0 })}" onclick={() => onchange({ ...value, c: 0 })} />
+        <IconButton size="bare" class="ring-foreground/15 aspect-square w-full rounded-full ring-1 outline-offset-1" label={t("Grau")} style="background: {at({ c: 0 })}" onclick={() => onchange({ ...value, c: 0 })} />
       </div>
       <ColorFields {value} {onchange} />
     </Popover.Content>

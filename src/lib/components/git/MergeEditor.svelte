@@ -295,7 +295,7 @@
           {@const tail = i === segments.length - 1 ? 0 : CONTEXT}
           {#if ls.length > head + tail + CONTEXT && !expanded.has(i)}
             {#if head}{@render code(ls.slice(0, head), starts[i])}{/if}
-            <TextButton size="sm" class="bg-secondary/40 w-full rounded-none px-3 py-0.5" onclick={() => expanded.add(i)}
+            <TextButton size="sm" class="bg-secondary/40 w-full rounded-none px-3 py-0.5 -outline-offset-1" onclick={() => expanded.add(i)}
               >{t("… {n} unveränderte Zeilen einblenden", { n: ls.length - head - tail })}</TextButton
             >
             {#if tail}{@render code(ls.slice(-tail), starts[i] + ls.length - tail)}{/if}

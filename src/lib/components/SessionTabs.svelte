@@ -160,7 +160,7 @@
         <!-- Negative margins: the button covers the whole tab (incl. the underline), the label stays in place. -->
         <TextButton
           tone="plain"
-          class="-my-1 -mr-1 -ml-2 block py-1 pr-1 pl-2"
+          class="-my-1 -mr-1 -ml-2 block py-1 pr-1 pl-2 -outline-offset-1"
           role="tab"
           aria-selected={on}
           title={grouped ? `${it.title ?? NEW}${it.rename ? ` · ${t("Doppelklick: umbenennen")}` : ""}` : undefined}
@@ -206,7 +206,7 @@
      the project name once as a chip, the tabs show only the session title. -->
 <div
   bind:this={strip}
-  class="bg-chrome border-border text-ui flex shrink-0 gap-px overflow-x-auto border-b px-1"
+  class="bg-chrome border-border text-ui flex shrink-0 gap-px overflow-x-auto border-b px-1 outline-none"
   role="tablist"
   aria-label={t("Sitzungen")}
   tabindex="-1"

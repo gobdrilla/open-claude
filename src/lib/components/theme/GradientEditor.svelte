@@ -41,7 +41,7 @@
     const el = e.currentTarget as HTMLElement;
     // WebKit does not focus buttons on click and its mousedown default would move focus away: arrow keys need it.
     e.preventDefault();
-    el.focus();
+    el.focus({ focusVisible: false } as FocusOptions); // no keyboard focus ring for a mouse drag
     el.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => setStop(k, (s) => (s.pos = posAt(ev.clientX)));
     el.addEventListener("pointermove", move);
@@ -86,7 +86,7 @@
     {#each g.stops as s, k (k)}
       <div
         tabindex="0"
-        class="absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 shadow {k === i ? 'border-ring ring-2 ring-ring/40' : 'border-white'}"
+        class="absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 shadow outline-hidden focus-visible:shadow-[0_0_0_1px_var(--background),0_0_0_3px_var(--ring)] {k === i ? 'border-ring' : 'border-white'}"
         style:left="{s.pos}%"
         style:background={"ref" in s.color ? `var(--${s.color.ref})` : css(s.color)}
         role="slider"

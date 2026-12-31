@@ -83,7 +83,7 @@
   aria-valuemax={Number.isFinite(max) ? max : undefined}
   onpointerdown={down}
   {onkeydown}
-  class="hover:bg-primary/40 active:bg-primary/60 focus-visible:bg-primary/60 relative z-10 shrink-0 outline-none transition-colors {axis === 'x'
-    ? '-mx-0.5 w-1 cursor-col-resize'
-    : '-my-0.5 h-1 cursor-row-resize'}"
+  class="hover:bg-primary/40 active:bg-primary/60 focus-visible:after:bg-ring relative z-10 shrink-0 outline-hidden transition-colors after:absolute {axis === 'x'
+    ? '-mx-0.5 w-1 cursor-col-resize after:inset-y-0 after:left-[calc(50%-1px)] after:w-0.5'
+    : '-my-0.5 h-1 cursor-row-resize after:inset-x-0 after:top-[calc(50%-1px)] after:h-0.5'}"
 ></div>

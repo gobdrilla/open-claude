@@ -263,7 +263,7 @@
         <div
           role="button"
           tabindex="0"
-          class="hover:bg-accent flex w-full cursor-pointer items-center gap-2 px-2 py-1 text-left outline-none"
+          class="hover:bg-accent flex w-full cursor-pointer items-center gap-2 px-2 py-1 text-left"
           onclick={() => toggle(r)}
           onkeydown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle(r))}
         >

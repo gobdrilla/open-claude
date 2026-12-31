@@ -4,7 +4,7 @@
 
   // Unobtrusive text action inline or in headers ("+ Neu", "Alle anzeigen", links).
   export const textButton = tv({
-    base: "focus-visible:ring-ring/50 inline-flex items-center gap-1 rounded-sm text-left outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50",
+    base: "inline-flex items-center gap-1 rounded-sm text-left outline-offset-1 disabled:pointer-events-none disabled:opacity-50",
     variants: {
       tone: {
         muted: "text-muted-foreground hover:text-foreground",
@@ -19,7 +19,7 @@
       size: { inherit: "", sm: "text-meta" },
       underline: { true: "underline-offset-2 hover:underline" },
       // Full width, centered: "load more" below lists.
-      block: { true: "w-full justify-center px-2 py-2" },
+      block: { true: "w-full justify-center px-2 py-2 -outline-offset-1" },
     },
     defaultVariants: { tone: "muted", size: "inherit" },
   }, { twMergeConfig });

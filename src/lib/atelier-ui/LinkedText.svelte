@@ -6,4 +6,4 @@
   const parts = $derived(links.length ? segments(text, links) : [{ text }]);
 </script>
 
-{#each parts as p, i (i)}{#if p.url}<a href={p.url} title={p.url} class="text-primary underline-offset-2 hover:underline">{p.text}</a>{:else}{p.text}{/if}{/each}
+{#each parts as p, i (i)}{#if p.url}<a href={p.url} title={p.url} class="text-primary outline-offset-1 underline-offset-2 hover:underline">{p.text}</a>{:else}{p.text}{/if}{/each}

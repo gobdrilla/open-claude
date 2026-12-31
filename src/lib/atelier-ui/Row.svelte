@@ -4,7 +4,7 @@
 
   // Clickable list row (branches, files, matches, history) or card (variant="card").
   export const row = tv({
-    base: "focus-visible:ring-ring/50 flex w-full min-w-0 items-center gap-1.5 text-left outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50",
+    base: "flex w-full min-w-0 items-center gap-1.5 text-left disabled:pointer-events-none disabled:opacity-50",
     variants: {
       variant: {
         list: "hover:bg-accent/60 rounded-md px-2",
@@ -20,7 +20,7 @@
       active: { true: "bg-primary/10 text-primary font-semibold" },
       // Selected entry (list with selection/detail view).
       selected: { true: "" },
-      dim: { true: "opacity-50" },
+      dim: { true: "opacity-50 focus-visible:opacity-100" },
       tone: { default: "", danger: "text-destructive" },
     },
     compoundVariants: [

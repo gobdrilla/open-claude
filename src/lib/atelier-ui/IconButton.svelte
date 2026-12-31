@@ -4,7 +4,7 @@
 
   // Compact icon-only button (or a short glyph like "Aa") for dense panels and the title bar.
   export const iconButton = tv({
-    base: "focus-visible:ring-ring/50 grid shrink-0 place-items-center rounded outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-40",
+    base: "grid shrink-0 place-items-center rounded focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-40",
     variants: {
       size: {
         bare: "",
@@ -26,7 +26,7 @@
         close: "text-muted-foreground hover:bg-[#b4404a] hover:text-white",
       },
       // Only visible while hovering the row (parent with class="group").
-      reveal: { true: "opacity-0 group-hover:opacity-100 focus-visible:opacity-100" },
+      reveal: { true: "opacity-0 group-hover:opacity-100" },
       active: { true: "text-primary" },
       // Toggle (aria-pressed): background when on.
       pressed: { true: "bg-primary/15 text-primary hover:text-primary" },

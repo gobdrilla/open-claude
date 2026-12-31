@@ -50,7 +50,7 @@
 >
   <Select.Trigger
     class={cn(
-      "bg-secondary border-border hover:bg-accent/50 focus-visible:ring-ring/50 flex h-6 min-w-0 items-center gap-1 rounded border px-1.5 text-ui outline-none focus-visible:ring-2 disabled:opacity-50",
+      "bg-secondary border-border hover:bg-accent/50 flex h-6 min-w-0 items-center gap-1 rounded border px-1.5 text-ui disabled:opacity-50",
       className,
     )}
     {title}

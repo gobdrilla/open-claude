@@ -18,7 +18,7 @@
 <button
   type="button"
   class={cn(
-    "hover:bg-accent/40 focus-visible:ring-ring/50 flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left outline-none focus-visible:ring-2",
+    "hover:bg-accent/40 flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left",
     variant === "section" ? "py-1 text-meta font-semibold" : "py-1.5 text-ui",
     className,
   )}

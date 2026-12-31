@@ -30,7 +30,7 @@
             ? "bg-background text-foreground ring-foreground/10 font-semibold ring-1 [&_svg]:text-primary"
             : "text-muted-foreground hover:text-foreground"}`
         : `text-meta flex items-center gap-1 rounded px-1.5 py-0.5 ${value === v
-            ? "bg-primary text-primary-foreground"
+            ? "bg-primary text-primary-foreground outline-offset-1"
             : "text-muted-foreground hover:text-foreground"}`}
       aria-pressed={value === v}
       {title}

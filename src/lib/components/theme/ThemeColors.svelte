@@ -48,9 +48,9 @@
 </script>
 
 <div bind:this={list} class="flex flex-col gap-0.5 p-2">
-  <label class="border-input text-muted-foreground mb-1 flex h-7 items-center gap-1.5 rounded-lg border px-2">
+  <label class="border-input text-muted-foreground mb-1 flex h-7 items-center gap-1.5 rounded-lg border px-2 has-focus-visible:border-ring">
     <SearchIcon class="size-3.5 shrink-0" />
-    <Input density="xs" class="h-6 border-0 bg-transparent! px-0 focus-visible:ring-0" placeholder={t("Farbe suchen")} aria-label={t("Farbe suchen")} bind:value={q} />
+    <Input density="xs" class="h-6 border-0 bg-transparent! px-0 outline-none" placeholder={t("Farbe suchen")} aria-label={t("Farbe suchen")} bind:value={q} />
   </label>
   {#each groups as g (g.id)}
     {@const isOpen = shown(g.id, g.colors)}
