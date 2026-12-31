@@ -2,11 +2,11 @@
  * Plugin-API v2 von L'Atelier de Claude: oeffentlicher Vertrag fuer Plugins (umgesetzt: editor, commands, panels, settings, storage, fs, process,
  * ui, cm, preview, mcp).
  * Quelle der API-Referenz (TypeDoc) und spaeter des npm-Pakets mit den Typen; kommt deshalb ohne App-Importe aus.
- * Heutiger v1-Loader: src/lib/extensions.logic.ts und src/lib/extensions.svelte.ts.
+ * Geprueft wird das Manifest in src/lib/extensions.logic.ts (v1) und src/lib/plugins/manifest.ts (v2), geladen in src/lib/plugins/host.svelte.ts.
  *
  * Grundsaetze:
  * - Plugins sind vertraut (Modell A) und laufen im App-Fenster. Systemzugriffe gehen trotzdem nur ueber `ctx`;
- *   Rust bekommt bei jedem Aufruf die pluginId (Protokoll, Freigaben, spaetere Sandbox ohne API-Bruch).
+ *   Rust bekommt bei process und mcp die pluginId (Protokoll, Freigaben, spaetere Sandbox ohne API-Bruch).
  * - Grenze ehrlich: Plugin-Code teilt sich den JS-Realm mit der App, die pluginId ist nur eine Behauptung. Ein installiertes
  *   Plugin mit `main` kann alles, was die App kann: Dateien schreiben, in Claudes Terminal tippen (also auch Rueckfragen
  *   bestaetigen), Diffs fuer Claude annehmen, die pluginId eines anderen Plugins benutzen. Freigaben und Protokoll schuetzen vor
@@ -18,7 +18,7 @@
  *   Ausnahme: `ctx.plugin.dataDir` und Pfade aus `which` sind absolut.
  * - Positionen im Text sind Offsets in UTF-16-Code-Units (wie JS-Strings und CodeMirror), nicht Bytes und nicht Zeichen;
  *   Zeilen und Spalten zaehlen ab 1, Spalten ebenfalls in UTF-16-Code-Units.
- * - Das Plugin wird aus `plugin://<id>/<version oder Commit-SHA>/<main>` geladen; die Version im Pfad umgeht den Cache nach Updates.
+ * - Das Plugin wird aus `plugin://<id>/<version>-<Stand>/<main>` geladen; Version und Stand der Dateien im Pfad umgehen den Cache nach Updates.
  *
  * Kleinstes Beispiel (manifest.json: commands [{ id: "hallo", title: "Hallo" }], panels [{ id: "info", title: "Info" }]):
  * @example
@@ -84,10 +84,10 @@ export interface LinkDecl {
 
 /** Befehl in der Befehlspalette. Der Code meldet ihn mit `ctx.commands.register(id, ...)` an. */
 export interface CommandDecl {
-  /** Lokal im Plugin; global heisst er `<pluginId>.<id>`. */
+  /** Lokal im Plugin; global (keybindings.json) heisst er `plugin:<pluginId>/<id>`. */
   id: string;
   title: string;
-  /** Lucide-Name, z. B. "play". */
+  /** Lucide-Name, z. B. "play"; wird noch nicht angezeigt. */
   icon?: string;
 }
 
@@ -108,7 +108,7 @@ export interface PanelDecl {
   /** Lokal im Plugin; im Layout heisst es `plugin:<pluginId>/<id>`. */
   id: string;
   title: string;
-  /** Lucide-Name, z. B. "list-checks". */
+  /** Lucide-Name, z. B. "list-checks"; wird noch nicht angezeigt. */
   icon?: string;
   /**
    * Wo es beim ersten `reveal` landet, solange der User es im Layout-Editor nicht platziert hat. Standard "right".
@@ -258,7 +258,7 @@ export interface Manifest {
 }
 
 /**
- * Manifest v1 (heute Jira). Bleibt gueltig: der Loader liest es als v2 ohne `main`, mit engines { atelier: "^2.0.0" };
+ * Manifest v1 (heute Jira). Bleibt gueltig: rein deklarativ, ohne `main` und ohne engines;
  * settings und linkProviders gelten unveraendert, auch die v1-Laengen (id 64, name 60). Neue Felder nur mit manifestVersion 2.
  */
 export interface ManifestV1 {
@@ -297,7 +297,7 @@ export interface PluginModule {
    */
   activate(ctx: Context): void | Promise<void>;
   /**
-   * Gibt eigene Ressourcen frei, die nicht ueber ctx laufen. Laeuft vor dem automatischen Aufraeumen. ctx ist der aus activate:
+   * Gibt eigene Ressourcen frei, die nicht ueber ctx laufen. Laeuft vor dem automatischen Aufraeumen (die App wartet hoechstens 3 s). ctx ist der aus activate:
    * nach schnellem Aus und An kann das Ende der alten Aktivierung erst nach dem Beginn der neuen kommen.
    */
   deactivate?(ctx: Context): void | Promise<void>;
@@ -322,6 +322,11 @@ export interface Context {
   readonly preview: PreviewApi;
 }
 
+/**
+ * @example
+ * const res = await fetch(ctx.plugin.url("data/words.json"));
+ * const words: string[] = await res.json();
+ */
 export interface PluginInfo {
   readonly id: Id;
   readonly version: string;
@@ -337,7 +342,10 @@ export interface PluginInfo {
   url(rel: string): string;
 }
 
-/** Ziel-Projekt eines Aufrufs; ohne Angabe das Projekt des aktiven Editors. Fehlt beides, rejected der Aufruf. */
+/**
+ * Ziel-Projekt eines Aufrufs; ohne Angabe das Projekt des aktiven Editors. Fehlt beides, wirft der Aufruf bzw. rejected
+ * (Ausnahme: `settings.get`).
+ */
 export interface InProject {
   /**
    * Absoluter Projektpfad, z. B. aus `Doc.project` oder `McpCall.project`. Nur Projekte mit offenem Editor: Rust prueft
@@ -357,7 +365,7 @@ export interface Doc {
   readonly project: string;
   /** Relativ zum Projekt, "/" getrennt. */
   readonly path: string;
-  /** Sprach-ID (siehe LanguageDecl), "plaintext" ohne Grammatik. */
+  /** Sprach-ID (siehe LanguageDecl), "plaintext", wenn keine Zuordnung passt. */
   readonly languageId: string;
   /** Zaehlt bei jeder Aenderung hoch. */
   readonly version: number;
@@ -411,6 +419,13 @@ export interface ViewerFile {
   readonly url: string;
 }
 
+/**
+ * @example
+ * // Beim Speichern Leerzeichen am Zeilenende entfernen.
+ * ctx.editor.onWillSave((doc) =>
+ *   [...doc.text().matchAll(/[ \t]+$/gm)].map((m) => ({ from: m.index, to: m.index + m[0].length, insert: "" })),
+ * );
+ */
 export interface EditorApi {
   /** Dokument des aktiven Editor-Tabs, sonst undefined (z. B. Viewer-Tab oder kein Editor offen). */
   active(): Doc | undefined;
@@ -447,7 +462,7 @@ export interface EditorApi {
    * ungespeichert, Undo moeglich), nicht offene per `fs.read` + `fs.write` (sofort auf der Platte); `save` nur, wenn gewuenscht.
    */
   edit(path: string, changes: TextChange[], opts?: InProject): Promise<boolean>;
-  /** Offene Datei speichern (mit onWillSave). false: nicht offen, Konflikt mit der Platte oder Schreibfehler. */
+  /** Offene Datei speichern (mit onWillSave). false: nicht offen, Konflikt mit der Platte, Schreibfehler oder ein Speichern laeuft schon. */
   save(path: string, opts?: InProject): Promise<boolean>;
   /** Befunde dieses Plugins fuer eine Datei ersetzen ([] loescht). Andere Plugins behalten ihre. */
   setDiagnostics(path: string, items: Diagnostic[], opts?: InProject): void;
@@ -456,7 +471,7 @@ export interface EditorApi {
    * "Pruefe das ganze Projekt …", danach message, mit command (contributes.commands) als Knopf. Rejected: keine Meldung.
    */
   registerProjectCheck(check: (project: string) => Promise<{ message: string; command?: string } | void>): ExtensionHandle;
-  /** Quelle fuer Quick Open "@" und "#". Mehrere Quellen werden zusammengefuehrt. */
+  /** Quelle fuer Quick Open "@" und "#". Mehrere Quellen werden zusammengefuehrt; auf jede wartet die App hoechstens 3 s. */
   registerSymbols(provider: {
     document?(doc: Doc): Promise<SymbolItem[]>;
     workspace?(query: string, project: string): Promise<SymbolItem[]>;
@@ -467,6 +482,14 @@ export interface EditorApi {
 
 // --- commands, panels ------------------------------------------------------------------------------------------------
 
+/**
+ * @example
+ * // manifest.json: contributes.commands [{ "id": "count", "title": "Zeilen zaehlen" }]
+ * ctx.commands.register("count", () => {
+ *   const lines = ctx.editor.active()?.text().split("\n").length;
+ *   ctx.ui.notify(lines === undefined ? "Keine Datei offen" : `${lines} Zeilen`);
+ * });
+ */
 export interface CommandsApi {
   /**
    * Handler fuer einen Befehl aus contributes.commands (lokale ID). Befehlspalette, Tastenkuerzel und Knoepfe an Befunden
@@ -475,6 +498,21 @@ export interface CommandsApi {
   register(id: string, handler: (call: { project?: string }) => unknown): Disposable;
 }
 
+/**
+ * @example
+ * // manifest.json: contributes.panels [{ "id": "info", "title": "Info" }]
+ * ctx.panels.register("info", (el, { project }) => {
+ *   const p = document.createElement("p");
+ *   const show = () => (p.textContent = `${project}: ${ctx.editor.active()?.path ?? "keine Datei"}`);
+ *   show();
+ *   el.append(p);
+ *   const sub = ctx.editor.onDidChangeActive(show);
+ *   return () => {
+ *     sub.dispose();
+ *     p.remove();
+ *   };
+ * });
+ */
 export interface PanelsApi {
   /**
    * Inhalt eines Panels aus contributes.panels (lokale ID), als Mount-Funktion ohne Svelte-Build; `info.project` ist das
@@ -490,8 +528,17 @@ export interface PanelsApi {
 
 export type SettingValue = string | boolean;
 
+/**
+ * @example
+ * // manifest.json: contributes.settings [{ "key": "greeting", "type": "string", "title": "Gruss", "default": "Hallo" }]
+ * const show = () => ctx.ui.notify(ctx.settings.get<string>("greeting"));
+ * ctx.settings.onDidChange(({ key }) => key === "greeting" && show());
+ */
 export interface SettingsApi {
-  /** Wert einer deklarierten Einstellung: Projektwert > globaler Wert > default. */
+  /**
+   * Wert einer deklarierten Einstellung: Projektwert > globaler Wert > default; ohne alles false bzw. "".
+   * Ohne opts.project und ohne offenen Editor gilt der globale Wert.
+   */
   get<T extends SettingValue = SettingValue>(key: string, opts?: InProject): T;
   /** scope "repo" schreibt den Projektwert (nur bei scope repo im Manifest). undefined loescht ihn. */
   set(key: string, value: SettingValue | undefined, opts?: InProject & { scope?: "global" | "repo" }): Promise<void>;
@@ -506,13 +553,32 @@ export interface KeyValue {
   set(key: string, value: unknown): Promise<void>;
 }
 
+/**
+ * @example
+ * ctx.editor.onDidSave(async (doc) => {
+ *   const store = ctx.storage.project({ project: doc.project });
+ *   await store.set("saves", ((await store.get<number>("saves")) ?? 0) + 1);
+ * });
+ */
 export interface StorageApi {
-  /** Pro Projekt, in den App-Daten gespeichert (landet nie in git). App-weite Daten: Dateien in `ctx.plugin.dataDir`. */
+  /**
+   * Pro Projekt, im localStorage der WebView (landet nie in git). Das Kontingent teilen sich App und alle Plugins: nur kleine
+   * Werte; ist es voll, rejected `set`. Deinstallieren loescht die Werte. `ctx.fs` erreicht `ctx.plugin.dataDir` nicht,
+   * dort koennen nur gestartete Programme schreiben.
+   */
   project(opts?: InProject): KeyValue;
 }
 
 // --- fs, process -----------------------------------------------------------------------------------------------------
 
+/**
+ * @example
+ * ctx.commands.register("todo", async ({ project }) => {
+ *   const old = await ctx.fs.read("TODO.md", { project });
+ *   // expect: nicht ueberschreiben, was sich inzwischen geaendert hat.
+ *   await ctx.fs.write("TODO.md", `${old}- [ ] neu\n`, { project, expect: old });
+ * });
+ */
 export interface FsApi {
   /** Text mit LF, ohne BOM. */
   read(path: string, opts?: InProject): Promise<string>;
@@ -581,6 +647,17 @@ export interface RpcProcess extends ProcessBase {
   send(json: string): void;
 }
 
+/**
+ * @example
+ * // manifest.json: permissions { "process": true }
+ * ctx.commands.register("version", async ({ project }) => {
+ *   const proc = await ctx.process.spawn({ command: "git", args: ["--version"], project });
+ *   let out = "";
+ *   proc.onStdout((chunk) => (out += chunk));
+ *   await proc.exited;
+ *   ctx.ui.notify(out.trim());
+ * });
+ */
 export interface ProcessApi {
   /**
    * Startet ein Programm ohne Shell. Rejected ohne permissions.process, ohne Projektfreigabe (siehe Manifest) oder wenn
@@ -637,6 +714,9 @@ export interface PickItem {
 /**
  * Bausteine fuer Panels ohne Svelte: Klassen aus atelier-ui (Tailwind) und Standard-Dialoge.
  * Diese Dialoge laufen im App-Fenster: Komfort, keine Sicherheitsgrenze (Freigaben kommen immer aus Rust, siehe Kopf).
+ * @example
+ * const name = await ctx.ui.prompt("Name", { placeholder: "neu.txt" });
+ * if (name && (await ctx.ui.confirm(`${name} anlegen?`))) await ctx.fs.write(name, "");
  */
 export interface UiApi {
   readonly classes: {
@@ -645,7 +725,7 @@ export interface UiApi {
     /** Kopfleiste eines Panels. */
     paneBar: string;
   };
-  /** Kurzer Hinweis (Toast). */
+  /** Kurzer Hinweis in der Meldungsleiste oben; eine neue Meldung ersetzt die vorige. */
   notify(message: string, kind?: "info" | "warning" | "error"): void;
   /** Sprache der Oberflaeche; gilt bis zum Neustart. */
   readonly locale: "de" | "en";
@@ -668,6 +748,20 @@ export interface ExtensionHandle extends Disposable {
  * CodeMirror vom Host. Plugins buendeln kein eigenes @codemirror/* oder @lezer/* (zwei Instanzen brechen),
  * sondern nehmen die Module von hier. Die CodeMirror-Hauptversion (6) ist Teil des API-Vertrags.
  * @experimental Rohe Extensions koennen bei CodeMirror-Updates brechen.
+ * @example
+ * // manifest.json: contributes.languages [{ "id": "log", "title": "Log", "extensions": [".log"] }]
+ * ctx.cm.registerLanguage("log", () => {
+ *   const { LanguageSupport, StreamLanguage } = ctx.cm.language;
+ *   return new LanguageSupport(
+ *     StreamLanguage.define({
+ *       token(stream) {
+ *         if (stream.match("ERROR")) return "keyword";
+ *         stream.next();
+ *         return null;
+ *       },
+ *     }),
+ *   );
+ * });
  */
 export interface CmApi {
   readonly state: typeof cmState;
@@ -710,6 +804,12 @@ export interface McpCall {
   readonly project: string;
 }
 
+/**
+ * @example
+ * // manifest.json: contributes.mcpTools [{ "name": "count_files", "description": "Zaehlt die Dateien des Projekts",
+ * //   "inputSchema": { "type": "object" }, "readOnly": true }]
+ * ctx.mcp.registerTool("count_files", async (_args, { project }) => String((await ctx.fs.files({ project })).length));
+ */
 export interface McpApi {
   /**
    * Handler fuer ein Tool aus contributes.mcpTools. Rust prueft die Freigabe (siehe McpToolDecl) und nur, dass args ein Objekt
@@ -720,6 +820,15 @@ export interface McpApi {
   registerTool(name: string, handler: (args: Record<string, unknown>, call: McpCall) => string | Promise<string>): Disposable;
 }
 
+/**
+ * @example
+ * ctx.panels.register("logo", (el, { project }) => {
+ *   const img = document.createElement("img");
+ *   img.src = ctx.preview.url("logo.png", { project });
+ *   el.append(img);
+ *   return () => img.remove();
+ * });
+ */
 export interface PreviewApi {
   /**
    * URL einer Projektdatei fuer <img src> und <iframe src> (Schema preview://). Liefert nur Dateien von Projekten mit offenem

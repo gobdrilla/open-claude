@@ -68,10 +68,11 @@ export function lspPrefs(old: (key: string) => string | null, set: Values = {}):
 // Git config variable names are case-insensitive and allow only alphanumerics and "-": lowercase kebab only.
 const IDENT = /^[a-z][a-z0-9-]*$/;
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
-const TOP = new Set(["$schema", "manifestVersion", "id", "name", "version", "description", "author", "homepage", "contributes", "main", "permissions", "engines"]);
-const CONTRIB = new Set(["settings", "linkProviders"]);
-const SETTING = new Set(["key", "type", "title", "description", "default", "enum", "placeholder", "format", "scope"]);
-const LINK = new Set(["id", "title", "pattern", "prefixes", "url"]);
+// Die Listen sind exportiert, damit ein Test sie gegen manifest.schema.json haelt.
+export const TOP = new Set(["$schema", "manifestVersion", "id", "name", "version", "description", "author", "homepage", "contributes", "main", "permissions", "engines"]);
+export const CONTRIB = new Set(["settings", "linkProviders"]);
+export const SETTING = new Set(["key", "type", "title", "description", "default", "enum", "placeholder", "format", "scope"]);
+export const LINK = new Set(["id", "title", "pattern", "prefixes", "url"]);
 
 class Invalid extends Error {}
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

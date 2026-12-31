@@ -9,6 +9,18 @@ import { parseManifest, type CommandDecl, type KeybindingDecl, type LanguageDecl
 /** Version der Plugin-API, gegen die `engines.atelier` geprueft wird. */
 export const API_VERSION = "2.0.0";
 
+/** Bekannte Felder je Ort; ein Test haelt sie gegen manifest.schema.json. */
+export const FIELDS = {
+  contributes: ["settings", "linkProviders", "commands", "keybindings", "panels", "languages", "viewers", "mcpTools", "languageServers"],
+  commands: ["id", "title", "icon"],
+  panels: ["id", "title", "icon", "area"],
+  keybindings: ["command", "key"],
+  languages: ["id", "title", "extensions", "filenames", "grammar", "configuration"],
+  grammar: ["path", "scopeName", "embedded"],
+  viewers: ["id", "title", "extensions"],
+  mcpTools: ["name", "description", "inputSchema", "readOnly"],
+  languageServers: ["id", "title", "languages", "command", "args", "initializationOptions", "settings", "hint"],
+};
 const IDENT = /^[a-z][a-z0-9-]*$/;
 const AREAS = ["left", "right", "bottom", "editor"];
 /** Relativer Pfad ohne "..", Backslash und Laufwerk. */
@@ -97,7 +109,7 @@ function languageServers(co: Record<string, unknown>, extra: (o: Record<string, 
   if (list.length > 8) wrong("list");
   const plain = (v: unknown, max: number): v is string => typeof v === "string" && !!v && v.length <= max && !HIDDEN.test(v);
   const out = list.map((o, i): LanguageServerDecl => {
-    extra(o, ["id", "title", "languages", "command", "args", "initializationOptions", "settings", "hint"], `contributes.languageServers[${i}].`);
+    extra(o, FIELDS.languageServers, `contributes.languageServers[${i}].`);
     const { id, title, languages, command, hint } = o;
     const args = (o.args ?? []) as unknown[];
     if (typeof id !== "string" || !SERVER_ID.test(id)) wrong("id");
@@ -167,22 +179,22 @@ export function parsePluginManifest(src: string): Parsed {
     const extra = (o: Record<string, unknown>, known: string[], path: string) => {
       for (const k of Object.keys(o)) if (!known.includes(k)) warnings.push(t("Unbekanntes Feld {path}{k} wird ignoriert", { path, k }));
     };
-    extra(co, ["settings", "linkProviders", "commands", "keybindings", "panels", "languages", "viewers", "mcpTools", "languageServers"], "contributes.");
+    extra(co, FIELDS.contributes, "contributes.");
     const commands: CommandDecl[] = items(co, "commands").map((o, i) => {
       const path = `contributes.commands[${i}].`;
-      extra(o, ["id", "title", "icon"], path);
+      extra(o, FIELDS.commands, path);
       return { id: local(o, path), title: text(o, "title", path, 80)!, icon: text(o, "icon", path, 64, true) };
     });
     const panels: PanelDecl[] = items(co, "panels").map((o, i) => {
       const path = `contributes.panels[${i}].`;
-      extra(o, ["id", "title", "icon", "area"], path);
+      extra(o, FIELDS.panels, path);
       const area = o.area ?? "right";
       if (typeof area !== "string" || !AREAS.includes(area)) bad(t("{path}area muss left, right, bottom oder editor sein", { path }));
       return { id: local(o, path), title: text(o, "title", path, 40)!, icon: text(o, "icon", path, 64, true), area: area as PanelDecl["area"] };
     });
     const keybindings: KeybindingDecl[] = items(co, "keybindings").map((o, i) => {
       const path = `contributes.keybindings[${i}].`;
-      extra(o, ["command", "key"], path);
+      extra(o, FIELDS.keybindings, path);
       const command = text(o, "command", path, 32)!;
       const spec = text(o, "key", path, 40)!;
       const wrong = checkKey(spec);
@@ -201,7 +213,7 @@ export function parsePluginManifest(src: string): Parsed {
     };
     const languages: LanguageDecl[] = items(co, "languages").map((o, i) => {
       const path = `contributes.languages[${i}].`;
-      extra(o, ["id", "title", "extensions", "filenames", "grammar", "configuration"], path);
+      extra(o, FIELDS.languages, path);
       const filenames = o.filenames;
       if (filenames !== undefined && (!Array.isArray(filenames) || !filenames.every((x) => typeof x === "string" && x && !/[\\/]/.test(x))))
         bad(t("{path}filenames muss eine Liste von Dateinamen sein", { path }));
@@ -217,7 +229,7 @@ export function parsePluginManifest(src: string): Parsed {
       if (o.grammar !== undefined) {
         if (!isObj(o.grammar)) bad(t("{path}grammar muss ein Objekt sein", { path }));
         const g = o.grammar as Record<string, unknown>;
-        extra(g, ["path", "scopeName", "embedded"], `${path}grammar.`);
+        extra(g, FIELDS.grammar, `${path}grammar.`);
         const embedded = g.embedded ?? {};
         if (!isObj(embedded)) bad(t("{path}grammar.embedded muss scopeName auf Pfad abbilden", { path }));
         grammar = {
@@ -231,7 +243,7 @@ export function parsePluginManifest(src: string): Parsed {
     });
     const viewers: ViewerDecl[] = items(co, "viewers").map((o, i) => {
       const path = `contributes.viewers[${i}].`;
-      extra(o, ["id", "title", "extensions"], path);
+      extra(o, FIELDS.viewers, path);
       return { id: local(o, path), title: text(o, "title", path, 40)!, extensions: dots(o, "extensions", path, true)! };
     });
     dup(languages.map((l) => l.id), "contributes.languages");
@@ -241,7 +253,7 @@ export function parsePluginManifest(src: string): Parsed {
     // Dieselben Regeln prueft Rust noch einmal (plugin_mcp.rs), es liest das Manifest selbst.
     const mcpTools: McpToolDecl[] = items(co, "mcpTools").map((o, i) => {
       const path = `contributes.mcpTools[${i}].`;
-      extra(o, ["name", "description", "inputSchema", "readOnly"], path);
+      extra(o, FIELDS.mcpTools, path);
       const name = text(o, "name", path, 16)!;
       if (!/^[a-z0-9_]+$/.test(name)) bad(t("{path}name darf nur a–z, 0–9 und _ enthalten", { path }));
       if (!isObj(o.inputSchema) || o.inputSchema.type !== "object") bad(t("{path}inputSchema muss ein JSON-Schema mit type \"object\" sein", { path }));

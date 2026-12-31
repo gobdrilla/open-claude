@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { folderFindings, parsePluginManifest, satisfies, splitPanelKey, panelKey } from "./plugins/manifest.ts";
+import { readFileSync } from "node:fs";
+import { FIELDS, folderFindings, parsePluginManifest, satisfies, splitPanelKey, panelKey } from "./plugins/manifest.ts";
+import { CONTRIB, LINK, SETTING, TOP } from "./extensions.logic.ts";
 import { checkKey, matchKey } from "./plugins/keyspec.ts";
 
 const base = {
@@ -147,4 +149,151 @@ test("languageServers: gleiches Urteil wie Rust", () => {
     ["args", ["\n"]], ["args", ['"x"']], ["args", Array(6).fill("x".repeat(200))], ["settings", { k: "\u200B" }], ["initializationOptions", [1]], ["hint", "x".repeat(301)]];
   for (const [k, v] of bad) err((m) => (m.contributes.languageServers = [{ ...ok, [k]: v }]));
   err((m) => (m.contributes.languageServers = [ok, ok]));
+});
+
+// --- manifest.schema.json gegen die Pruefung -------------------------------------------------------------------------
+// Ohne JSON-Schema-Validator: Feldnamen, Pflichtfelder, Grenzen und Muster werden einzeln an der Pruefung gemessen.
+
+const schema = JSON.parse(readFileSync(new URL("../extensions/manifest.schema.json", import.meta.url), "utf8"));
+const deref = (n: any): any => (n?.$ref ? { ...deref(schema.$defs[n.$ref.split("/").pop()]), ...n, $ref: undefined } : n);
+/** Oberste Ebene, wie sie fuer manifestVersion 2 gilt. */
+const top = (() => {
+  const props = { ...schema.properties };
+  for (const [k, v] of Object.entries<any>(schema.then.properties)) props[k] = { ...props[k], ...v };
+  props.contributes.properties = { ...schema.properties.contributes.properties, ...schema.then.properties.contributes.properties };
+  return { type: "object", required: [...schema.required, ...schema.then.required], properties: props };
+})();
+
+/** Jedes Feld des Schemas einmal. */
+const full = {
+  $schema: "s",
+  manifestVersion: 2,
+  id: "full",
+  name: "Alles",
+  version: "1.0.0",
+  description: "d",
+  author: "a",
+  homepage: "h",
+  main: "main.js",
+  permissions: { process: true },
+  engines: { atelier: "^2.0.0" },
+  activationEvents: ["onStartup"],
+  contributes: {
+    settings: [{ key: "k", type: "string", title: "T", description: "d", default: "x", enum: [["a", "b"]], placeholder: "p", format: "regex", scope: "repo" }],
+    linkProviders: [{ id: "l", title: "T", pattern: "x", prefixes: "A", url: "u" }],
+    commands: [{ id: "c", title: "T", icon: "i" }],
+    keybindings: [{ command: "c", key: "F5" }],
+    panels: [{ id: "p", title: "T", icon: "i", area: "left" }],
+    languages: [{ id: "x", title: "T", extensions: [".x"], filenames: ["X"], grammar: { path: "g.json", scopeName: "source.x", embedded: { "source.y": "y.json" } }, configuration: "c.json" }],
+    viewers: [{ id: "v", title: "T", extensions: [".v"] }],
+    mcpTools: [{ name: "n", description: "d", inputSchema: { type: "object" }, readOnly: true }],
+    languageServers: [{ id: "s", title: "T", languages: ["x"], command: "c", args: ["a"], initializationOptions: {}, settings: {}, hint: "h" }],
+  },
+};
+
+type Path = (string | number)[];
+/** Alle Stellen des Schemas, die im Beispiel vorkommen (embedded und inputSchema bleiben aussen vor). */
+function* nodes(node: any, path: Path = []): Generator<[Path, any]> {
+  const n = deref(node);
+  yield [path, n];
+  if (n.items) yield* nodes(n.items, [...path, 0]);
+  if (path.at(-1) === "inputSchema") return;
+  for (const [k, v] of Object.entries(n.properties ?? {})) yield* nodes(v, [...path, k]);
+}
+const get = (o: any, path: Path) => path.reduce((x, k) => x?.[k], o);
+/** Urteil der Pruefung ueber das Beispiel mit `value` an der Stelle (undefined: Feld entfernt). */
+const probe = (path: Path, value: unknown) => {
+  const m = structuredClone(full) as any;
+  const at = path.at(-1)!;
+  if (value === undefined) delete get(m, path.slice(0, -1))[at];
+  else get(m, path.slice(0, -1))[at] = value;
+  // Ein Kuerzel muss einen eigenen Befehl nennen: beide Seiten mitziehen.
+  const p = path.join(".");
+  if (p === "contributes.commands" && value === undefined) delete m.contributes.keybindings;
+  if (p === "contributes.commands.0.id") m.contributes.keybindings[0].command = value;
+  if (p === "contributes.keybindings.0.command") m.contributes.commands[0].id = value;
+  const r = parsePluginManifest(JSON.stringify(m));
+  return "error" in r ? r.error : null;
+};
+
+test("Schema: dieselben Felder wie die Pruefung", () => {
+  const keys = (n: any) => Object.keys(deref(n).properties).sort();
+  const same = (n: any, known: Iterable<string>, what: string) => assert.deepEqual(keys(n), [...known].sort(), what);
+  same(top, [...TOP, "activationEvents"], "oben");
+  same(schema.properties.contributes, CONTRIB, "v1 contributes");
+  same(top.properties.contributes, FIELDS.contributes, "contributes");
+  same(schema.$defs.setting, SETTING, "setting");
+  same(schema.$defs.linkProvider, LINK, "linkProvider");
+  const defs = { commands: "command", panels: "panel", keybindings: "keybinding", languages: "language", viewers: "viewer", mcpTools: "mcpTool", languageServers: "languageServer" } as const;
+  for (const [k, def] of Object.entries(defs)) same(schema.$defs[def], FIELDS[k as keyof typeof defs], k);
+  same(schema.$defs.language.properties.grammar, FIELDS.grammar, "grammar");
+});
+
+test("Schema: Pflichtfelder, Grenzen und Werte wie die Pruefung", () => {
+  assert.equal(probe(["id"], "full"), null);
+  for (const [path, n] of nodes(top)) {
+    const where = path.join(".");
+    if (path.length) assert.notEqual(get(full, path), undefined, `${where} fehlt im Beispiel`);
+    for (const k of Object.keys(n.properties ?? {})) {
+      if (where === "" && k === "manifestVersion") continue;
+      if (path.at(-1) === "inputSchema") continue;
+      assert.equal(probe([...path, k], undefined) !== null, (n.required ?? []).includes(k), `Pflicht ${where}.${k}`);
+    }
+    // Kuerzel haben eine eigene Syntax (checkKey).
+    if (n.maxLength && where !== "contributes.keybindings.0.key") {
+      assert.equal(probe(path, "a".repeat(n.maxLength)), null, `${where}: ${n.maxLength}`);
+      assert.notEqual(probe(path, "a".repeat(n.maxLength + 1)), null, `${where}: ${n.maxLength + 1}`);
+    }
+    if (n.maxItems) {
+      const one = get(full, path)[0];
+      const list = (len: number) => Array.from({ length: len }, (_, i) => (typeof one === "string" ? `a${i}` : { ...one, id: `a${i}` }));
+      assert.equal(probe(path, list(n.maxItems)), null, `${where}: ${n.maxItems}`);
+      assert.notEqual(probe(path, list(n.maxItems + 1)), null, `${where}: ${n.maxItems + 1}`);
+    }
+    if (n.enum && (path.at(-1) === "area" || path.at(-1) === "scope")) {
+      for (const v of n.enum) assert.equal(probe(path, v), null, `${where}: ${v}`);
+      assert.notEqual(probe(path, "nope"), null, where);
+    }
+  }
+});
+
+test("Schema: Muster urteilen wie die Pruefung", () => {
+  const samples = [
+    "a", "a-b", "A", "1a", "a_b", "_a", "a.b", "a..b", "a b", 'a"b', ".png", ".a/b", "png", "x.js", "x.mjs", "./x.js", "../x.js", "/x.js", "a/b.js", "a\\b", "C:x.js", "x.txt",
+    "onStartup", "onLanguage:nix", "onLanguage:", "onFoo", "*", "2", "^2", "~2.0", ">=2 <3", " ^2.0.0 ", "2.x", "abc", "1.2.3", "1.2", "1.0.0-rc.1+b", "source.nix",
+    "a".repeat(32), "a".repeat(33),
+  ];
+  let seen = 0;
+  for (const [path, n] of nodes(top)) {
+    if (!n.pattern) continue;
+    seen++;
+    const re = new RegExp(n.pattern, "u");
+    for (const s of samples) {
+      const fits = re.test(s) && s.length <= (n.maxLength ?? Infinity);
+      const error = probe(path, s);
+      // Ein verstandener Bereich, der nicht zur API passt, ist kein Musterfehler.
+      const ok = error === null || /andere Version/.test(error);
+      assert.equal(ok, fits, `${path.join(".")} ${JSON.stringify(s)}: ${error}`);
+    }
+  }
+  assert.ok(seen > 10, String(seen));
+});
+
+test("ungueltige Manifeste scheitern", () => {
+  const set = (path: string, value: unknown) => [path, probe(path.split(".").map((k) => (/^\d+$/.test(k) ? +k : k)), value)] as const;
+  const s = "contributes.settings.0";
+  for (const [what, error] of [
+    set("manifestVersion", 3), set("contributes", []), set("contributes.commands", {}), set("contributes.panels", [1]),
+    set(`${s}.type`, "number"), set(`${s}.default`, true), set(`${s}.format`, "url"), set(`${s}.type`, "boolean"),
+    set(`${s}`, { key: "k", type: "enum", title: "T" }), set(`${s}`, { key: "k", type: "enum", title: "T", enum: [["a"]] }),
+    set("permissions", []), set("engines", "^2.0.0"), set("activationEvents", "onStartup"),
+    set("contributes.viewers.0.extensions", []), set("contributes.mcpTools.0.inputSchema.type", "array"),
+    set("contributes.languages.0.grammar", "g.json"), set("contributes.languages.0.grammar.embedded", { "a b": "y.json" }),
+    set("contributes.languages.0.grammar.embedded", { "source.y": "../y.json" }), set("contributes.languageServers.0.languages", []),
+  ])
+    assert.notEqual(error, null, what);
+  const v1 = { manifestVersion: 1, id: "a", name: "A", version: "1.0.0" };
+  for (const patch of [{ main: "a.js" }, { permissions: { process: true } }, { id: "a".repeat(65) }, { name: "a".repeat(61) }])
+    assert.ok("error" in parsePluginManifest(JSON.stringify({ ...v1, ...patch })), JSON.stringify(patch));
+  assert.ok("manifest" in parsePluginManifest(JSON.stringify({ ...v1, id: "a".repeat(64), name: "a".repeat(60), permissions: [] })));
 });
