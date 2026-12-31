@@ -54,20 +54,18 @@ suchbar (`rust`).
 
 | Taste | Aktion |
 | --- | --- |
-| `⏎` / Klick | Git-Ansicht öffnen |
-| `Strg` + `⏎` / `Umschalt` + Klick | Claude im Projekt starten |
+| `Enter` / Klick | Claude im Projekt öffnen |
 | `↑` `↓` | Projekt wählen |
-| `Strg` + `1`…`9` | Claude im Treffer starten |
-| `Strg` + `G` | Git-Ansicht öffnen |
-| `Strg` + `Shift` + `E` | Editor öffnen |
+| `Alt` + `1`…`9` | Treffer 1 bis 9 öffnen |
+| `Strg` + `1` / `2` / `3` | Claude / Editor / Git des gewählten Projekts (in jeder Ansicht) |
+| `Strg` + `Umschalt` + `E` | Projektordner im Explorer öffnen (in jeder Ansicht) |
 | `Strg` + `N` | Repo klonen |
-| `Strg` + `Shift` + `N` | Neues Repo anlegen |
+| `Strg` + `Umschalt` + `N` | Neues Repo anlegen |
 | `Strg` + `T` | Claude ohne Projekt starten (im Home-Ordner) |
-| `Strg` + `Shift` + `Enter` | Neue Sitzung im gewählten Projekt, auch wenn schon eine läuft |
-| `Strg` + `Shift` + `T` | Neue Sitzung: Projekt wählen (in jeder Ansicht) |
+| `Strg` + `Umschalt` + `Enter` | Neue Sitzung im gewählten Projekt, auch wenn schon eine läuft |
+| `Strg` + `Umschalt` + `T` | Neue Sitzung: Projekt wählen (in jeder Ansicht) |
 | `Strg` + `K` | Suche fokussieren |
-| `Strg` + `P` | Projekt anpinnen |
-| `Strg` + `E` | Ordner im Explorer öffnen |
+| `Strg` + `D` | Projekt anpinnen |
 | `Strg` + `R` | Neu einlesen |
 | `Strg` + `O` | Dev-Ordner wechseln |
 | `F1` | Kürzel-Übersicht |
@@ -78,12 +76,11 @@ Im Terminal gehen alle Tasten an die Shell, außer:
 
 | Taste | Aktion |
 | --- | --- |
-| `Shift` + `Esc` oder `Strg` + `Shift` + `W` | Zurück zur Liste, Sitzung läuft weiter |
-| `Alt` + `G` | Git-Ansicht des Projekts |
-| `Alt` + `E` | Ordner im Explorer öffnen |
-| `Strg` + `Shift` + `E` | Editor öffnen |
-| `Strg` + `Shift` + `T` | Neue Sitzung: Projekt wählen |
-| `Strg` + `Shift` + `C` | Auswahl kopieren |
+| `Umschalt` + `Esc` oder `Strg` + `Umschalt` + `W` | Zurück zur Liste, Sitzung läuft weiter |
+| `Strg` + `1` / `2` / `3` | Claude / Editor / Git des Projekts |
+| `Strg` + `Umschalt` + `E` | Projektordner im Explorer öffnen |
+| `Strg` + `Umschalt` + `T` | Neue Sitzung: Projekt wählen |
+| `Strg` + `Umschalt` + `C` | Auswahl kopieren |
 | `Strg` + `V` | Einfügen |
 
 Angepinnte Projekte stehen immer oben. Der Projekttyp (Unity, Tauri, Godot, Unreal, Flutter, Next.js,
@@ -91,7 +88,7 @@ Nuxt, SvelteKit, Angular, Django) bzw. sonst die Sprache wird an den üblichen P
 (`src-tauri/`, `project.godot`, `Cargo.toml`, `*.csproj`, …) und als Badge angezeigt, daneben Branch
 und Alter des letzten Commits. Die Suche findet beides, `rust` also auch Tauri-Projekte.
 Unity-Projekte zeigen `Unity <Version>` mit einem Punkt für Editor offen/zu; per Rechtsklick lassen sich der Editor öffnen/schließen und Unity-Support
-einrichten (siehe [Unity-Ansicht](#unity)).
+einrichten (siehe [Git-Ansicht](#git-ansicht)).
 
 Beim ersten Start fragt die App nach dem Dev-Ordner, vorbelegt mit `%DEV%`, sonst `%USERPROFILE%\Dev`;
 später wechselt `Strg` + `O` ihn. Einstellungen, Pins und der Repo-Cache liegen in `settings.json`
@@ -99,9 +96,9 @@ im App-Datenordner `com.marlonschmitz.openclaude` (Windows `%APPDATA%`, macOS
 `~/Library/Application Support`, Linux `~/.local/share`).
 
 Erneutes Öffnen eines Projekts springt zur offenen Sitzung, laufende Sitzungen sind in der Liste
-markiert. Weitere Sitzungen: *+ Sitzung* über dem Terminal (oder `Strg` + `Shift` + `T`) öffnet die
-Projektwahl mit dem jetzigen Projekt vorne, also Klick und `⏎` für dasselbe Projekt; `Strg` + Klick
-(macOS `Cmd`) startet dort sofort. In der Liste dasselbe mit `Strg` + `Shift` + `⏎` oder *Neue Sitzung*
+markiert. Weitere Sitzungen: *+ Sitzung* über dem Terminal (oder `Strg` + `Umschalt` + `T`) öffnet die
+Projektwahl mit dem jetzigen Projekt vorne, also Klick und `Enter` für dasselbe Projekt; `Strg` + Klick
+(macOS `Cmd`) startet dort sofort. In der Liste dasselbe mit `Strg` + `Umschalt` + `Enter` oder *Neue Sitzung*
 im Kontextmenü. Beenden (Titelleiste oder das X am Badge *läuft*)
 fragt vorher nach. Das Terminal startet erst `claude`, danach bleibt eine Shell offen: unter macOS
 und Linux die Login-Shell aus `$SHELL`, unter Windows die eigene Shell `ocui-sh`, die neben der App
@@ -131,14 +128,14 @@ Daneben liegen *Neu einlesen*, *Claude ohne Projekt*, *Neues Repo*, *Klonen* und
 
 ## Editor
 
-`Strg` + `Shift` + `E` öffnet den Editor des Projekts: Dateibaum, Tabs, die sich per Ziehen
+`Strg` + `2` öffnet den Editor des Projekts: Dateibaum, Tabs, die sich per Ziehen
 umsortieren und an den Kanten teilen lassen, `Strg` + `P` zum Suchen und `Strg` + `S` zum Speichern.
 Hat sich eine Datei seit dem Öffnen auf der Platte geändert, speichert der Editor nicht still drüber.
 Zeilenenden (LF/CRLF) und BOM bleiben erhalten, Löschen geht in den Papierkorb.
 
 ## Git-Ansicht
 
-`Strg` + `G` in der Liste oder *Git* im Terminal-Kopf öffnet die Git-Ansicht des Projekts.
+`Strg` + `3` oder *Git* im Terminal-Kopf öffnet die Git-Ansicht des Projekts.
 Links stehen Branches (mit ↑↓ zum Upstream), Remotes, Tags, Stashes und offene Pull Requests,
 rechts die Tabs *Änderungen*, *Verlauf*, *Releases*, *Pipelines*/*Actions* und bei Unity-Projekten
 zusätzlich *Unity*, dazu *Skills*. Aktionen gibt es per Rechtsklick, Löschen,
@@ -152,7 +149,7 @@ einer zweiten Rückfrage trotzdem löschen.
 
 - **Änderungen:** Doppelklick oder Leertaste stagt bzw. unstagt eine Datei. Im Diff lassen sich
   einzelne Hunks oder per Klick/Umschalt-Klick einzelne Zeilen stagen, unstagen und verwerfen.
-  Commit mit `Strg` + `⏎`, *Amend* lädt die letzte Nachricht.
+  Commit mit `Strg` + `Enter`, *Amend* lädt die letzte Nachricht.
 - **Verlauf:** Commit-Graph über alle Branches, Suche nach Text, Autor oder SHA (lädt dafür ältere
   Commits nach, bis 5000 automatisch, danach per Klick). Rechtsklick auf
   einen Commit: Branch oder Tag anlegen, auschecken, Cherry-Pick, Revert, Reset.
@@ -181,14 +178,13 @@ einer zweiten Rückfrage trotzdem löschen.
 
 | Taste | Aktion |
 | --- | --- |
-| `Strg` + `1` … `4` | Änderungen / Verlauf / Releases / Pipelines |
-| `Strg` + `5` | Unity *(nur Unity-Projekte)* |
-| `Strg` + `6` | Skills |
-| `Strg` + `Shift` + `F` | Fetch |
-| `Strg` + `Shift` + `L` | Pull (Merge; Rebase über das Menü daneben) |
-| `Strg` + `Shift` + `P` | Push, ohne Upstream mit `-u origin` |
+| `Alt` + `1` … `4` | Änderungen / Verlauf / Releases / Pipelines |
+| `Alt` + `5` | Unity *(nur Unity-Projekte)* |
+| `Strg` + `Umschalt` + `F` | Fetch |
+| `Strg` + `Umschalt` + `L` | Pull (Merge; Rebase über das Menü daneben) |
+| `Strg` + `Umschalt` + `P` | Push, ohne Upstream mit `-u origin` |
 | `F5` | Aktualisieren, passiert auch bei Fensterfokus |
-| `Esc` oder `Strg` + `Shift` + `W` | Zurück zur Liste |
+| `Esc` oder `Strg` + `Umschalt` + `W` | Zurück zur Liste |
 
 Fetch, Pull und Push melden sich mit dem Token des Kontos an, das dem Repo zugeordnet ist,
 sonst über die Credential-Helper von Git (z. B. den Git Credential Manager aus Git for Windows).
@@ -210,10 +206,16 @@ verwaltung, macOS-Schlüsselbund, unter Linux Secret Service), die Kontoliste oh
 `settings.json`.
 
 *Klonen* (`Strg` + `N`) listet die eigenen Repos des gewählten Kontos, zuletzt aktive zuerst.
-Tippen filtert lokal, `⏎` bzw. *Überall suchen* sucht auf dem Server. Alternativ eine beliebige
+Tippen filtert lokal, `Enter` bzw. *Überall suchen* sucht auf dem Server. Alternativ eine beliebige
 Git-URL einfügen. Zielordner ist `<Dev-Ordner>/<Name>`, wählbar sind HTTPS oder SSH. Beim
 Klonen über HTTPS wird der Token nur für diesen einen Aufruf mitgegeben und nirgends
 gespeichert. Danach liest die App neu ein und markiert das Projekt.
+
+## Erweiterungen
+
+Erweiterungen (Plugins) bringen eigene Befehle, Panels, Sprachen und Werkzeuge für Claude in die
+App. Verwalten unter *Einstellungen › Erweiterungen*; selbst schreiben geht mit etwas JavaScript:
+[docs/plugins](docs/plugins/README.md).
 
 ## Entwicklung
 

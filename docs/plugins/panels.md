@@ -1,0 +1,65 @@
+# Panels
+
+Ein Panel ist ein Bereich im Editor. Du deklarierst es in `contributes.panels` und gibst mit
+`ctx.panels.register` eine Funktion an, die es füllt.
+
+```json
+{
+  "manifestVersion": 2,
+  "id": "counter",
+  "name": "Zähler",
+  "version": "1.0.0",
+  "engines": { "atelier": "^2.0.0" },
+  "main": "main.js",
+  "contributes": {
+    "commands": [{ "id": "show", "title": "Zähler zeigen" }],
+    "panels": [{ "id": "count", "title": "Zähler", "area": "right" }]
+  }
+}
+```
+
+```js
+export function activate(ctx) {
+  let clicks = 0; // im Modul merken, nicht im DOM
+
+  ctx.commands.register("show", ({ project }) => ctx.panels.reveal("count", { project }));
+
+  ctx.panels.register("count", (el) => {
+    const button = document.createElement("button");
+    button.className = ctx.ui.classes.button({ variant: "outline", size: "sm" });
+    button.style.margin = "12px";
+    const show = () => (button.textContent = `Geklickt: ${clicks}`);
+    button.onclick = () => (clicks++, show());
+    show();
+    el.append(button);
+    return () => button.remove();
+  });
+}
+```
+
+`area` ist `left`, `right`, `bottom` oder `editor` und gilt nur beim ersten Öffnen. Danach
+entscheidet der Nutzer (*Einstellungen › Layout*).
+
+## Aufräumen
+
+Die Funktion läuft **oft**: Liegt das Panel hinter einem anderen Tab, hängt die App es aus
+und später neu ein. Darum:
+
+- Gib eine Aufräumfunktion zurück.
+- Melde dort jedes `ctx.…onDid…` ab, das du im Panel angemeldet hast (`sub.dispose()`), sonst
+  sammeln sich die Listener.
+- Merke Zustand im Modul (bis zum Neuladen) oder in `ctx.storage.project()` (bleibt).
+
+Die [Vorlage](template/main.js) macht genau das.
+
+## Aussehen
+
+- Abstände setzt du selbst, das Panel hat keine.
+- Fertige Klassen gibt es nur drei: `ctx.ui.classes.button(…)`, `ctx.ui.classes.input` und
+  `ctx.ui.classes.paneBar` (Kopfleiste). Eigene Tailwind-Klassen wirken nicht zuverlässig.
+- Farben nimmst du aus dem Theme: `var(--foreground)`, `var(--muted-foreground)`,
+  `var(--primary)`, `var(--border)`, `var(--card)`. Dann passt das Panel zu hell und dunkel.
+  Alle Namen stehen als `DesignToken` in der
+  [atelier-editor.d.ts](../../src/lib/plugins/atelier-editor.d.ts).
+- Fremden Text (Dateinamen, Dateiinhalte) nie mit `innerHTML` einsetzen, sondern mit
+  `textContent`. Sonst läuft darin versteckter Code mit allen Rechten der App.
