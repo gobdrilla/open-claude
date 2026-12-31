@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, RwLock};
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -25,6 +25,25 @@ const MAX_FILES: usize = 10_000;
 const STAMP: &str = ".installed";
 /// Quellordner der Installation: ein Update aus einer anderen Quelle verwirft die Projektfreigaben.
 const SOURCE: &str = ".source";
+/// Neben plugins/: je id der Stand (`rev`), den die App selbst dorthin kopiert hat.
+const APPROVED: &str = "plugins-approved.json";
+/// Tausch und Vermerk in `place` sind fuer Leser eins: sonst bekaeme ein Neuladen dazwischen 403. Geschrieben wird APPROVED unter BUSY.
+static SWAP: RwLock<()> = RwLock::new(());
+
+fn swapped() -> std::sync::RwLockReadGuard<'static, ()> {
+    SWAP.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Vermerk einer id setzen oder (None) streichen. Aufrufer haelt BUSY.
+fn record(base: &Path, id: &str, rev: Option<String>) -> Result<(), String> {
+    let file = base.join(APPROVED);
+    let mut seen: BTreeMap<String, String> = crate::plugin_proc::load(&file);
+    match rev {
+        Some(r) => seen.insert(id.into(), r),
+        None => seen.remove(id),
+    };
+    crate::plugin_proc::save(&file, &seen)
+}
 
 /// Herkunft einer Installation ausser "Ordner": Git (3.4, plugin_git.rs). Leer = Ordner, der Pfad ist die Quelle.
 #[derive(Default)]
@@ -276,7 +295,14 @@ pub(crate) fn switched_on(app: &AppHandle, id: &str) -> bool {
 pub(crate) fn installed_manifest<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<Value, String> {
     let text = match bundled(id) {
         Some(m) => m.to_string(),
-        None => read_manifest(&root(app)?.join(id)).map_err(|_| tr!("Erweiterung „{id}“ ist nicht installiert", "Extension “{id}” is not installed"))?.0,
+        None => {
+            let (dir, _swap) = (root(app)?.join(id), swapped());
+            // Auch hier: Programme und Werkzeuge gibt es nur fuer das, was die App selbst installiert hat.
+            if !approved(&dir) {
+                return Err(tr!("Erweiterung „{id}“ ist nicht installiert", "Extension “{id}” is not installed"));
+            }
+            read_manifest(&dir)?.0
+        }
     };
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
@@ -487,7 +513,18 @@ fn rev(dir: &Path, manifest: &str) -> String {
     format!("{:08x}", h as u32)
 }
 
+/// Von Hand kopiert oder ersetzt: nur, was auch ohne Installationsfrage installiert wuerde, darf dann laufen.
+fn approved(dir: &Path) -> bool {
+    let Ok((text, id)) = read_manifest(dir) else { return false };
+    if serde_json::from_str::<Value>(&text).is_ok_and(|m| declarative(&m)) {
+        return true;
+    }
+    let Some(base) = dir.parent().and_then(Path::parent) else { return false };
+    crate::plugin_proc::load::<BTreeMap<String, String>>(&base.join(APPROVED)).get(&id) == Some(&rev(dir, &text))
+}
+
 fn scan(app: &AppHandle, dir: &Path) -> Vec<PluginFile> {
+    let _swap = swapped();
     let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
     let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir() && p.join("manifest.json").is_file()).collect();
     // Staging und Sicherung der Installation (.install-*, .old-*) sind keine Plugins.
@@ -500,6 +537,17 @@ fn scan(app: &AppHandle, dir: &Path) -> Vec<PluginFile> {
             let r = if removable {
                 read_manifest(&d).and_then(|(text, id)| {
                     if id == name { Ok(text) } else { Err(tr!("Ordnername und id im Manifest unterscheiden sich", "Folder name and manifest id differ")) }
+                })
+                .and_then(|text| {
+                    // Mitgelieferte id: die Seite meldet "ID schon vergeben", geladen wird der Ordner nie.
+                    if bundled(&name).is_some() || approved(&d) {
+                        Ok(text)
+                    } else {
+                        Err(tr!(
+                            "Nicht über die App installiert, läuft deshalb nicht. Ordner an einen anderen Ort verschieben und „Aus Ordner installieren“ wählen.",
+                            "Not installed through the app, so it does not run. Move the folder somewhere else and choose “Install from folder”."
+                        ))
+                    }
                 })
             } else {
                 Err(tr!("Ungültiger Ordnername, die App kann ihn nicht entfernen. Ordner von Hand löschen.", "Invalid folder name, the app cannot remove it. Delete the folder by hand."))
@@ -665,6 +713,9 @@ pub(crate) fn place(app: &AppHandle, src: &Path, id: &str, text: &str, source: &
     if had {
         // Laufende Programme der Erweiterung koennen Dateien im Ordner offen halten.
         app.state::<crate::plugin_proc::Procs>().kill_plugin(id);
+    }
+    let _swap = SWAP.write().unwrap_or_else(|e| e.into_inner());
+    if had {
         if let Err(e) = rename_retry(&dst, &old) {
             let _ = std::fs::remove_dir_all(&stage);
             return Err(e.to_string());
@@ -680,7 +731,8 @@ pub(crate) fn place(app: &AppHandle, src: &Path, id: &str, text: &str, source: &
         return Err(e.to_string());
     }
     let _ = std::fs::remove_dir_all(&old);
-    Ok(())
+    // Einziger Weg nach plugins/ (Installieren, Git, VSIX, Entwickeln): hier gilt der Stand als bestaetigt.
+    record(&app.path().app_data_dir().map_err(|e| e.to_string())?, id, Some(rev(&dst, text)))
 }
 
 /// Ordner loeschen; unter Windows halten eben beendete Programme (Job schliesst asynchron) und Virenscanner Dateien kurz offen.
@@ -713,6 +765,8 @@ pub async fn app_plugin_remove(app: AppHandle, id: String) -> Result<(), String>
             crate::plugin_proc::forget(&app, &id);
         }
         crate::plugin_proc::log(&app, &id, "remove", "", "");
+        // Zuerst: ein spaeter von Hand zurueckkopierter Ordner gilt nicht mehr als bestaetigt.
+        record(&app.path().app_data_dir().map_err(|e| e.to_string())?, &id, None)?;
         remove_retry(&dir)?;
         if own {
             remove_retry(&data)?;
@@ -837,7 +891,13 @@ pub fn serve(app: &AppHandle, req: Request<Vec<u8>>, responder: tauri::UriScheme
         return responder.respond(status(StatusCode::FORBIDDEN));
     }
     let Ok(root) = root(app) else { return responder.respond(status(StatusCode::INTERNAL_SERVER_ERROR)) };
-    tauri::async_runtime::spawn_blocking(move || responder.respond(respond(&root, &req)));
+    tauri::async_runtime::spawn_blocking(move || {
+        let _swap = swapped();
+        // Auch hier: der Ordner kann seit dem Einlesen der Liste ersetzt worden sein.
+        let id = req.uri().path().trim_start_matches('/').split('/').next().and_then(percent_decode);
+        let ok = id.filter(|i| valid_id(i)).is_some_and(|i| approved(&root.join(i)));
+        responder.respond(if ok { respond(&root, &req) } else { status(StatusCode::FORBIDDEN) })
+    });
 }
 
 #[cfg(test)]
@@ -878,6 +938,32 @@ mod tests {
         for m in bad {
             assert!(check_manifest(&m).is_err(), "{m}");
         }
+    }
+
+    #[test]
+    fn von_hand_kopiertes_laeuft_nicht() {
+        let t = crate::test_util::Tmp::new("plugins-approved");
+        let dir = t.join("plugins").join("a");
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |m: &str| std::fs::write(dir.join("manifest.json"), m).unwrap();
+        write(r#"{"id":"a"}"#);
+        assert!(approved(&dir), "ohne Code braucht es keine Frage");
+        let code = r#"{"id":"a","main":"m.js"}"#;
+        write(code);
+        std::fs::write(dir.join("m.js"), "1").unwrap();
+        // Auch mit mitkopierten Stempeldateien.
+        std::fs::write(dir.join(STAMP), "1").unwrap();
+        std::fs::write(dir.join(SOURCE), "x").unwrap();
+        assert!(!approved(&dir));
+        record(&t, "b", Some("x".into())).unwrap();
+        record(&t, "a", Some(rev(&dir, code))).unwrap();
+        assert!(approved(&dir));
+        record(&t, "a", None).unwrap();
+        assert!(!approved(&dir), "entfernt");
+        assert_eq!(crate::plugin_proc::load::<BTreeMap<String, String>>(&t.join(APPROVED)).len(), 1);
+        record(&t, "a", Some(rev(&dir, code))).unwrap();
+        std::fs::write(dir.join("m.js"), "anderer Code").unwrap();
+        assert!(!approved(&dir), "ueberschrieben");
     }
 
     #[test]

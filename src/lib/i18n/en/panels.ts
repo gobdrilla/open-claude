@@ -327,8 +327,8 @@ export default {
   "{name} einschalten": "Enable {name}",
   "Eigene Erweiterungen": "Own extensions",
   Erweiterungsordner: "Extensions folder",
-  "Je Erweiterung ein Ordner mit manifest.json. Neue sind erst aus und lassen sich oben einschalten.":
-    "One folder with manifest.json per extension. New ones start disabled and can be enabled above.",
+  "Hier liegen die installierten. Von Hand Hineinkopieren reicht nicht: eigene über „Aus Ordner installieren“ oder „Aus Ordner entwickeln“ hinzufügen.":
+    "Installed extensions live here. Copying a folder in by hand is not enough: add your own with “Install from folder” or “Develop from folder”.",
   "Ordner öffnen": "Open folder",
   "Aus Ordner installieren": "Install from folder",
   "Ordner mit manifest.json, bei Erweiterungen mit Code samt gebautem Modul. Neue sind erst aus.":

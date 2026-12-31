@@ -140,7 +140,7 @@ function entry(key: string, source: Entry["source"], text: string, dir?: string)
   const r = parsePluginManifest(text);
   if ("error" in r) return { key, source, dir, error: r.error, warnings: [] };
   // Code kommt nur aus dem App-Build oder ueber plugin:// aus dem Plugin-Ordner; das v1-Verzeichnis bleibt deklarativ.
-  if (source === "user" && r.manifest.main) return { key, source, dir, error: t("Erweiterungen mit Code werden noch nicht unterstützt"), warnings: [] };
+  if (source === "user" && r.manifest.main) return { key, source, dir, error: t("Code läuft nicht aus dem alten Ordner extensions/. Diesen Ordner über „Aus Ordner installieren“ hinzufügen."), warnings: [] };
   return { key, source, dir, manifest: source === "builtin" ? translated(r.manifest) : r.manifest, warnings: r.warnings };
 }
 

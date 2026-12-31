@@ -41,6 +41,8 @@ export default {
   "Manifest ungültig: kein JSON-Objekt": "Invalid manifest: not a JSON object",
   "Benötigt eine neuere Version von L'Atelier": "Requires a newer version of L'Atelier",
   "Erweiterungen mit Code werden noch nicht unterstützt": "Extensions with code are not supported yet",
+  "Code läuft nicht aus dem alten Ordner extensions/. Diesen Ordner über „Aus Ordner installieren“ hinzufügen.":
+    "Code does not run from the old extensions/ folder. Add this folder with “Install from folder”.",
   "manifestVersion muss 1 sein": "manifestVersion must be 1",
   "contributes muss ein Objekt sein": "contributes must be an object",
   // plugins/manifest.ts (API v2)

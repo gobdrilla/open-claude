@@ -49,10 +49,10 @@ fn scan(dir: &Path) -> Vec<ExtFile> {
         .collect()
 }
 
-/// Folder for user extensions, created on demand (for "Ordner öffnen").
+/// Folder of the installed extensions, created on demand (for "Ordner öffnen"). Not the v1 folder `root`, which is only read.
 #[tauri::command]
 pub async fn ext_dir(app: AppHandle) -> Result<String, String> {
-    let d = root(&app)?;
+    let d = root(&app)?.with_file_name("plugins");
     crate::git::blocking(move || {
         std::fs::create_dir_all(&d).map_err(|e| tr!("Ordner nicht anlegbar: {e}", "Cannot create folder: {e}"))?;
         Ok(d.to_string_lossy().into_owned())

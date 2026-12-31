@@ -226,7 +226,7 @@
   <SettingRow label={t("Nach Updates suchen")} description={checkMsg || t("Prüft die Git-Quellen auf neue Commits. Installiert wird nie von selbst.")}>
     <Button variant="outline" size="sm" disabled={exts.checking || !Object.keys(exts.pins).length} onclick={search}>{exts.checking ? t("Suche …") : t("Nach Updates suchen")}</Button>
   </SettingRow>
-  <SettingRow label={t("Erweiterungsordner")} description={t("Je Erweiterung ein Ordner mit manifest.json. Neue sind erst aus und lassen sich oben einschalten.")}>
+  <SettingRow label={t("Erweiterungsordner")} description={t("Hier liegen die installierten. Von Hand Hineinkopieren reicht nicht: eigene über „Aus Ordner installieren“ oder „Aus Ordner entwickeln“ hinzufügen.")}>
     <div class="flex items-center gap-2">
       <RefreshButton loading={exts.scanning} onclick={rescan} />
       <Button variant="outline" size="sm" onclick={openDir}>{t("Ordner öffnen")}</Button>
