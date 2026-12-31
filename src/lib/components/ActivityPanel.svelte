@@ -180,6 +180,8 @@
   const fileName = (m: Img) => (m.kind === "file" || m.kind === "read" ? m.label.split(/[\\/]/).pop() || m.label : m.label);
 
   let busy = false;
+  // Nach dem Unmount wirft jedes Lesen der Props (die Seite hat keine Sitzung mehr): nach einem await erst hier fragen.
+  let gone = false;
   async function poll() {
     if (busy || document.visibilityState !== "visible") return;
     busy = true;
@@ -187,6 +189,7 @@
       i = id;
     try {
       const d = await call<Activity>("claude_activity", { cwd: c, id: i });
+      if (gone) return;
       // Halb geschriebene Datei liefert null: letzten Wert behalten.
       if (c === cwd && i === id) (data = d), (panel = d.panel ?? panel), (now = Date.now()), (error = "");
       // Uebernommene Einfuegungen freigeben, sonst sammeln sich Blob-URLs bis zum Schliessen des Terminals.
@@ -197,7 +200,7 @@
       if (focus && (!log || focused?.a.state === "running")) loadLog();
       if (tab === "work") loadTemplates();
     } catch (e) {
-      if (c === cwd && i === id) error = String(e);
+      if (!gone && c === cwd && i === id) error = String(e);
     } finally {
       busy = false;
     }
@@ -205,7 +208,7 @@
 
   onMount(() => {
     const timer = setInterval(poll, 1500);
-    return () => clearInterval(timer);
+    return () => ((gone = true), clearInterval(timer));
   });
 
   $effect(() => {
@@ -226,12 +229,13 @@
   });
 
   async function loadTemplates() {
+    if (gone) return;
     const c = cwd;
     try {
       const l = await call<WfFile[]>("workflows_list", { cwd: c });
-      if (c === cwd) (templates = l), (tplError = "");
+      if (!gone && c === cwd) (templates = l), (tplError = "");
     } catch (e) {
-      if (c === cwd) tplError = String(e);
+      if (!gone && c === cwd) tplError = String(e);
     }
   }
   $effect(() => {
@@ -256,9 +260,10 @@
     wfOpen = true;
   }
   async function deleteTemplate(f: WfFile, name: string) {
+    const c = cwd;
     if (!(await confirm(t("Vorlage „{name}“ löschen?", { name }), t("Löschen")))) return;
     try {
-      await invoke("workflows_delete", { cwd, scope: f.scope, file: f.file });
+      await invoke("workflows_delete", { cwd: c, scope: f.scope, file: f.file });
       loadTemplates();
     } catch (e) {
       tplError = String(e);
@@ -267,8 +272,9 @@
   // Ohne Enter: Args dahinter tippen, dann selbst abschicken; startet nie versehentlich einen teuren Lauf
   // Wartet claude auf eine Freigabe, waere der Text dort die Antwort.
   const startTemplate = async (f: WfFile) => {
-    if (await blocked(id)) return void (tplError = t("Claude wartet auf Freigabe"));
-    await ptyWrite(id, t("Fuehre den Workflow mit dem Workflow-Tool aus, scriptPath: {path}. Args: ", { path: JSON.stringify(f.path) })).catch((e) => (tplError = String(e)));
+    const i = id;
+    if (await blocked(i)) return void (tplError = t("Claude wartet auf Freigabe"));
+    await ptyWrite(i, t("Fuehre den Workflow mit dem Workflow-Tool aus, scriptPath: {path}. Args: ", { path: JSON.stringify(f.path) })).catch((e) => (tplError = String(e)));
   };
 
   // Agent-Tool-Agents als Pseudo-Run mit id "": gleiche Liste und Zeitleiste wie Workflow-Agents
@@ -326,19 +332,20 @@
   // shortcut: Suche nach dem Anfang der ersten Zeile, bei gleich beginnenden Prompts weiter mit n/N.
   async function jump(p: Prompt) {
     const q = p.text.split("\n")[0].slice(0, 30).trim();
+    const i = id;
     const wait = () => new Promise((r) => setTimeout(r, 150));
-    const open = () => screens.get(id)?.().includes("Showing detailed transcript") ?? false;
+    const open = () => screens.get(i)?.().includes("Showing detailed transcript") ?? false;
     actionError = "";
     try {
       if (!open()) {
-        await invoke("pty_write", { id, data: "\x0f" });
+        await invoke("pty_write", { id: i, data: "\x0f" });
         // Bis 1,5 s auf den Bildschirmwechsel warten, die Ausgabe kommt asynchron ins xterm.
-        for (let i = 0; i < 10 && !open(); i++) await wait();
+        for (let n = 0; n < 10 && !open(); n++) await wait();
         if (!open()) return void (actionError = t("Transkript-Ansicht von claude ließ sich nicht öffnen."));
       }
-      await invoke("pty_write", { id, data: "/" });
+      await invoke("pty_write", { id: i, data: "/" });
       await wait();
-      await invoke("pty_write", { id, data: q + "\r" });
+      await invoke("pty_write", { id: i, data: q + "\r" });
     } catch (e) {
       actionError = String(e);
     }
