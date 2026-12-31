@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closePanel, defaultLayout, filePanel, groupOf, groups, mainGroup, openPanel, panels, splitAt, type Edge, type Node } from "./dock.ts";
+import { closePanel, defaultLayout, filePanel, groupOf, groups, mainGroup, openPanel, panels, restore, splitAt, type Edge, type Node } from "./dock.ts";
 import {
   activitySide,
   openLayouts,
@@ -230,6 +230,17 @@ test("adopt: Bestand nur stempeln, gleiche Vorlage laesst den Baum, neue baut um
   assert.equal(adopt(tree, std, first.applied).tree, tree);
   assert.equal(panels(adopt(tree, std, "").tree)[0], "files");
   assert.deepEqual(adopt(defaultLayout(), std, "").tree, defaultLayout(), "neues Projekt unter Standard: wie bisher");
+});
+
+test("Fremde Layouts: absurde Groessen und Prototyp-Namen richten nichts an", () => {
+  const evil = parsed({
+    editor: { kind: "split", axis: "x", children: [g("a", ["files", "__proto__"]), g("b", [], true)], sizes: [1e308, 1e308] },
+    git: x(g("a", ["git.sidebar", "toString"]), g("b", ["git.changes", "__defineGetter__"], true)),
+  });
+  const set = setOf(evil, "x");
+  assert.ok(!panels(set.git).some((p) => p in {}) && !panels(set.editor).some((p) => p in {}));
+  const tree = apply(set.editor, openPanel(defaultLayout(), filePanel("a.ts")));
+  assert.ok(panels(restore(JSON.stringify(tree)).layout).includes(filePanel("a.ts")), "offene Datei uebersteht den Neustart");
 });
 
 test("moves: nur Ziele, die die Anordnung aendern, jedes Ergebnis einmal", () => {

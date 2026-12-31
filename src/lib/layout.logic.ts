@@ -70,6 +70,7 @@ const allowed = (view: View, p: PanelId) =>
   p.length <= 200 &&
   !panelPath(p) &&
   !p.startsWith("file:") &&
+  !(p in {}) && // "__proto__", "toString": traefen in Nachschlage-Objekten den Prototyp
   (view === "editor" || !p.startsWith("plugin:")) &&
   !VIEWS.some((v) => v !== view && PANELS[v].includes(p));
 
@@ -171,12 +172,14 @@ export function apply(template: Node, tree: Node): Node {
 /**
  * Editor-Baum eines Projekts an seine Vorlage angleichen. `applied` = Stempel der zuletzt angewandten Vorlage:
  * null = Bestandsdaten: unter Standard oder dem daraus uebernommenen Layout (migrate) gilt der Baum und wird nur gestempelt.
- * Gestempelt wird die Vorlage selbst, nicht `rev`, damit fremde Layout-Aenderungen nichts umbauen.
+ * Gestempelt wird die Vorlage selbst, nicht `rev`, damit fremde Layout-Aenderungen nichts umbauen. Gerundet, weil
+ * Groessen beim Neuladen in der letzten Stelle wandern koennen.
  */
 export function adopt(tree: Node, template: Node, applied: string | null): { tree: Node; applied: string } {
-  const stamp = JSON.stringify(template);
+  const stampOf = (n: Node) => JSON.stringify(n, (_, v) => (typeof v === "number" ? Math.round(v * 1e4) / 1e4 : v));
+  const stamp = stampOf(template);
   const same = () => JSON.stringify(places(parseView(tree, "editor", []))) === JSON.stringify(places(template));
-  const keep = applied === stamp || (applied === null && (stamp === JSON.stringify(standardSet().editor) || same()));
+  const keep = applied === stamp || (applied === null && (stamp === stampOf(standardSet().editor) || same()));
   return { tree: keep ? tree : apply(template, tree), applied: stamp };
 }
 
@@ -198,6 +201,13 @@ function settle(tree: Node, view: View): Node {
     for (const p of rest) out = moveTab(out, p, id, Infinity);
   }
   return out;
+}
+
+/** Winzige Anteile anheben: aus 1e308 oder 5e-324 wird beim Normieren 0, daraus spaeter NaN, und der Baum waere verloren. */
+function sane(n: Node): void {
+  if (n.kind === "group") return;
+  n.sizes = n.sizes.map((s) => (s >= 0.005 ? s : 0.01));
+  n.children.forEach(sane);
 }
 
 /** Ein Ansichtsbaum aus fremden Daten: kaputt = Standard, Fehlendes an den Standardplatz. */
@@ -223,6 +233,7 @@ function parseView(raw: unknown, view: View, hidden: PanelId[]): Node {
     g.tabs = g.tabs.map((p) => panelPath(p)!);
     g.active = g.active && panelPath(g.active);
   }
+  sane(tree);
   tree = settle(visible(tree, (p) => allowed(view, p)), view);
   const front = groups(tree).flatMap((g) => g.active ?? []);
   for (const p of PANELS[view]) if (!hidden.includes(p) && !groupOf(tree, p)) tree = insertLike(tree, std, p);

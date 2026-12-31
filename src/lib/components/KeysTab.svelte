@@ -73,7 +73,9 @@
   async function write(expected: string) {
     const draft = keys.draft!;
     // Zeilenenden der Datei behalten (die Textarea kennt nur LF).
-    await invoke("keys_write", { text: expected.includes("\r\n") ? draft.replace(/\n/g, "\r\n") : draft, expected });
+    const text = expected.includes("\r\n") ? draft.replace(/\n/g, "\r\n") : draft;
+    await invoke("keys_write", { text, expected });
+    keys.base = text; // inzwischen Weitergetipptes beruht jetzt darauf
     if (keys.draft === draft) keys.draft = null;
   }
 
@@ -121,7 +123,7 @@
         <div class="min-w-0 flex-1">
           <p>{r.name}</p>
           <p class="text-muted-foreground truncate font-mono text-meta">{r.id}</p>
-          {#each r.notes as n (n)}<p class="text-warning text-meta">{n}</p>{/each}
+          {#each new Set(r.notes) as n (n)}<p class="text-warning text-meta">{n}</p>{/each}
         </div>
         <div class="flex max-w-56 flex-wrap justify-end gap-1">
           {#each r.keys as k, i (i)}<Badge variant="secondary" class="font-mono">{k}</Badge>{:else}<span class="text-muted-foreground">—</span>{/each}

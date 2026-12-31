@@ -261,7 +261,8 @@ export function editor(repo: string): RepoEditor {
       });
       // Laeuft noch vor dem ersten Zeichnen (Microtask), sind die Layouts da: kein sichtbarer Sprung.
       $effect(() => {
-        if (!layouts.loaded) return;
+        // Bei problem ist Standard nur ein Platzhalter und darf die Anordnung des Projekts nicht ersetzen.
+        if (!layouts.loaded || layouts.problem) return;
         // Nur auf die Layouts hoeren, nicht auf den Baum.
         void layouts.current;
         untrack(() => {
