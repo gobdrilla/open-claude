@@ -138,6 +138,8 @@
     if (!ready || !host) return;
     const parent = host;
     const key = snapKey(repo, path);
+    // Fuer nach dem Abbau: dann sind die Props evtl. schon weg (Projekt geschlossen).
+    const [r, p] = [repo, path];
     const snap = untrack(() => snapshots.get(key));
     const v = untrack(() => {
       const state = snap?.state ?? fresh(f!.text);
@@ -164,7 +166,7 @@
       snapshots.set(key, { state: v.state, scroll: v.dom.isConnected ? v.scrollSnapshot() : (scroll ?? v.scrollSnapshot()) });
       // Geschlossene/umbenannte Dateien hinterlassen nichts. Erst danach pruefen: im Abbau liefert Svelte noch die alten Werte. peek statt
       // editor: nach drop() darf nichts neu entstehen.
-      queueMicrotask(() => peek(repo)?.files[path] || snapshots.delete(key));
+      queueMicrotask(() => peek(r)?.files[p] || snapshots.delete(key));
       untrackView(key);
       v.destroy();
       view = undefined;
