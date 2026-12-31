@@ -12,6 +12,9 @@
   import { MODES } from "$lib/claudemode";
   import { typeCommand } from "$lib/claudecmd";
   import { t } from "$lib/i18n";
+  import { withKey } from "$lib/keys.svelte";
+
+  const mac = navigator.userAgent.includes("Mac");
 
   // Steuert claude im Terminal: Slash-Commands gehen ueber die atelier-Mod (claude_command), der Modus per Umschalt+Tab.
   // mode: aus der Terminal-Fusszeile (Terminal.svelte), undefined bis claude sie zeigt
@@ -38,7 +41,8 @@
     side: boolean;
     ontoggleside: () => void;
     share?: { on: boolean; guests: number; open: () => void };
-    onnew?: () => void;
+    /** now: Strg/Cmd+Klick, ohne Projektwahl im selben Projekt. */
+    onnew?: (now: boolean) => void;
     onskills?: () => void;
     onsettings: () => void;
     /** Restart claude in this mode with --resume (modes with a start flag, see RESTART). */
@@ -193,7 +197,12 @@
       ><WorkflowIcon class="size-3.5" /> <span class="max-lg:hidden">{t("Aktivität")}</span></Button
     >
     {#if onnew}
-      <Button variant="quiet" size="xs" class="gap-1.5" onclick={onnew} title={t("Weitere Claude-Sitzung im selben Projekt")}
+      <Button
+        variant="quiet"
+        size="xs"
+        class="gap-1.5"
+        onclick={(e: MouseEvent) => onnew(mac ? e.metaKey : e.ctrlKey)}
+        title={`${withKey(t("Neue Claude-Sitzung"), "session.new")} · ${t("{mod}+Klick: gleich im selben Projekt", { mod: mac ? "⌘" : t("Strg") })}`}
         ><PlusIcon class="size-3.5" /> <span class="max-lg:hidden">{t("Sitzung")}</span></Button
       >
     {/if}

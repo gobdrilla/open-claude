@@ -160,7 +160,6 @@ export default {
   Teilen: "Share",
   "Aktivität: Sitzung, Workflows und Bilder": "Activity: session, workflows and images",
   Aktivität: "Activity",
-  "Weitere Claude-Sitzung im selben Projekt": "Another Claude session in the same project",
   "Claude-Einstellungen": "Claude settings",
   Einstellungen: "Settings",
 

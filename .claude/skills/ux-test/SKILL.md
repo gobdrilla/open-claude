@@ -98,7 +98,8 @@ Kriterien überall: nichts abgeschnitten, überlappend oder aus dem Rahmen; einz
   - Arbeit: Abschnitte Vorlagen, Workflows, Agents, jeweils mit Zähler und einklappbar (einmal zu- und wieder aufklappen); „Details“ öffnet die Workflow-Großansicht.
   - Bilder: Kacheln, Badge „Datei“ bei Bildern von der Platte, Klick zeigt das Bild groß.
   - Unten das Feld „Nebenfrage an Claude“ mit „Fragen“.
-- [ ] Zweite Sitzung (+ Sitzung): zweiter Tab oben; Rechtsklick auf einen Tab → „Sitzung beenden …“.
+- [ ] „+ Sitzung“ (oder Strg+Umschalt+T): Projektwahl, jetziges Projekt vorne mit „aktuell“; Enter startet dort, Suche findet andere, Esc gibt den Fokus zurück. Strg+Klick startet ohne Wahl. *(schmal)*
+- [ ] Zweite Sitzung: zweiter Tab oben; Rechtsklick auf einen Tab → „Sitzung beenden …“.
 
 **Git-Ansicht** (Strg+3)
 - [ ] Kopfzeile: Repo-Kachel mit Branch, Fetch, nur **eine** gefüllte Hauptaktion (Pull oder Push) mit Zähler, Stash, Branch; rechts Dateimanager, ↻, Konto. *(schmal: Branch-Name bleibt sichtbar)*

@@ -63,6 +63,8 @@ suchbar (`rust`).
 | `Strg` + `N` | Repo klonen |
 | `Strg` + `Shift` + `N` | Neues Repo anlegen |
 | `Strg` + `T` | Claude ohne Projekt starten (im Home-Ordner) |
+| `Strg` + `Shift` + `Enter` | Neue Sitzung im gewählten Projekt, auch wenn schon eine läuft |
+| `Strg` + `Shift` + `T` | Neue Sitzung: Projekt wählen (in jeder Ansicht) |
 | `Strg` + `K` | Suche fokussieren |
 | `Strg` + `P` | Projekt anpinnen |
 | `Strg` + `E` | Ordner im Explorer öffnen |
@@ -80,6 +82,7 @@ Im Terminal gehen alle Tasten an die Shell, außer:
 | `Alt` + `G` | Git-Ansicht des Projekts |
 | `Alt` + `E` | Ordner im Explorer öffnen |
 | `Strg` + `Shift` + `E` | Editor öffnen |
+| `Strg` + `Shift` + `T` | Neue Sitzung: Projekt wählen |
 | `Strg` + `Shift` + `C` | Auswahl kopieren |
 | `Strg` + `V` | Einfügen |
 
@@ -95,8 +98,11 @@ später wechselt `Strg` + `O` ihn. Einstellungen, Pins und der Repo-Cache liegen
 im App-Datenordner `com.marlonschmitz.openclaude` (Windows `%APPDATA%`, macOS
 `~/Library/Application Support`, Linux `~/.local/share`).
 
-Pro Projekt läuft höchstens eine Sitzung. Erneutes Starten springt zur offenen Sitzung,
-laufende Sitzungen sind in der Liste markiert. Beenden (Titelleiste oder das X am Badge *läuft*)
+Erneutes Öffnen eines Projekts springt zur offenen Sitzung, laufende Sitzungen sind in der Liste
+markiert. Weitere Sitzungen: *+ Sitzung* über dem Terminal (oder `Strg` + `Shift` + `T`) öffnet die
+Projektwahl mit dem jetzigen Projekt vorne, also Klick und `⏎` für dasselbe Projekt; `Strg` + Klick
+(macOS `Cmd`) startet dort sofort. In der Liste dasselbe mit `Strg` + `Shift` + `⏎` oder *Neue Sitzung*
+im Kontextmenü. Beenden (Titelleiste oder das X am Badge *läuft*)
 fragt vorher nach. Das Terminal startet erst `claude`, danach bleibt eine Shell offen: unter macOS
 und Linux die Login-Shell aus `$SHELL`, unter Windows die eigene Shell `ocui-sh`, die neben der App
 liegt. Fehlt sie, nimmt die App Git-Bash, `pwsh` oder `cmd`.

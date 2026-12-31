@@ -329,9 +329,12 @@
     const cmd = pageCmd(e, "global");
     const n = ["view.claude", "view.editor", "view.git"].indexOf(cmd ?? "");
     const files = cmd === "project.reveal";
-    if ((n < 0 && !files) || overlayOpen()) return;
+    const fresh = cmd === "session.new";
+    if ((n < 0 && !files && !fresh) || overlayOpen()) return;
     e.preventDefault();
     e.stopPropagation();
+    // Gaeste haben keine eigenen Sitzungen zu starten (kein Knopf); die Taste geht trotzdem nicht an den Host.
+    if (fresh) return void (sessions.activeSession?.guest || (dialogs.newSession = true));
     // On the start page: the selected project.
     const repo = nav.view === "list" ? list?.selectedRepo() : nav.viewRepo;
     if (files) return void (repo?.path && reveal(repo));

@@ -4,14 +4,15 @@
   import { untrack } from "svelte";
   import ActivityPanel from "$lib/components/ActivityPanel.svelte";
   import ClaudeBar from "$lib/components/ClaudeBar.svelte";
+  import { dialogs } from "$lib/components/shell/AppDialogs.svelte";
   import Splitter, { stored } from "$lib/components/Splitter.svelte";
   import Terminal from "$lib/components/Terminal.svelte";
   import { open as openFile } from "$lib/editor.svelte";
   import { activitySide } from "$lib/layout.logic";
   import { effective } from "$lib/layouts.svelte";
-  import { closeSession, launch, launchGroup, nav, openEdit, openSessionTab } from "$lib/nav.svelte";
+  import { closeSession, launchSame, nav, openEdit, openSessionTab } from "$lib/nav.svelte";
   import { pasted } from "$lib/pasteimg.svelte";
-  import { isFree, projects } from "$lib/projects.svelte";
+  import { isFree } from "$lib/projects.svelte";
   import { restartSession, resumeSession, sessions } from "$lib/sessions.svelte";
   import { shares } from "$lib/share.svelte";
 
@@ -43,7 +44,6 @@
 <div data-ui="claude" class="flex min-h-0 flex-1 flex-col {nav.view === 'term' ? '' : 'hidden'}">
   {#if activeSession}
     {@const s = activeSession}
-    {@const g = s.group ? projects.repoGroups.find((x) => x.name === s.group) : undefined}
     <ClaudeBar
       id={s.id}
       mode={sessions.modes[s.id]}
@@ -52,7 +52,7 @@
       {side}
       ontoggleside={toggleSide}
       share={s.guest ? undefined : { on: !!shares[s.id], guests: shares[s.id]?.guests ?? 0, open: onshare }}
-      onnew={s.guest ? undefined : s.group ? g && (() => launchGroup(g, true)) : () => launch(s.repo, true)}
+      onnew={s.guest ? undefined : (now) => (now ? launchSame() : (dialogs.newSession = true))}
       onskills={s.group || s.guest || isFree(s.repo) ? undefined : onskills}
       {onsettings}
       onrestart={s.guest ? undefined : (m) => restartSession(s.id, m)}

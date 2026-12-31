@@ -21,6 +21,7 @@
     accounts: false,
     clone: false,
     create: false,
+    newSession: false,
   });
   export const gitAccounts = $state({ list: [] as Account[] });
 
@@ -28,7 +29,7 @@
   export const dialogOpen = () =>
     dialogs.clone || dialogs.create || dialogs.accounts || dialogs.share || dialogs.join || dialogs.claude || dialogs.setup || dialogs.root ||
     dialogs.profiles || dialogs.skills || dialogs.claudeAccounts || dialogs.settings || !!confirming.q || ide.diffs.length > 0 ||
-    !!pluginUi.prompt || !!pluginUi.pick;
+    !!pluginUi.prompt || !!pluginUi.pick || dialogs.newSession;
 
   // Nie ein Dialog ueber einem Dialog: ein Unterdialog (Konten, Profile, Hilfe …) ersetzt den aufrufenden und
   // gibt beim Schliessen an ihn zurueck, wie eine Unterseite.
@@ -53,6 +54,7 @@
   import IdeDiff from "$lib/components/IdeDiff.svelte";
   import JoinDialog from "$lib/components/JoinDialog.svelte";
   import RootDialog from "$lib/components/RootDialog.svelte";
+  import SessionPicker from "$lib/components/SessionPicker.svelte";
   import ShareDialog from "$lib/components/ShareDialog.svelte";
   import HelpDialog from "$lib/components/shell/HelpDialog.svelte";
   import ProfilesDialog from "$lib/components/skills/ProfilesDialog.svelte";
@@ -95,6 +97,7 @@
 <RootDialog open={dialogs.setup || dialogs.root} first={dialogs.setup} root={projects.root} onchoose={chooseRoot} onclose={() => (dialogs.root = false)} />
 
 <HelpDialog bind:open={dialogs.help} {mac} {mod} />
+<SessionPicker bind:open={dialogs.newSession} />
 <ClaudeSettingsDialog bind:open={dialogs.claude} />
 <ClaudeAccountsDialog bind:open={dialogs.claudeAccounts} running={sessions.list.length} />
 {#if activeSession && !activeSession.guest}<ShareDialog bind:open={dialogs.share} id={activeSession.id} cwd={activeSession.repo.path} />{/if}

@@ -1,6 +1,7 @@
 // Projektliste samt Dev-Ordner, Pins und Gruppen; geladen wird in der Startreihenfolge von +page.svelte.
 import { invoke } from "@tauri-apps/api/core";
 import type { RepoGroup } from "./components/GroupDialog.svelte";
+import { split } from "./projectlist.logic.ts";
 import { settings } from "./settings.ts";
 
 export type Repo = {
@@ -27,11 +28,7 @@ export const projects = $state({
   fromCache: false,
 });
 
-/** Repo-Pfad in Ordner + Name trennen. */
-export function split(rel: string): [string, string] {
-  const i = Math.max(rel.lastIndexOf("/"), rel.lastIndexOf("\\"));
-  return i < 0 ? ["", rel] : [rel.slice(0, i), rel.slice(i + 1)];
-}
+export { split };
 
 export const isFree = (repo?: Repo) => repo?.rel === "~" && !repo.branch;
 

@@ -38,10 +38,22 @@ export const nav = new Nav();
 export const startList = { show: (_from?: string) => {} };
 
 /** Claude ohne Projekt: laeuft im Home-Ordner, ohne Git. */
-export async function launchFree() {
+export async function launchFree(neu = false) {
   const path = await homeDir();
-  launch({ path, rel: "~", branch: "", last_commit: "", langs: [] });
+  await launch({ path, rel: "~", branch: "", last_commit: "", langs: [] }, neu);
 }
+
+/** Das Projekt der offenen Ansicht: Gruppe oder Repo; leer auf der Startseite und ohne Projekt. */
+export function currentTarget(): { group?: RepoGroup; repo?: Repo } {
+  const s = sessions.activeSession ?? (nav.groupRepos.length ? sessions.list.find((x) => x.id === nav.groupFrom) : undefined);
+  const group = s?.group ? projects.repoGroups.find((g) => g.name === s.group) : undefined;
+  if (group) return { group };
+  const repo = s?.repo ?? nav.viewRepo;
+  return repo && !isFree(repo) ? { repo } : {};
+}
+
+/** Weitere Sitzung in genau diesem Projekt; ohne Projekt eine weitere freie. */
+export const launchSame = ({ group, repo } = currentTarget()) => (group ? launchGroup(group, true) : repo ? launch(repo, true) : launchFree(true));
 
 /** Offene Session des Projekts zeigen, sonst eine neue starten. */
 /** neu: weitere Sitzung im selben Projekt statt zur offenen zu wechseln. */

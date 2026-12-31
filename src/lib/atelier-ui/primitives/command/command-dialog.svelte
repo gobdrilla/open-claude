@@ -13,12 +13,14 @@
 		description = "Search for a command to run...",
 		showCloseButton = false,
 		portalProps,
+		onCloseAutoFocus,
 		children,
 		class: className,
 		...restProps
 	}: WithoutChildrenOrChild<DialogPrimitive.RootProps> &
 		WithoutChildrenOrChild<CommandPrimitive.RootProps> & {
 			portalProps?: DialogPrimitive.PortalProps;
+			onCloseAutoFocus?: (e: Event) => void;
 			children: Snippet;
 			title?: string;
 			description?: string;
@@ -37,6 +39,7 @@
 		align="top"
 		{showCloseButton}
 		{portalProps}
+		{onCloseAutoFocus}
 	>
 		<Command {...restProps} bind:value bind:ref {children} />
 	</Dialog.Content>

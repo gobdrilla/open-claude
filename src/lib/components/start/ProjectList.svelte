@@ -51,6 +51,7 @@
   import { FILES_APP } from "$lib/editor.logic";
   import { keyText, withKey } from "$lib/keys.svelte";
   import { fuzzy } from "$lib/fuzzy";
+  import { listGroups } from "$lib/projectlist.logic";
   import { git, forge } from "$lib/git";
   import { dropGit } from "$lib/gitstore.svelte";
   import { LOCALE, t } from "$lib/i18n";
@@ -127,59 +128,10 @@
   let groupEdit = $state<{ orig: string | null; g: RepoGroup } | null>(null);
   let trash = $state<ReturnType<typeof TrashDialog>>();
 
-  const hits = $derived.by(() => {
-    const q = query.trim();
-    return projects.repos
-      .map((repo) => {
-        const [dir, name] = split(repo.rel);
-        // Name zaehlt doppelt: wer "backend" tippt, meint das Projekt, nicht den Ordner.
-        const onName = fuzzy(name, q);
-        const onPath = fuzzy(repo.rel, q);
-        // "rust" oder "c#" tippen soll die passenden Projekte zeigen, aber nie vor Namenstreffern.
-        const onLang = q.length > 1 ? fuzzy([repo.kind, ...(repo.langs ?? [])].filter(Boolean).join(" "), q) : null;
-        if (!onName && !onPath && !onLang) return null;
-        return {
-          repo,
-          dir,
-          name,
-          marks: onName?.hits ?? [],
-          score: Math.max(
-            (onName?.score ?? -99) * 2,
-            onPath?.score ?? -99,
-            (onLang?.score ?? -99) - 10,
-          ),
-        };
-      })
-      .filter((m) => m !== null)
-      .sort((a, b) => (q ? b.score - a.score : a.repo.rel.localeCompare(b.repo.rel)));
-  });
-
   // Only by name: a member match would put the group on top and Enter would launch it instead of the project.
   const shownGroups = $derived(query.trim() ? projects.repoGroups.filter((g) => fuzzy(g.name, query.trim())) : projects.repoGroups);
 
-  /** Angepinntes zuerst, dann Laufendes, sonst nach Ordner gruppiert — bei Suche eine Liste nach Relevanz. */
-  const groups = $derived.by(() => {
-    // Laufende Sessions oben, sonst bleibt die Reihenfolge (sort ist stabil).
-    const pinned = hits
-      .filter((h) => projects.pins.includes(h.repo.path))
-      .sort((a, b) => +sessions.running.has(b.repo.path) - +sessions.running.has(a.repo.path));
-    const live = hits.filter((h) => !projects.pins.includes(h.repo.path) && sessions.running.has(h.repo.path));
-    const rest = hits.filter((h) => !projects.pins.includes(h.repo.path) && !sessions.running.has(h.repo.path));
-    const head = [
-      ...(pinned.length ? [{ heading: t("Angepinnt"), items: pinned }] : []),
-      ...(live.length ? [{ heading: t("Aktiv"), items: live }] : []),
-    ];
-
-    if (query.trim()) return [...head, { heading: "", items: rest }];
-
-    const by = new Map<string, typeof hits>();
-    for (const h of rest) {
-      // Einzelprojekte liegen ausserhalb des Dev-Ordners, ihr Pfad sagt dort nichts
-      const top = projects.extra.includes(h.repo.path) ? t("Einzeln hinzugefügt") : h.dir.split(/[\\/]/)[0] || t("Direkt im Ordner");
-      (by.get(top) ?? by.set(top, []).get(top)!).push(h);
-    }
-    return [...head, ...[...by].map(([heading, items]) => ({ heading, items }))];
-  });
+  const groups = $derived(listGroups(projects.repos, query, { pins: projects.pins, extra: projects.extra, running: sessions.running }));
 
   const flat = $derived(groups.flatMap((g) => g.items));
   // Gruppe markiert: kein Projekt, sonst wirkten Strg+P/G/E aufs erste Repo
@@ -324,6 +276,11 @@
       onclone();
     } else if (cmd === "start.free") {
       launchFree();
+    } else if (cmd === "start.new") {
+      // Wie Enter auf der Zeile, nur immer eine neue Sitzung; eine markierte Gruppe zaehlt mit.
+      const g = shownGroups.find((g) => selected === `group:${g.name}`);
+      if (g) launchGroup(g, true);
+      else if (current) launch(current.repo, true);
     } else if (e.key === "Escape") {
       if (query) query = "";
       else onclose();
@@ -351,6 +308,8 @@
   bind:value={selected}
   loop
   onkeydown={(e) => {
+    // Sonst oeffnete die Liste die Zeile wie bei Enter; die Aktion selbst kommt aus handleKey.
+    if (keyCmd(e, "list") === "start.new") e.preventDefault();
     if (/^(Arrow(Up|Down)|Home|End|Page(Up|Down))$/.test(e.key)) navigated = true;
   }}
   class="flex-1 rounded-none! bg-transparent p-0 {nav.view !== 'list' ? 'hidden!' : ''}"
@@ -373,7 +332,7 @@
         variant="ghost"
         size="sm"
         class="gap-1.5 {sessions.list.some((s) => isFree(s.repo)) ? 'text-primary' : ''}"
-        onclick={launchFree}
+        onclick={() => launchFree()}
         title={withKey(t("Claude im Home-Ordner starten, ohne Git"), "start.free")}><TerminalIcon class="size-3.5" /> {t("Claude ohne Projekt")}</Button
       >
       <DropdownMenu.Root>
@@ -624,9 +583,7 @@
                   class={cn(menuContent, "min-w-52 rounded-lg shadow-lg")}
                 >
                   {@render repoItem(sessions.running.has(item.repo.path) ? t("Zur Claude-Sitzung") : t("Claude starten"), keyText("view.claude"), () => launch(item.repo))}
-                  {#if sessions.running.has(item.repo.path)}
-                    {@render repoItem(t("Weitere Claude-Sitzung"), "", () => launch(item.repo, true))}
-                  {/if}
+                  {@render repoItem(t("Neue Sitzung"), keyText("start.new"), () => launch(item.repo, true))}
                   {@render repoItem("Editor", keyText("view.editor"), () => openEdit(item.repo))}
                   {@render repoItem(t("Git-Ansicht"), keyText("view.git"), () => openGit(item.repo))}
                   <ContextMenu.Separator class={menuSeparator} />

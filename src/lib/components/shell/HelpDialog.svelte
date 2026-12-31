@@ -42,12 +42,14 @@
         [range(false, "view.claude", "view.editor", "view.git"), t("Claude / Editor / Git des Projekts (auf der Startseite: des gewählten)")],
         [key("project.reveal"), t("Projektordner im {app} öffnen", { app: FILES_APP })],
         [alt(...all("view.back").reverse()), t("Zurück zu den Projekten, Sitzung läuft weiter")],
+        [key("session.new"), t("Neue Claude-Sitzung: Projekt suchen, Enter nimmt das jetzige")],
         [alt("F1", key("help.toggle")), t("Diese Übersicht")],
         [`${mod} + + / − / 0`, t("Zoom größer / kleiner / zurücksetzen")],
         [t("{mod} + Mausrad", { mod }), t("Zoom")],
       ])}
       {@render keys(t("Startseite"), [
         [t("{enter} / Klick", { enter }), t("Claude im Projekt öffnen")],
+        [key("start.new"), t("Neue Sitzung im gewählten Projekt, auch wenn schon eine läuft")],
         ["↑ ↓", t("Projekt wählen")],
         [range(true, ...nine), t("Treffer 1 … 9 öffnen (Ziffern erscheinen, solange die Taste gedrückt ist)")],
         [key("start.search"), t("Suche fokussieren")],
@@ -60,7 +62,7 @@
         [t("Rechtsklick"), t("Weitere Aktionen, z. B. vom Gerät löschen")],
         ["Esc", t("Suche leeren, sonst schließen (bzw. ins Tray)")],
       ])}
-      {@render keys("Claude", [[mac ? "⌘ + C / ⌘ + V" : `${t("Strg")} + ${SHIFT} + C / ${t("Strg")} + V`, t("Im Terminal kopieren / einfügen")]])}
+      {@render keys("Claude", [[mac ? "⌘ + C / ⌘ + V" : `${t("Strg")} + ${SHIFT} + C / ${t("Strg")} + V`, t("Im Terminal kopieren / einfügen")], [t("{mod} + Klick auf „Sitzung“", { mod }), t("Gleich eine neue Sitzung im selben Projekt")]])}
       {@render keys("Editor", [
         [key("editor.save"), t("Datei speichern")],
         [key("editor.quickOpen"), t("Datei suchen und öffnen")],
