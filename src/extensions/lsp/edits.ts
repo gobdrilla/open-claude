@@ -1,5 +1,5 @@
 // WorkspaceEdits eines Servers anwenden: heute auf seine Bitte (workspace/applyEdit), mit 6.7 auch fuer Umbenennen und Quick-Fixes.
-import { ChangeSet, LSPPlugin, Text, type LSPClient } from "./cm.ts";
+import { ChangeSet, LSPPlugin, Text, type EditorView, type LSPClient } from "./cm.ts";
 import { ctx } from "./host.ts";
 import { t } from "./i18n.ts";
 import { editsOf, offsetAt, overlap, type FileEdit, type LspPos, type TextEdit, type WorkspaceEdit } from "./position.ts";
@@ -65,6 +65,12 @@ export async function applyWorkspaceEdit(ws: StoreWorkspace, all: FileEdit[], at
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const failed = (path: string) => new Error(t("{path} ließ sich nicht ändern", { path }));
+
+/** Auch wenn der Editor inzwischen weg ist (Tabwechsel, Absturz): ein halb angewendeter Edit darf nicht still bleiben. */
+export function report(view: EditorView, plugin: LSPPlugin, title: string, e: unknown) {
+  if (LSPPlugin.get(view) === plugin) plugin.reportError(title, e);
+  else ctx.ui.notify(`${title}: ${(e as Error)?.message ?? e}`, "error");
+}
 
 /** Antwort auf workspace/applyEdit. */
 export async function serverEdit(client: LSPClient, edit: WorkspaceEdit): Promise<{ applied: boolean; failureReason?: string }> {

@@ -9,7 +9,8 @@ import type { StoreWorkspace } from "./workspace.ts";
 type LspDiag = { range: LspRange; severity?: number; message: string; source?: string; code?: string | number };
 export type Published = { uri: string; version?: number | null; diagnostics: LspDiag[] };
 /** moved: seit der Meldung im Editor getippt; items beziehen sich auf den Text davor. */
-type Shown = { server: string; items: Diagnostic[]; moved?: { doc: Text; changes: ChangeDesc } };
+/** raw: wie vom Server, daraus bauen Server ihre Quick-Fixes. */
+type Shown = { server: string; raw: LspDiag[]; items: Diagnostic[]; moved?: { doc: Text; changes: ChangeDesc } };
 
 /** Je Datei ("<projekt>\n<pfad>"), was gerade gemeldet ist. */
 const shown = new Map<string, Shown>();
@@ -30,12 +31,13 @@ export function publish(server: string, ws: StoreWorkspace, p: Published) {
     if (!plugin || plugin.unsyncedChanges.empty) return { line: pos.line + 1, col: pos.character + 1 };
     return lineCol(plugin.view.state.doc, plugin.unsyncedChanges.mapPos(offsetAt(plugin.syncedDoc, pos)));
   };
+  const command = ws.client.serverCapabilities?.codeActionProvider ? "fix" : undefined;
   const items = p.diagnostics.map((d): Diagnostic => {
     const end = at(d.range.end);
     // Leere Quelle statt keiner: sonst stuende die ID der Erweiterung daran.
-    return { ...at(d.range.start), endLine: end.line, endCol: end.col, severity: SEV[d.severity ?? 1] ?? "error", message: d.message, source: d.source ?? "", code: d.code };
+    return { ...at(d.range.start), endLine: end.line, endCol: end.col, severity: SEV[d.severity ?? 1] ?? "error", message: d.message, source: d.source ?? "", code: d.code, command };
   });
-  shown.set(k(project, path), { server, items });
+  shown.set(k(project, path), { server, raw: p.diagnostics, items });
   ctx.editor.setDiagnostics(path, items, { project });
 }
 
@@ -79,3 +81,7 @@ export function settle(project: string, path: string, doc: Text) {
 }
 
 export const clearDiagnostics = () => shown.clear();
+
+/** Gemeldete Befunde, die die Zeilen von range beruehren. */
+export const diagnosticsAt = (project: string, path: string, { start, end }: LspRange) =>
+  (shown.get(k(project, path))?.raw ?? []).filter((d) => d.range.start.line <= end.line && d.range.end.line >= start.line);

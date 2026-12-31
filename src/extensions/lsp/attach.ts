@@ -2,6 +2,8 @@
 // zeigt, die Leiste und, solange der Server laeuft, die Anbindung des Clients. Aendert sich der Stand eines Servers, stellt refresh()
 // sie neu zusammen, auch in den Zustaenden nicht sichtbarer Tabs; Cursor, Undo-Verlauf und Faltungen gehoeren nicht dazu und bleiben.
 import type { Doc, ExtensionHandle } from "../../lib/plugins/atelier-editor";
+import { fixAtCursor } from "./actions.ts";
+import { formatOnSave } from "./format.ts";
 import { bar } from "./bar.ts";
 import * as client from "./client.ts";
 import { ViewPlugin, type EditorView, type Extension, type LSPClient, type ViewUpdate } from "./cm.ts";
@@ -102,6 +104,9 @@ export function start() {
     openAt(doc)?.ws.close(doc.path);
     unpublish(doc.project, doc.path);
   });
+  // 6.7a: Knopf am Befund, Formatieren beim Speichern.
+  ctx.commands.register("fix", fixAtCursor);
+  ctx.editor.onWillSave(formatOnSave);
 }
 
 /** Erweiterung aus. Vor den Disposables: der Abbau der Editoren danach meldet so nichts mehr. */

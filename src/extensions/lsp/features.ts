@@ -1,6 +1,8 @@
 // Was jeder angebundene Editor vom Server bekommt. Weitere Anzeige-Funktionen (6.6: Hinweise, Code Vision, Spruenge ...) und Befehle
 // (6.7: Umbenennen, Quick-Fixes, Formatieren) kommen mit in diese Liste; ihre Client-Faehigkeiten als { clientCapabilities }.
-import { hoverTooltip, LSPPlugin, serverDiagnostics, signatureHelp, type Extension, type LSPClientExtension } from "./cm.ts";
+import { actions } from "./actions.ts";
+import { renaming } from "./rename.ts";
+import { formatKeymap, hoverTooltip, keymap, LSPPlugin, serverDiagnostics, signatureHelp, type Extension, type LSPClientExtension } from "./cm.ts";
 import { breadcrumbs } from "./breadcrumbs.ts";
 import { codeLens } from "./codeLens.ts";
 import { completion } from "./completion.ts";
@@ -72,4 +74,8 @@ export const features: readonly (Extension | LSPClientExtension)[] = [
   codeLens,
   breadcrumbs,
   { clientCapabilities: { workspace: { applyEdit: true, workspaceEdit: { documentChanges: true } } } },
+  // Aendern (6.7a)
+  renaming,
+  actions,
+  keymap.of(formatKeymap),
 ];

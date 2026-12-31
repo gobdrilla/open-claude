@@ -12,7 +12,8 @@
   "contributes": {
     "commands": [
       { "id": "allow", "title": "Language-Server in diesem Projekt erlauben" },
-      { "id": "restart", "title": "Language-Server neu starten" }
+      { "id": "restart", "title": "Language-Server neu starten" },
+      { "id": "fix", "title": "Beheben …" }
     ],
     "settings": [
       { "key": "inlay", "type": "boolean", "title": "Inlay-Hinweise", "description": "Typen und Parameternamen grau im Code, vom Language-Server.", "default": true },

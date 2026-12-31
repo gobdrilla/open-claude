@@ -23,6 +23,8 @@ import { features } from "./features.ts";
 import { ctx } from "./host.ts";
 import { t } from "./i18n.ts";
 import { refreshInlay } from "./inlay.ts";
+import type { LspPos } from "./position.ts";
+import { renameAt } from "./rename.ts";
 import { refreshSemantic } from "./semantic.ts";
 import { hint, initOptions, launch, Missing, resetServers, serverFor, SERVERS, SETTINGS } from "./servers.ts";
 import { fileUri } from "./uri.ts";
@@ -144,6 +146,11 @@ const REQUESTS: Record<string, (client: LSPClient, params: never) => Promise<unk
   "workspace/inlayHint/refresh": refresh(refreshInlay),
   "workspace/semanticTokens/refresh": refresh(refreshSemantic),
   "workspace/codeLens/refresh": refresh(refreshLens),
+  // typescript-language-server nach "Extract to ...": den neuen Namen gleich umbenennen lassen, wie in VS Code.
+  "_typescript.rename": (client, params: { textDocument: { uri: string }; position: LspPos }) => {
+    renameAt((client.workspace as StoreWorkspace).getFile(params.textDocument.uri)?.view, params.position);
+    return Promise.resolve(null);
+  },
 };
 
 /** initialize/initialized ueber proc; wirft, wenn der Server vorher endet, ablehnt oder nicht antwortet (dann ist er beendet). */
