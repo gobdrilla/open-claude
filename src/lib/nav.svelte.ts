@@ -112,8 +112,8 @@ export async function openEdit(repo?: Repo) {
 
 // Title bar view switcher: fixed order, Editor/Git only where the project has a folder here.
 export const VIEW_OPEN = { term: (r?: Repo) => (nav.groupFrom && nav.groupRepos.length ? openSessionTab(nav.groupFrom) : launch(r)), edit: openEdit, git: openGit } as const;
-/** Views the current project offers: no editor for the free session, git only with a folder on this machine. */
-export const hasView = (v: keyof typeof VIEW_OPEN) => v === "term" || (v === "edit" ? !isFree(nav.viewRepo) : !!nav.viewRepo?.path);
+/** Views the current project offers: only Claude for the free session (home folder, no repo), git only with a folder on this machine. */
+export const hasView = (v: keyof typeof VIEW_OPEN) => v === "term" || (!isFree(nav.viewRepo) && (v === "edit" || !!nav.viewRepo?.path));
 /** Another repo of the group in the same view; the git view may hold back (unfinished merge etc.). */
 export async function switchRepo(r: Repo) {
   if (nav.view === "git") {
