@@ -126,7 +126,7 @@ export default {
   "Neu anmelden, verlängert die Anmeldung": "Sign in again to extend the login",
   "Geteilte Bereiche": "Shared areas",
   "Skills, Befehle, Agents": "Skills, commands, agents",
-  "Mit ~/.claude geteilt (verlinkt). Aus: Dateien werden eine eigene Kopie, Ordner starten leer.": "Shared with ~/.claude (linked). Off: files become an own copy, folders start empty.",
+  "Mit dem Standard-Konto geteilt (verlinkt). Aus: Dateien werden eine eigene Kopie, Ordner starten leer.": "Shared with the default account (linked). Off: files become an own copy, folders start empty.",
   "Früher gemerkt: einmal neu anmelden, dann hat das Konto seinen eigenen Ordner.":
     "Saved earlier: sign in once more and the account gets its own folder.",
   "Anmeldung läuft – bitte im Browser bestätigen.": "Signing in – please confirm in the browser.",

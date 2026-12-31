@@ -244,7 +244,7 @@
             </div>
             {#if sharing === a.id && a.id}
               <div class="bg-background/60 flex flex-col gap-1.5 rounded-lg p-2.5">
-                <p class="text-muted-foreground text-meta">{t("Mit ~/.claude geteilt (verlinkt). Aus: Dateien werden eine eigene Kopie, Ordner starten leer.")}</p>
+                <p class="text-muted-foreground text-meta">{t("Mit dem Standard-Konto geteilt (verlinkt). Aus: Dateien werden eine eigene Kopie, Ordner starten leer.")}</p>
                 {#each a.shared as [g, on] (g)}
                   <Checkbox
                     size="md"
