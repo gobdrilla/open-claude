@@ -422,8 +422,7 @@
 {#snippet refBadge(b: { label: string; kind: string })}
   <Badge
     variant="outline"
-    title={b.label}
-    class="min-w-8 shrink text-meta {b.kind === 'head'
+    class="max-w-full text-meta {b.kind === 'head'
       ? 'text-primary border-primary/50 font-semibold'
       : b.kind === 'tag'
         ? 'text-warning border-warning/40'
@@ -436,6 +435,7 @@
 {/snippet}
 
 {#snippet commitRow(c: Commit, row: GraphRow | null)}
+  {@const badges = refBadges(c.refs)}
   <ContextMenu.Root>
     <!-- Auswahl zeigt bg-accent, ein Fokusrahmen waere doppelt -->
     <ContextMenu.Trigger class="outline-none">
@@ -468,9 +468,12 @@
             />
           </svg>
         {/if}
-        {#each refBadges(c.refs) as b (b.label + b.kind)}
-          {@render refBadge(b)}
-        {/each}
+        {#if badges.length}
+          <!-- Wird es eng, faellt das letzte Schild aus dem Bild, statt dass alle zu "m…" schrumpfen. -->
+          <span class="flex min-w-0 gap-2 overflow-hidden" title={badges.map((b) => b.label).join("\n")}>
+            {#each badges as b (b.label + b.kind)}{@render refBadge(b)}{/each}
+          </span>
+        {/if}
         <span class="min-w-16 flex-1 truncate text-meta" title={c.subject}>{c.subject}</span>
         <span
           class="grid size-4 shrink-0 place-items-center rounded-full text-[8px] font-bold text-white"
