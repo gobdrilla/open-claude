@@ -15,7 +15,7 @@ type Open = { repo: string; path: string; line: number | null };
 // notice: kurzer Hinweis, warum nichts an claude ging (+page.svelte zeigt ihn, Notice blendet ihn aus).
 export const ide = $state<{ diffs: IdeDiff[]; notice: string }>({ diffs: [], notice: "" });
 
-/** Bruecke zu den Sessions in +page.svelte: Terminal-id der Claude-Sitzung eines Projekts. */
+/** Bruecke zu sessions.svelte.ts, +page.svelte setzt find: Terminal-id der Claude-Sitzung eines Projekts. */
 export const claudeTarget = { find: (_repo: string): string | undefined => undefined };
 
 /** claude wartet gerade auf eine Freigabe: Getipptes wuerde dort als Antwort landen. */

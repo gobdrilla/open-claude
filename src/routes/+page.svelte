@@ -10,7 +10,6 @@
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { FILES_APP, SHIFT } from "$lib/editor.logic";
   import { relaunch } from "@tauri-apps/plugin-process";
-  import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 
   import { Badge, Button, Command, ConfirmDialog, ContextItem, Dialog, IconButton, Input, Segmented, TextButton, menuContent, menuItem, menuSeparator, menuShortcut } from "$lib/atelier-ui";
   import FolderIcon from "@lucide/svelte/icons/folder";
@@ -45,15 +44,11 @@
   import IdleAmongUs from "$lib/components/IdleAmongUs.svelte";
   import Terminal from "$lib/components/Terminal.svelte";
   import ClaudeBar from "$lib/components/ClaudeBar.svelte";
-  import { bannerText, tabState, type TabState } from "$lib/claudemode";
   import ActivityPanel from "$lib/components/ActivityPanel.svelte";
   import SessionTabs, { type TabGroupView } from "$lib/components/SessionTabs.svelte";
-  import type { Past } from "$lib/components/HistoryPanel.svelte";
-  import { arrange, groupKey } from "$lib/sessiontabs.logic";
-  import { typeCommand } from "$lib/claudecmd";
   import Splitter, { stored } from "$lib/components/Splitter.svelte";
   import GitView from "$lib/components/git/GitView.svelte";
-  import { canLeave, dropGit, gitOf, refresh } from "$lib/gitstore.svelte";
+  import { dropGit } from "$lib/gitstore.svelte";
   import EditorView from "$lib/components/editor/EditorView.svelte";
   import { drop, isDirty, open as openFile } from "$lib/editor.svelte";
   import { claudeTarget, ide, listenIde } from "$lib/ide.svelte";
@@ -74,10 +69,11 @@
   import UnityCloseDialog from "$lib/components/unity/UnityCloseDialog.svelte";
   import ProfilesDialog from "$lib/components/skills/ProfilesDialog.svelte";
   import SkillsDialog from "$lib/components/skills/SkillsDialog.svelte";
-  import { managed } from "$lib/skills";
+  import { VIEW_OPEN, back, closeSession, endSession, join, launch, launchFree, launchGroup, nav, openEdit, openGit, openSessionTab, startList, switchRepo } from "$lib/nav.svelte";
   import { notices } from "$lib/notices.svelte";
   import { addPath, isFree, projects, rescan, saveCache, scanned, split, togglePin, unlist, type Cache, type Repo } from "$lib/projects.svelte";
-  import { loadSkills, profileName, saveProfiles, setProjectSkills, skillState, syncSkills } from "$lib/projectskills.svelte";
+  import { loadSkills, profileName, saveProfiles, setProjectSkills, skillState } from "$lib/projectskills.svelte";
+  import { baseName, forget, installPoll, label, pollTitles, renameSession, restartSession, resumeSession, sessionOf, sessions } from "$lib/sessions.svelte";
   import SparklesIcon from "@lucide/svelte/icons/sparkles";
   import DownloadIcon from "@lucide/svelte/icons/download";
   import FolderPlusIcon from "@lucide/svelte/icons/folder-plus";
@@ -91,7 +87,7 @@
   import JoinDialog from "$lib/components/JoinDialog.svelte";
   import { shares } from "$lib/share.svelte";
   import { LANG, LOCALE, t } from "$lib/i18n";
-  import SessionOverview, { type Panel } from "$lib/components/start/SessionOverview.svelte";
+  import SessionOverview from "$lib/components/start/SessionOverview.svelte";
 
   // Farben wie auf GitHub, damit die Sprache ohne Lesen erkennbar ist.
   const LANG_COLOR: Record<string, string> = {
@@ -140,44 +136,14 @@
   // Among-Us-Easteregg: rate ist der Faktor auf die Wartezeiten (groesser = seltener).
   let amongUs = $state({ on: true, rate: 1, volume: 1 });
   let input = $state<HTMLInputElement | null>(null);
-  // Sessions (auch mehrere pro Projekt); die Tab-Leiste ueber dem Terminal wechselt zwischen ihnen.
-  // group/dirs: Sitzung einer Repo-Gruppe, startet in repo und kennt dirs als weitere Arbeitsordner
-  // guest: Einladung einer geteilten Sitzung, claude laeuft beim Host; host = dessen cwd (nach dem Verbinden).
-  // repo bleibt dann leer (frei), sonst hielte die App den Host-Ordner fuer ein eigenes Projekt.
-  // resume: earlier session this tab continues (claude --resume), from the Verlauf panel.
-  // mode: permission mode claude starts in after a restart from ClaudeBar.
-  let sessions = $state<{ id: string; repo: Repo; group?: string; dirs?: string[]; guest?: string; host?: string; resume?: string; mode?: string }[]>([]);
-  // Projekt-Sitzung, bei mehreren die aktive. Nie eine Gruppen-Sitzung.
-  const sessionOf = (p: string) => {
-    const own = sessions.filter((s) => !s.group && s.repo.path === p);
-    return own.find((s) => s.id === active) ?? own.find((s) => s.id === lastShown[p]) ?? own[0];
-  };
-  // Zuletzt gezeigte Sitzung je Projekt: nach Editor/Git zurueck zu genau dieser, nicht zur ersten.
-  const lastShown = $state<Record<string, string>>({});
   // sendToClaude (Kontextmenues "An Claude") schreibt in die Projekt-Sitzung.
   claudeTarget.find = (p) => sessionOf(p)?.id;
   // Gruppe im Dialog; orig = bisheriger Name (null = neu)
   let groupEdit = $state<{ orig: string | null; g: RepoGroup } | null>(null);
-  let active = $state<string | null>(null);
-  // Berechtigungsmodus je Session, gelesen aus der Terminal-Fusszeile (Kopfleiste)
-  let modes = $state<Record<string, string>>({});
-  // Denk-Stufe je Session aus dem Fusszeilen-Hinweis, bis die Mod sie nach dem ersten Turn meldet
-  let efforts = $state<Record<string, string>>({});
-  // Tab-Status je Session aus dem Panel der Mod: laeuft, Rueckfrage, fertig (bis angesehen)
-  let tabs = $state<Record<string, TabState>>({});
-  // Was eine Hintergrund-Session fragt (Tool + Befehl); weg, sobald beantwortet oder Tab angesehen.
-  let banners = $state<Record<string, string>>({});
-  // Last session panel per session (context, current tool, todos) for the start page; filled by the tab poll.
-  let panels = $state<Record<string, Panel>>({});
-  // Tab order as the user arranged it (ids); groups stay by project, see sessiontabs.logic.ts.
-  let order = $state<string[]>([]);
-  // Session title per tab (claude's /rename or automatic title), only polled for projects with 2+ tabs.
-  let titles = $state<Record<string, string>>({});
-  const tabGroups = $derived(arrange(sessions, order));
-  const activeSession = $derived(sessions.find((s) => s.id === active));
+  const activeSession = $derived(sessions.activeSession);
   $effect(() => {
     const s = activeSession;
-    if (s && !s.group && !s.guest) lastShown[s.repo.path] = s.id;
+    if (s && !s.group && !s.guest) sessions.lastShown[s.repo.path] = s.id;
   });
   // Aktivitaets-Panel rechts neben dem Terminal: Breite und offen/zu ueberleben den Neustart.
   let sideW = $state(stored("term.side", 360));
@@ -192,34 +158,18 @@
   $effect(() => {
     if (pasted.req && !side) untrack(toggleSide);
   });
-  const running = $derived(new Set(sessions.filter((s) => !s.group).map((s) => s.repo.path)));
-  // Git-Ansicht ueberdeckt Liste und Terminal; Terminals laufen darunter weiter.
-  let gitRepo = $state<Repo | null>(null);
-  // Editor-Ansicht: wie Git nur gemountet, solange sie zu sehen ist; die Puffer liegen in $lib/editor.svelte.
-  let editRepo = $state<Repo | null>(null);
   // Empfehlungen des Projekts im Editor (nie automatisch installiert).
   $effect(() => {
-    loadRecs(editRepo?.path ?? "");
+    loadRecs(nav.editRepo?.path ?? "");
   });
   let recText = $state("");
   $effect(() => {
     const n = pendingRecs().length;
     recText = !n || exts.recs.ignored ? "" : n === 1 ? t("Dieses Projekt empfiehlt eine Erweiterung") : t("Dieses Projekt empfiehlt {n} Erweiterungen", { n });
   });
-  const view = $derived(editRepo ? "edit" : gitRepo ? "git" : active ? "term" : "list");
-  const viewRepo = $derived(editRepo ?? gitRepo ?? activeSession?.repo);
-  // Group session the editor/git view was opened from: all its repos stay switchable there, Claude goes back to it.
-  let groupFrom = $state<string | null>(null);
   $effect(() => {
-    if (view === "term") groupFrom = activeSession?.group ? activeSession.id : null;
-    else if (view === "list") groupFrom = null;
-  });
-  const groupRepos = $derived.by(() => {
-    const s = sessions.find((x) => x.id === groupFrom);
-    if (!s || view === "term") return [];
-    const list = [s.repo, ...(s.dirs ?? []).flatMap((p) => projects.repos.filter((r) => r.path === p))];
-    // Opened elsewhere (Claude's open_file in another project): no stale group picker.
-    return list.some((r) => r.path === viewRepo?.path) ? list : [];
+    if (nav.view === "term") nav.groupFrom = activeSession?.group ? activeSession.id : null;
+    else if (nav.view === "list") nav.groupFrom = null;
   });
   // Rust fragt vor dem Beenden nach, solange irgendwo ungespeicherte Aenderungen liegen.
   $effect(() => {
@@ -337,9 +287,9 @@
     // Laufende Sessions oben, sonst bleibt die Reihenfolge (sort ist stabil).
     const pinned = hits
       .filter((h) => projects.pins.includes(h.repo.path))
-      .sort((a, b) => +running.has(b.repo.path) - +running.has(a.repo.path));
-    const live = hits.filter((h) => !projects.pins.includes(h.repo.path) && running.has(h.repo.path));
-    const rest = hits.filter((h) => !projects.pins.includes(h.repo.path) && !running.has(h.repo.path));
+      .sort((a, b) => +sessions.running.has(b.repo.path) - +sessions.running.has(a.repo.path));
+    const live = hits.filter((h) => !projects.pins.includes(h.repo.path) && sessions.running.has(h.repo.path));
+    const rest = hits.filter((h) => !projects.pins.includes(h.repo.path) && !sessions.running.has(h.repo.path));
     const head = [
       ...(pinned.length ? [{ heading: t("Angepinnt"), items: pinned }] : []),
       ...(live.length ? [{ heading: t("Aktiv"), items: live }] : []),
@@ -402,7 +352,7 @@
   onMount(loadMissing);
 
   const sessionsLost = () =>
-    sessions.length === 1 ? t("1 laufende Claude-Sitzung wird dabei beendet.") : t("{n} laufende Claude-Sitzungen werden dabei beendet.", { n: sessions.length });
+    sessions.list.length === 1 ? t("1 laufende Claude-Sitzung wird dabei beendet.") : t("{n} laufende Claude-Sitzungen werden dabei beendet.", { n: sessions.list.length });
 
   /** Ohne Tray beendet Schliessen die App (lib.rs, on_window_event); Rust fragt bei laufenden Sitzungen und ungespeicherten Dateien. */
   /**
@@ -413,7 +363,7 @@
     // Mit Tray nur verstecken; window.close() ginge durch CloseRequested und beendete wie Alt+F4.
     if (tray) return void invoke("hide_window");
     if (!byKey) return void windowOp("close");
-    const lost = [sessions.length ? sessionsLost() : "", isDirty() ? t("Ungespeicherte Änderungen im Editor gehen dabei verloren.") : ""].filter(Boolean);
+    const lost = [sessions.list.length ? sessionsLost() : "", isDirty() ? t("Ungespeicherte Änderungen im Editor gehen dabei verloren.") : ""].filter(Boolean);
     const message = [t("Esc schließt das Fenster und beendet die App."), ...lost].join(" ");
     if (await confirm(message, t("Beenden"), t("L'Atelier de Claude beenden?"))) await invoke("quit_now");
   }
@@ -421,7 +371,7 @@
   /** Ein Neustart laeuft an der Rueckfrage in Rust vorbei: hier fragen. */
   async function mayRestart(title: string, ask = confirm) {
     if (isDirty() && !(await ask(t("Ungespeicherte Änderungen im Editor gehen dabei verloren."), t("Neu starten"), title))) return false;
-    return !sessions.length || (await ask(sessionsLost(), t("Neu starten"), title));
+    return !sessions.list.length || (await ask(sessionsLost(), t("Neu starten"), title));
   }
 
   restarter.run = async (safe) => {
@@ -506,134 +456,12 @@
 
   const pickRoot = () => (rootOpen = true);
 
-  /** Claude ohne Projekt: laeuft im Home-Ordner, ohne Git. */
-  async function launchFree() {
-    const path = await homeDir();
-    launch({ path, rel: "~", branch: "", last_commit: "", langs: [] });
-  }
-  // Tab-Status nachziehen; Rueckfrage oder fertig bei Fenster im Hintergrund: Dock-Icon huepft, Badge zaehlt Hinweise.
-  onMount(() => {
-    const win = getCurrentWindow();
-    let badge = 0;
-    // Session, die bei unfokussiertem Fenster zu fragen begann; beim Zurueckkehren aktivieren (Desktop hat keinen Klick-Callback).
-    let pendingFocus: string | null = null;
-    let asked = false;
-    // Zuletzt gemeldete Rueckfrage je Session.
-    const asks = new Map<string, string>();
-    // Abgelehnt oder nicht verfuegbar: still, Banner und Dock-Huepfen bleiben.
-    const notify = async (body: string) => {
-      let ok = await isPermissionGranted();
-      if (!ok && !asked) {
-        asked = true;
-        ok = (await requestPermission()) === "granted";
-      }
-      // Linux ohne Benachrichtigungsdienst wirft: still bleiben.
-      try {
-        if (ok) sendNotification({ title: t("Claude wartet auf dich"), body });
-      } catch {}
-    };
-    const onFocus = () => {
-      const s = sessions.find((s) => s.id === pendingFocus);
-      pendingFocus = null;
-      // Nicht activate: in Editor/Git-Ansicht oeffnete openTab das Repo dort statt das Terminal mit der Rueckfrage.
-      if (s && tabs[s.id] === "ask") openSessionTab(s.id);
-    };
-    window.addEventListener("focus", onFocus);
-    // Ein langsamer Durchlauf (viele Sitzungen) darf sich nicht mit dem naechsten ueberlappen.
-    let busy = false;
-    const tick = async () => {
-      if (busy) return;
-      busy = true;
-      try {
-        await poll();
-      } finally {
-        busy = false;
-      }
-    };
-    // Claude (or another tool) can switch branches without the app noticing: follow .git/HEAD of the open projects.
-    const followBranches = async () => {
-      const open = [...sessions.map((s) => s.repo), gitRepo, editRepo].filter((r): r is Repo => !!r?.path);
-      const paths = [...new Set(open.map((r) => r.path))];
-      if (!paths.length) return;
-      const heads = await invoke<string[]>("repo_branches", { paths }).catch(() => []);
-      const now = new Map(paths.map((p, i) => [p, heads[i]]));
-      let moved = false;
-      for (const r of [...open, ...projects.repos]) {
-        const b = now.get(r.path);
-        if (b && b !== r.branch) {
-          r.branch = b;
-          moved ||= r.path === gitRepo?.path;
-        }
-      }
-      if (moved && gitRepo) refresh(gitOf(gitRepo.path), false);
-    };
-    const poll = async () => {
-      followBranches().catch(() => {});
-      const focused = document.hasFocus();
-      let alert = false;
-      for (const s of sessions) {
-        const p = await invoke<Panel | null>("claude_panel", { id: s.id }).catch(() => null);
-        if (!sessions.includes(s)) continue;
-        if (p) panels[s.id] = p;
-        const prev = tabs[s.id];
-        const seen = focused && view === "term" && s.id === active;
-        const next = tabState(prev, p, seen);
-        const text = next === "ask" ? bannerText(label(s), p?.waitingFor) : undefined;
-        // Neue Rueckfrage auch ohne Statuswechsel (zweite direkt nach der ersten): Text vergleichen.
-        const fresh = text !== undefined && (prev !== "ask" || text !== asks.get(s.id));
-        if (text === undefined) asks.delete(s.id);
-        else asks.set(s.id, text);
-        if (seen || text === undefined) delete banners[s.id];
-        else banners[s.id] = text;
-        if (fresh && !seen && !focused) {
-          pendingFocus = s.id;
-          notify(text).catch(() => {});
-        }
-        alert ||= (fresh && !seen) || (next === "done" && prev !== "done");
-        if (next !== prev) tabs[s.id] = next;
-      }
-      if (alert && !focused) windowOp("attention");
-      const n = sessions.filter((s) => tabs[s.id] === "ask" || tabs[s.id] === "done").length;
-      if (n !== badge) invoke("window_badge", { count: (badge = n) || null }).catch(() => {});
-    };
-    const timer = setInterval(tick, 1500);
-    return () => (clearInterval(timer), window.removeEventListener("focus", onFocus));
-  });
-
-  /** Offene Session des Projekts zeigen, sonst eine neue starten. */
-  /** neu: weitere Sitzung im selben Projekt statt zur offenen zu wechseln. */
-  async function launch(repo?: Repo, neu = false) {
-    if (!repo) return;
-    if (gitRepo && !(await canLeave(gitRepo.path))) return;
-    // Vor dem Start schreiben, damit claude die Skills schon sieht; ein Fehler haelt den Start nicht auf.
-    // Nie konfigurierte Projekte bleiben unberuehrt.
-    if (!isFree(repo) && !running.has(repo.path) && managed(skillState.store, repo.path, repo.kind)) await syncSkills([repo.path]);
-    leaveGit();
-    editRepo = null;
-    let s = neu ? undefined : sessionOf(repo.path);
-    // Eindeutig pro Seitenladung: nach einem Neuladen laufen alte PTYs evtl. noch unter "t1"
-    if (!s) sessions.push((s = { id: crypto.randomUUID(), repo }));
-    active = s.id;
-  }
-
-  /** Repo-Gruppe: eine Sitzung im Haupt-Repo, die anderen Repos als weitere Arbeitsordner. Offene zeigen. */
-  /** neu: weitere Sitzung der Gruppe statt zur offenen zu wechseln. */
-  async function launchGroup(g: RepoGroup, neu = false) {
-    const [main, ...rest] = g.paths.map((p) => projects.repos.find((r) => r.path === p)).filter((r) => r !== undefined);
-    // Nicht still ein anderes Repo zum Haupt-Repo machen: claude startete sonst im falschen Ordner
-    if (main?.path !== g.paths[0]) return void (notices.notice = t("Gruppe „{name}“: Haupt-Repo nicht gefunden ({path}).", { name: g.name, path: g.paths[0] }));
-    if (gitRepo && !(await canLeave(gitRepo.path))) return;
-    leaveGit();
-    editRepo = null;
-    let s = neu ? undefined : sessions.find((s) => s.group === g.name);
-    if (!s) sessions.push((s = { id: crypto.randomUUID(), repo: main, group: g.name, dirs: rest.map((r) => r.path) }));
-    active = s.id;
-  }
+  onMount(() => installPoll(nav, openSessionTab));
 
   async function saveGroup(orig: string | null, g: RepoGroup) {
     projects.repoGroups = orig === null ? [...projects.repoGroups, g] : projects.repoGroups.map((x) => (x.name === orig ? g : x));
     // Laufende Sitzung behaelt ihre Ordner bis zum Neustart, nur der Name zieht mit
-    for (const s of sessions) if (orig !== null && s.group === orig) s.group = g.name;
+    for (const s of sessions.list) if (orig !== null && s.group === orig) s.group = g.name;
     groupEdit = null;
     await store.set("repoGroups", $state.snapshot(projects.repoGroups));
   }
@@ -644,44 +472,6 @@
     await store.set("repoGroups", $state.snapshot(projects.repoGroups));
   }
 
-  /** Git-Ansicht schliessen; der Branch kann sich dort geaendert haben, Liste und Titel nachziehen. */
-  function leaveGit() {
-    const r = gitRepo;
-    gitRepo = null;
-    if (r)
-      git.status(r.path).then(
-        (st) => (r.branch = st.branch ?? st.head.slice(0, 7)),
-        () => {},
-      );
-  }
-
-  /** Git-Ansicht fuer das Projekt; ein laufendes Terminal bleibt im Hintergrund. */
-  function openGit(repo?: Repo) {
-    // Gast-Sitzung: kein Ordner auf diesem Rechner
-    if (!repo?.path) return;
-    active = null;
-    editRepo = null;
-    gitRepo = repo;
-  }
-
-  /** Genau diese Sitzung im Terminal zeigen: wie launch, ohne nach Projekt oder Gruppe aufzuloesen. */
-  async function openSessionTab(id: string) {
-    if (gitRepo && !(await canLeave(gitRepo.path))) return;
-    leaveGit();
-    editRepo = null;
-    active = id;
-  }
-
-  // Title bar view switcher: fixed order, Editor/Git only where the project has a folder here.
-  const VIEW_OPEN = { term: (r?: Repo) => (groupFrom && groupRepos.length ? openSessionTab(groupFrom) : launch(r)), edit: openEdit, git: openGit } as const;
-  /** Another repo of the group in the same view; the git view may hold back (unfinished merge etc.). */
-  async function switchRepo(r: Repo) {
-    if (view === "git") {
-      if (gitRepo && !(await canLeave(gitRepo.path))) return;
-      leaveGit();
-      openGit(r);
-    } else await openEdit(r);
-  }
   type ViewKey = keyof typeof VIEW_OPEN;
   const ROW_VIEWS = [
     ["Claude", "term", TerminalIcon, 1],
@@ -691,7 +481,7 @@
   // Account-wide usage limits from any session panel (footer of the start page).
   const LIMIT_NAME: Record<string, string> = { five_hour: "5 h", seven_day: t("Woche") };
   const limits = $derived(
-    (Object.values(panels).find((p) => p.limits?.length)?.limits ?? []).flatMap((l) => (LIMIT_NAME[l.kind] ? [[LIMIT_NAME[l.kind], l] as const] : [])),
+    (Object.values(sessions.panels).find((p) => p.limits?.length)?.limits ?? []).flatMap((l) => (LIMIT_NAME[l.kind] ? [[LIMIT_NAME[l.kind], l] as const] : [])),
   );
   // Group heads stay below the uppercase section heads (Wartet auf dich / Projekte)
   const subHead = "[&_[data-command-group-heading]]:text-meta [&_[data-command-group-heading]]:font-normal";
@@ -700,95 +490,28 @@
   const views = $derived(
     [
       ["Claude", "term", `Claude (${mod}+1)`, TerminalIcon],
-      ...(isFree(viewRepo) ? [] : [["Editor", "edit", `Editor (${mod}+2)`, FileCodeIcon] as const]),
-      ...(viewRepo?.path ? [["Git", "git", `Git (${mod}+3)`, GitBranchIcon] as const] : []),
+      ...(isFree(nav.viewRepo) ? [] : [["Editor", "edit", `Editor (${mod}+2)`, FileCodeIcon] as const]),
+      ...(nav.viewRepo?.path ? [["Git", "git", `Git (${mod}+3)`, GitBranchIcon] as const] : []),
     ] as const satisfies readonly (readonly [string, ViewKey, string, typeof TerminalIcon])[],
   );
-  type Session = (typeof sessions)[number];
-  /** Project (or repo group) name, as a single tab and a group's chip show it. */
-  const baseName = (s: Session) =>
-    s.group ??
-    (s.guest ? t("Gast: {host}", { host: s.host ? split(s.host)[1] : t("verbinde …") }) : isFree(s.repo) ? t("Ohne Projekt") : split(s.repo.rel)[1]);
-  /** Name for notices and the start page: with 2+ tabs in the project also the session title. */
-  const label = (s: Session) => {
-    const g = tabGroups.find((x) => x.key === groupKey(s));
-    return g && g.list.length > 1 ? `${baseName(s)} · ${titles[s.id] ?? t("Neue Sitzung")}` : baseName(s);
-  };
   const tabView = $derived<TabGroupView[]>(
-    tabGroups.map((g) => ({
+    sessions.tabGroups.map((g) => ({
       key: g.key,
       name: baseName(g.list[0]),
       layers: !!g.list[0].group,
-      items: g.list.map((s) => ({ id: s.id, title: titles[s.id], state: tabs[s.id], banner: banners[s.id], rename: !s.guest })),
+      items: g.list.map((s) => ({ id: s.id, title: sessions.titles[s.id], state: sessions.tabs[s.id], banner: sessions.banners[s.id], rename: !s.guest })),
     })),
   );
 
-  // Titles for tabs in groups: claude's /resume data of the project folder, matched by the session id the mod reports.
-  async function pollTitles() {
-    for (const g of tabGroups.filter((g) => g.list.length > 1 && !g.list[0].guest)) {
-      const list = await invoke<Past[]>("claude_sessions", { cwd: g.list[0].repo.path }).catch(() => null);
-      if (!list) continue;
-      const by = new Map(list.map((p) => [p.sid, p.title]));
-      for (const s of g.list) {
-        const sid = panels[s.id]?.sid;
-        const title = (sid && by.get(sid)) || undefined;
-        if (titles[s.id] === title) continue;
-        if (title) titles[s.id] = title;
-        else delete titles[s.id];
-      }
-    }
-  }
   onMount(() => {
     const timer = setInterval(pollTitles, 4000);
     return () => clearInterval(timer);
   });
   // A project just got its second tab: titles right away, not only on the next round.
   $effect(() => {
-    void tabGroups.filter((g) => g.list.length > 1).length;
+    void sessions.tabGroups.filter((g) => g.list.length > 1).length;
     untrack(pollTitles);
   });
-
-  /** Earlier session from the Verlauf: a new tab with claude --resume (it joins the project's group), or /resume here. */
-  function resumeSession(sid: string, here: boolean) {
-    const cur = activeSession;
-    if (!cur) return;
-    if (here) return void typeCommand(cur.id, "resume", sid).catch((e) => (notices.notice = String(e)));
-    const s = { id: crypto.randomUUID(), repo: cur.repo, group: cur.group, dirs: cur.dirs, resume: sid };
-    sessions.push(s);
-    active = s.id;
-  }
-  /** Mode Shift+Tab cannot reach (ClaudeBar): same tab, new claude with its start flag and --resume of this conversation. */
-  async function restartSession(id: string, mode: string) {
-    const sid = panels[id]?.sid;
-    const cwd = sessions.find((s) => s.id === id)?.repo.path;
-    if (!cwd) return;
-    if (!sid) return void (notices.notice = t("Sitzung noch nicht bereit, bitte gleich nochmal"));
-    // No message yet = no transcript, --resume would fail ("No conversation found"): then start fresh in that mode.
-    const past = await invoke<Past[]>("claude_sessions", { cwd }).catch(() => null);
-    if (!past) return void (notices.notice = t("Sitzung noch nicht bereit, bitte gleich nochmal"));
-    const i = sessions.findIndex((s) => s.id === id);
-    if (i < 0) return;
-    const s = { ...sessions[i], id: crypto.randomUUID(), resume: past.some((p) => p.sid === sid) ? sid : undefined, mode };
-    forget(id);
-    // Unmounting the old Terminal closes its PTY; order keeps the tab where it was.
-    sessions[i] = s;
-    order = order.map((o) => (o === id ? s.id : o));
-    if (active === id) active = s.id;
-  }
-  /** /rename in that session; claude keeps the name (also for /resume). Shown at once, confirmed by the next poll. */
-  function renameSession(id: string, name: string) {
-    titles[id] = name;
-    typeCommand(id, "rename", name).catch((e) => (notices.notice = String(e)));
-  }
-
-  /** Editor-Ansicht fuer das Projekt; Terminal laeuft weiter, ungespeicherte Puffer bleiben beim Wechsel erhalten. */
-  async function openEdit(repo?: Repo) {
-    if (!repo || isFree(repo)) return;
-    if (gitRepo && !(await canLeave(gitRepo.path))) return;
-    leaveGit();
-    active = null;
-    editRepo = repo;
-  }
 
   // Beenden mit laufenden Sitzungen oder Ungespeichertem (lib.rs, on_window_event): eigener Dialog statt des nativen.
   onMount(() => {
@@ -811,10 +534,10 @@
   // Claude (Tool open_file) zeigt eine Datei: Editor des Projekts oeffnen.
   onMount(() => {
     const off = listenIde(async (path, file, line) => {
-      const repo = sessions.find((s) => s.repo.path === path)?.repo ?? projects.repos.find((r) => r.path === path);
+      const repo = sessions.list.find((s) => s.repo.path === path)?.repo ?? projects.repos.find((r) => r.path === path);
       if (!repo) return;
       await openEdit(repo);
-      if (editRepo === repo) await openFile(repo.path, file, line);
+      if (nav.editRepo === repo) await openFile(repo.path, file, line);
     });
     return () => void off.then((f) => f());
   });
@@ -947,8 +670,8 @@
       // Erst pruefen, ob geloescht werden darf: sonst stuerben die Prozesse unten umsonst.
       await invoke("trash_check", { path: repo.path, root: projects.root });
       // Laufende Sitzung zuerst beenden, unter Windows sperrt ihr cwd sonst den Ordner (Programme der Erweiterungen beendet trash_repo).
-      for (const s of sessions) if (s.repo.path === repo.path) forget(s.id);
-      sessions = sessions.filter((s) => s.repo.path !== repo.path);
+      for (const s of sessions.list) if (s.repo.path === repo.path) forget(s.id);
+      sessions.list = sessions.list.filter((s) => s.repo.path !== repo.path);
       await tick();
       await invoke("trash_repo", { path: repo.path, root: projects.root });
       // Der Dialog hat das Loeschen schon bestaetigt: Puffer des Projekts ohne zweite Frage verwerfen.
@@ -965,47 +688,12 @@
     trashing = false;
   }
 
-  async function back() {
-    if (gitRepo && !(await canLeave(gitRepo.path))) return;
-    // Zurueck zur Liste schliesst den Editor des Projekts: bei ungespeicherten Aenderungen fragt drop nach.
-    if (editRepo && !(await drop(editRepo.path))) return;
-    // Back on the list the project just left is selected, so Strg+D/Enter act on it and not on a stale hover.
-    const from = viewRepo?.path;
-    editRepo = null;
-    active = null;
-    leaveGit();
+  startList.show = async (from) => {
     if (from && flat.some((h) => h.repo.path === from)) selected = from;
     navigated = false;
     await tick();
     input?.focus();
-  }
-
-  /** Per Klick beenden: claude arbeitet evtl. noch, daher nachfragen. */
-  async function endSession(id: string) {
-    if (await confirm(t("Ein laufender claude-Prozess wird abgebrochen."), t("Beenden"), t("Sitzung beenden?"))) closeSession(id);
-  }
-
-  const forget = (id: string) => (
-    delete tabs[id], delete modes[id], delete efforts[id], delete banners[id], delete panels[id], delete shares[id], delete titles[id]
-  );
-
-  /** Geteilter Sitzung beitreten: eigener Tab, das Terminal verbindet sich zum Host. */
-  async function join(ticket: string) {
-    if (gitRepo && !(await canLeave(gitRepo.path))) return;
-    leaveGit();
-    editRepo = null;
-    const id = crypto.randomUUID();
-    sessions.push({ id, repo: { path: "", rel: "~", branch: "", last_commit: "", langs: [] }, guest: ticket });
-    active = id;
-  }
-
-  /** Aus der Liste nehmen; der Terminal-Unmount schliesst die PTY. */
-  function closeSession(id: string) {
-    forget(id);
-    sessions = sessions.filter((s) => s.id !== id);
-    // Wie bei Tabs ueblich zur letzten verbliebenen Session, erst ohne Session zurueck zur Liste.
-    if (active === id) sessions.length ? (active = tabGroups.flatMap((g) => g.list).at(-1)!.id) : back();
-  }
+  };
 
   // Esc gehoert offenen Dialogen/Menues. Die schliessen schon vor onKey, daher hier vorher nachsehen.
   let overlayOnEsc = false;
@@ -1049,10 +737,10 @@
     e.preventDefault();
     e.stopPropagation();
     // On the start page: the selected project.
-    const repo = view === "list" ? current?.repo : viewRepo;
+    const repo = nav.view === "list" ? current?.repo : nav.viewRepo;
     if (files) return void (repo?.path && reveal(repo));
     const v = ROW_VIEWS[n][1];
-    if (v !== view && (view === "list" || views.some((o) => o[1] === v))) VIEW_OPEN[v](repo);
+    if (v !== nav.view && (nav.view === "list" || views.some((o) => o[1] === v))) VIEW_OPEN[v](repo);
   };
 
   // Alle Dialoge ausser der Hilfe (F1 schaltet sie um)
@@ -1072,11 +760,11 @@
     // Im Terminal gehoeren fast alle Kuerzel der Shell (Readline: Strg+R/K/E/P/O/G ...).
     // Die Git-Ansicht hat ihre eigenen Kuerzel in GitView.svelte.
     // Der Editor hat Strg+S/Esc selbst (EditorView, CodeMirror); Esc verlaesst ihn nicht.
-    if (view !== "list") {
+    if (nav.view !== "list") {
       if (((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "w") || (e.shiftKey && e.key === "Escape")) {
         e.preventDefault();
         back();
-      } else if (e.key === "Escape" && view === "git") {
+      } else if (e.key === "Escape" && nav.view === "git") {
         // Offene Dialoge/Menues schliessen sich selbst, Eingabefelder verlieren nur den Fokus.
         const el = document.activeElement;
         if (overlayOnEsc) return;
@@ -1140,7 +828,7 @@
   style:padding-left={lights ? `${8000 / zoom}px` : undefined}
   data-drag
 >
-  {#if viewRepo}
+  {#if nav.viewRepo}
     <!-- Global only: navigation, project context, view switcher. View actions live in each view's header. -->
     <!-- Switcher follows right after project and branch; the rest of the bar stays a drag region. -->
     <div class="flex min-w-0 items-center" data-drag>
@@ -1153,21 +841,21 @@
       title={t("Zurück zu den Projekten ({mod}+Umschalt+W)", { mod })}><ArrowLeftIcon class="size-3.5" /> <span class={safeMode ? "max-lg:hidden" : "max-sm:hidden"}>{t("Projekte")}</span></Button
     >
     <!-- Bei wenig Platz kuerzt sich zuerst der Pfad, dann der Branch, zuletzt der Name (shrink-Gewichte; kleinere Abstaende lassen Bruchteile eines Pixels uebrig, das zeigt schon „…“). -->
-    <div class="flex min-w-0 items-center gap-2 overflow-hidden" title={viewRepo.path} data-drag>
-      {#if groupRepos.length > 1}
+    <div class="flex min-w-0 items-center gap-2 overflow-hidden" title={nav.viewRepo.path} data-drag>
+      {#if nav.groupRepos.length > 1}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props })}
               <Button {...props} variant="quiet" size="xs" class="min-w-0 shrink gap-1 font-semibold" title={t("Anderes Projekt der Gruppe")}>
-                <span class="truncate">{split(viewRepo.rel)[1]}</span>
+                <span class="truncate">{split(nav.viewRepo!.rel)[1]}</span>
                 <ChevronDownIcon class="size-3 shrink-0" />
               </Button>
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content align="start" sideOffset={4} class={cn(menuContent, "max-w-[calc(100vw-1rem)] min-w-48 rounded-lg shadow-lg")}>
-              {#each groupRepos as r (r.path)}
-                <DropdownMenu.Item class={cn(menuItem, "py-1.5", r.path === viewRepo.path && "font-semibold")} onSelect={() => r.path !== viewRepo?.path && switchRepo(r)}>
+              {#each nav.groupRepos as r (r.path)}
+                <DropdownMenu.Item class={cn(menuItem, "py-1.5", r.path === nav.viewRepo.path && "font-semibold")} onSelect={() => r.path !== nav.viewRepo?.path && switchRepo(r)}>
                   <span class="min-w-0 flex-auto truncate">{split(r.rel)[1]}</span>
                   {#if r.branch}<span class="text-muted-foreground text-meta min-w-0 shrink-1000000 truncate font-mono">{r.branch}</span>{/if}
                 </DropdownMenu.Item>
@@ -1177,21 +865,21 @@
         </DropdownMenu.Root>
       {:else}
         <span class="text-ui truncate font-semibold" data-drag>
-          {split(viewRepo.rel)[1]}
+          {split(nav.viewRepo.rel)[1]}
         </span>
       {/if}
-      {#if split(viewRepo.rel)[0]}
+      {#if split(nav.viewRepo.rel)[0]}
         <span
           class="text-muted-foreground text-meta hidden shrink-1000000000000 truncate font-mono sm:block"
           data-drag
         >
-          {split(viewRepo.rel)[0]}
+          {split(nav.viewRepo.rel)[0]}
         </span>
       {/if}
-      {#if viewRepo.branch}
+      {#if nav.viewRepo.branch}
         <Badge variant="outline" class="text-muted-foreground text-meta min-w-0 shrink-1000000 gap-1 font-mono" data-drag>
           <GitBranchIcon class="size-3 shrink-0" />
-          <span class="truncate" title={viewRepo.branch} data-drag>{viewRepo.branch}</span>
+          <span class="truncate" title={nav.viewRepo.branch} data-drag>{nav.viewRepo.branch}</span>
         </Badge>
       {/if}
     </div>
@@ -1200,9 +888,9 @@
     <Segmented
       variant="nav"
       label={t("Ansicht")}
-      value={view as ViewKey}
+      value={nav.view as ViewKey}
       options={views}
-      onchange={(v) => v !== view && VIEW_OPEN[v](viewRepo)}
+      onchange={(v) => v !== nav.view && VIEW_OPEN[v](nav.viewRepo)}
     />
     <div class="min-w-2 flex-1 self-stretch" data-drag></div>
   {:else}
@@ -1308,8 +996,8 @@
     <TextButton tone="inherit" underline onclick={ignoreRecs}>{t("Ignorieren")}</TextButton>
   </Notice>
   <!-- Session tabs at the top in every view (also the start page), from the first session on. -->
-  {#if sessions.length}
-    <SessionTabs groups={tabView} {active} onopen={openSessionTab} onend={endSession} onrename={renameSession} onreorder={(ids) => (order = ids)} />
+  {#if sessions.list.length}
+    <SessionTabs groups={tabView} active={sessions.active} onopen={openSessionTab} onend={endSession} onrename={renameSession} onreorder={(ids) => (sessions.order = ids)} />
   {/if}
   <Command.Root
     data-ui="start"
@@ -1319,7 +1007,7 @@
     onkeydown={(e) => {
       if (/^(Arrow(Up|Down)|Home|End|Page(Up|Down))$/.test(e.key)) navigated = true;
     }}
-    class="flex-1 rounded-none! bg-transparent p-0 {view !== 'list' ? 'hidden!' : ''}"
+    class="flex-1 rounded-none! bg-transparent p-0 {nav.view !== 'list' ? 'hidden!' : ''}"
   >
     <div data-ui="start.toolbar" class="border-border flex items-center gap-2 border-b py-1 pr-2 pl-2">
       <div class="flex-1 [&_[data-slot=command-input-wrapper]]:p-0">
@@ -1338,7 +1026,7 @@
         <Button
           variant="ghost"
           size="sm"
-          class="gap-1.5 {sessions.some((s) => isFree(s.repo)) ? 'text-primary' : ''}"
+          class="gap-1.5 {sessions.list.some((s) => isFree(s.repo)) ? 'text-primary' : ''}"
           onclick={launchFree}
           title={t("Claude im Home-Ordner starten, ohne Git ({mod}+T)", { mod })}><TerminalIcon class="size-3.5" /> {t("Claude ohne Projekt")}</Button
         >
@@ -1397,9 +1085,9 @@
               ? t("Hier liegen keine Git-Repos.")
               : t("Noch keine Projekte: Ordner hinzufügen oder Dev-Ordner wählen ({mod}+O).", { mod })}
         </Command.Empty>
-        {#if view === "list" && sessions.some((s) => tabs[s.id] === "ask") && !query.trim()}
+        {#if nav.view === "list" && sessions.list.some((s) => sessions.tabs[s.id] === "ask") && !query.trim()}
           <SessionOverview
-            items={sessions.map((s) => ({ id: s.id, name: label(s), state: tabs[s.id], panel: panels[s.id] }))}
+            items={sessions.list.map((s) => ({ id: s.id, name: label(s), state: sessions.tabs[s.id], panel: sessions.panels[s.id] }))}
             onopen={openSessionTab}
           />
           <h2 class="text-muted-foreground text-meta flex gap-1.5 px-3 pt-4 font-semibold tracking-wide uppercase">
@@ -1409,7 +1097,7 @@
         {#if shownGroups.length}
           <Command.Group heading={t("Gruppen")} class={subHead}>
             {#each shownGroups as g (g.name)}
-              {@const live = sessions.some((s) => s.group === g.name)}
+              {@const live = sessions.list.some((s) => s.group === g.name)}
               {@const members = g.paths.map((p) => split(projects.repos.find((r) => r.path === p)?.rel ?? p)[1]).join(" · ")}
               <ContextMenu.Root>
                 <ContextMenu.Trigger>
@@ -1487,7 +1175,7 @@
                         {/if}
                       </div>
 
-                      {#if running.has(item.repo.path)}
+                      {#if sessions.running.has(item.repo.path)}
                         <Badge variant="outline" class="text-primary gap-1.5 pr-0.5 text-meta">
                           <span class="size-2 animate-pulse rounded-full bg-current"></span>
                           {t("läuft")}
@@ -1563,7 +1251,7 @@
                           <Button
                             variant="ghost"
                             size="xs"
-                            class="text-ui gap-1.5 {key === 'term' && running.has(item.repo.path) ? 'text-primary' : ''}"
+                            class="text-ui gap-1.5 {key === 'term' && sessions.running.has(item.repo.path) ? 'text-primary' : ''}"
                             title="{name} ({mod}+{n})"
                             onpointerdown={(e) => e.stopPropagation()}
                             onclick={(e) => {
@@ -1581,8 +1269,8 @@
                   <ContextMenu.Content
                     class={cn(menuContent, "min-w-52 rounded-lg shadow-lg")}
                   >
-                    {@render repoItem(running.has(item.repo.path) ? t("Zur Claude-Sitzung") : t("Claude starten"), `${mod}+1`, () => launch(item.repo))}
-                    {#if running.has(item.repo.path)}
+                    {@render repoItem(sessions.running.has(item.repo.path) ? t("Zur Claude-Sitzung") : t("Claude starten"), `${mod}+1`, () => launch(item.repo))}
+                    {#if sessions.running.has(item.repo.path)}
                       {@render repoItem(t("Weitere Claude-Sitzung"), "", () => launch(item.repo, true))}
                     {/if}
                     {@render repoItem("Editor", `${mod}+2`, () => openEdit(item.repo))}
@@ -1616,14 +1304,14 @@
   </Command.Root>
 
   <!-- Alle Terminals bleiben gemountet, sonst stirbt claude beim Zurueckgehen. -->
-  <div class="flex min-h-0 flex-1 flex-col {view === 'term' ? '' : 'hidden'}">
+  <div class="flex min-h-0 flex-1 flex-col {nav.view === 'term' ? '' : 'hidden'}">
     {#if activeSession}
       {@const s = activeSession}
       {@const g = s.group ? projects.repoGroups.find((x) => x.name === s.group) : undefined}
       <ClaudeBar
         id={s.id}
-        mode={modes[s.id]}
-        footerEffort={efforts[s.id]}
+        mode={sessions.modes[s.id]}
+        footerEffort={sessions.efforts[s.id]}
         guest={!!s.guest}
         {side}
         ontoggleside={toggleSide}
@@ -1638,7 +1326,7 @@
     <div class="flex min-h-0 flex-1">
     <div class="flex min-w-0 flex-1 flex-col">
       <div class="min-h-0 flex-1">
-      {#each sessions as s (s.id)}
+      {#each sessions.list as s (s.id)}
         <Terminal
           id={s.id}
           cwd={s.repo.path}
@@ -1647,19 +1335,19 @@
           startMode={s.mode}
           guest={s.guest}
           onguest={(cwd) => (s.host = cwd)}
-          visible={s.id === active}
+          visible={s.id === sessions.active}
           onexit={() => closeSession(s.id)}
-          onmode={(m) => (modes[s.id] = m)}
-          oneffort={(e) => (efforts[s.id] = e)}
+          onmode={(m) => (sessions.modes[s.id] = m)}
+          oneffort={(e) => (sessions.efforts[s.id] = e)}
           onfile={async (path, line, col) => {
             await openEdit(s.repo);
-            if (editRepo === s.repo) await openFile(s.repo.path, path, line, col && col - 1);
+            if (nav.editRepo === s.repo) await openFile(s.repo.path, path, line, col && col - 1);
           }}
         />
       {/each}
       </div>
     </div>
-    {#if side && activeSession && view === "term"}
+    {#if side && activeSession && nav.view === "term"}
       <Splitter bind:size={sideW} invert min={260} max={720} key="term.side" />
       <div class="min-h-0 shrink-0 py-2 pr-2" style="width:{sideW}px; max-width:max(260px, 40%)">
         <!-- Verlauf: every tab in this folder counts as open, also those of a repo group starting here. -->
@@ -1670,10 +1358,10 @@
           history={activeSession.guest
             ? undefined
             : {
-                open: tabGroups
+                open: sessions.tabGroups
                   .flatMap((g) => g.list)
                   .filter((s) => !s.guest && s.repo.path === activeSession.repo.path)
-                  .map((s) => ({ id: s.id, sid: panels[s.id]?.sid, state: tabs[s.id] })),
+                  .map((s) => ({ id: s.id, sid: sessions.panels[s.id]?.sid, state: sessions.tabs[s.id] })),
                 onopen: openSessionTab,
                 onresume: resumeSession,
               }}
@@ -1683,29 +1371,29 @@
   </div>
   </div>
 
-  {#if editRepo}
+  {#if nav.editRepo}
     <div class="min-h-0 flex-1">
-      {#key editRepo.path}
-        <EditorView repo={editRepo.path} />
+      {#key nav.editRepo.path}
+        <EditorView repo={nav.editRepo.path} />
       {/key}
     </div>
   {/if}
 
-  {#if gitRepo}
+  {#if nav.gitRepo}
     <div class="min-h-0 flex-1">
-      {#key gitRepo.path}
+      {#key nav.gitRepo.path}
         <GitView
-          repo={gitRepo.path}
-          unity={isUnity(gitRepo)}
+          repo={nav.gitRepo.path}
+          unity={isUnity(nav.gitRepo)}
           onedit={async (path, line) => {
-            const repo = gitRepo!;
+            const repo = nav.gitRepo!;
             // openEdit waits for the git view to let go; before that editRepo is still unset.
             await openEdit(repo);
-            if (editRepo?.path === repo.path) await openFile(repo.path, path, line);
+            if (nav.editRepo?.path === repo.path) await openFile(repo.path, path, line);
           }}
           {accounts}
           onaccounts={() => (accountsOpen = true)}
-          onbranch={(b) => gitRepo && (gitRepo.branch = b)}
+          onbranch={(b) => nav.gitRepo && (nav.gitRepo.branch = b)}
         />
       {/key}
     </div>
@@ -1714,7 +1402,7 @@
   <!-- Nur Status und Tastenhinweise; Aktionen und Einstellungen sitzen oben in der Suchleiste -->
   <footer
     data-ui="start.statusbar"
-    class="bg-chrome border-border text-muted-foreground flex items-center gap-4 border-t px-3.5 py-1.5 text-meta whitespace-nowrap {view !== 'list'
+    class="bg-chrome border-border text-muted-foreground flex items-center gap-4 border-t px-3.5 py-1.5 text-meta whitespace-nowrap {nav.view !== 'list'
       ? 'hidden'
       : ''}"
   >
@@ -1812,7 +1500,7 @@
 />
 <HelpDialog bind:open={help} {mac} {mod} />
 <ClaudeSettingsDialog bind:open={claudeOpen} />
-<ClaudeAccountsDialog bind:open={claudeAccountsOpen} running={sessions.length} />
+<ClaudeAccountsDialog bind:open={claudeAccountsOpen} running={sessions.list.length} />
 {#if activeSession && !activeSession.guest}<ShareDialog bind:open={shareOpen} id={activeSession.id} cwd={activeSession.repo.path} />{/if}
 <JoinDialog bind:open={joinOpen} onjoin={join} />
 <GroupDialog
