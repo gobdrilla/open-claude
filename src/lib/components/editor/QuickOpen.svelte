@@ -15,13 +15,15 @@
 
   let files = $state<string[]>([]);
   let query = $state("");
+  let selected = $state("");
   let syms = $state<SymHit[]>([]);
   const mode = $derived(query[0] === "@" || query[0] === "#" || query[0] === ":" || query[0] === ">" ? query[0] : "");
   const active = $derived(editor(repo).active);
   const target = $derived(mode === ":" && active ? parseGoto(query) : null);
 
   $effect(() => {
-    if (!open) return;
+    // Sonst oeffnete die Liste beim naechsten Mal bei der alten Auswahl statt oben.
+    if (!open) return void (selected = "");
     query = initial;
     fs.files(repo).then(
       (f) => (files = f),
@@ -120,7 +122,7 @@
 </script>
 
 <!-- Breiter als der Dialog sonst: ein Befehl und seine Kategorie passen nebeneinander. -->
-<Command.Dialog class="sm:max-w-md" bind:open shouldFilter={false} title={t("Datei öffnen")} description={t("Datei im Projekt suchen")}>
+<Command.Dialog class="sm:max-w-md" bind:open bind:value={selected} shouldFilter={false} title={t("Datei öffnen")} description={t("Datei im Projekt suchen")}>
   <Command.Input bind:value={query} placeholder={t("Datei suchen (> Befehl, @ Symbol, # im Projekt, : Zeile)")} />
   <Command.List>
     <Command.Empty>
