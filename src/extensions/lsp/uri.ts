@@ -27,3 +27,8 @@ export function uriPath(project: string, uri: string): string | null {
   const r = p.slice(root.length);
   return !inside || r === "" || r.startsWith("../") ? null : r;
 }
+
+/** Path to show: relative to the project, outside it the full path, never the URI. */
+export function shownPath(project: string, uri: string): string {
+  return uriPath(project, uri) ?? decodeURIComponent(uri.replace(/^file:\/\//, "")).replace(/^\/([a-z]):/i, (_, d: string) => `${d.toUpperCase()}:`);
+}

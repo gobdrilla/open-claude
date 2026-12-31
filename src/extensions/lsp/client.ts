@@ -15,6 +15,7 @@
 import DOMPurify from "dompurify";
 import type { RpcProcess } from "../../lib/plugins/atelier-editor";
 import type { LSPClient, StateEffectType, Transport } from "./cm.ts";
+import { refreshLens } from "./codeLens.ts";
 import { Client } from "./completion.ts";
 import { publish } from "./diagnostics.ts";
 import { serverEdit } from "./edits.ts";
@@ -137,11 +138,12 @@ const refresh = (effect: StateEffectType<null>) => (client: LSPClient) => {
   return Promise.resolve(null);
 };
 
-/** Anfragen des Servers, die lsp-client mit MethodNotFound beantwortete. 6.6: hier auch codeLens/refresh. */
+/** Anfragen des Servers, die lsp-client mit MethodNotFound beantwortete. 6.6: Code Vision und die Anzeige-Funktionen fragen dabei neu. */
 const REQUESTS: Record<string, (client: LSPClient, params: never) => Promise<unknown>> = {
   "workspace/applyEdit": (client, params: { edit: Parameters<typeof serverEdit>[1] }) => serverEdit(client, params.edit),
   "workspace/inlayHint/refresh": refresh(refreshInlay),
   "workspace/semanticTokens/refresh": refresh(refreshSemantic),
+  "workspace/codeLens/refresh": refresh(refreshLens),
 };
 
 /** initialize/initialized ueber proc; wirft, wenn der Server vorher endet, ablehnt oder nicht antwortet (dann ist er beendet). */

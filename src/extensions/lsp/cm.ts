@@ -34,3 +34,12 @@ export const { Decoration, WidgetType, keymap } = ctx.cm.view;
 export type Decoration = view.Decoration;
 export type DecorationSet = view.DecorationSet;
 export const { selectParentSyntax } = ctx.cm.commands;
+// Navigation, Vorschau, Breadcrumbs, Code Vision
+export const { jumpToDefinition, jumpToDefinitionKeymap } = ctx.cm.lspClient;
+export type WorkspaceMapping = lspClient.WorkspaceMapping;
+export const { Compartment } = ctx.cm.state;
+export type EditorState = state.EditorState;
+export const { lineNumbers, showDialog, showTooltip } = ctx.cm.view;
+export type Command = view.Command;
+export type Panel = view.Panel;
+export type PanelConstructor = view.PanelConstructor;

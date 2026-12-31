@@ -1,10 +1,15 @@
 // Was jeder angebundene Editor vom Server bekommt. Weitere Anzeige-Funktionen (6.6: Hinweise, Code Vision, Spruenge ...) und Befehle
 // (6.7: Umbenennen, Quick-Fixes, Formatieren) kommen mit in diese Liste; ihre Client-Faehigkeiten als { clientCapabilities }.
 import { hoverTooltip, LSPPlugin, serverDiagnostics, signatureHelp, type Extension, type LSPClientExtension } from "./cm.ts";
+import { breadcrumbs } from "./breadcrumbs.ts";
+import { codeLens } from "./codeLens.ts";
 import { completion } from "./completion.ts";
 import { docHighlight } from "./docHighlight.ts";
 import { inlayHints } from "./inlay.ts";
 import { linkedEditing } from "./linked.ts";
+import { lspNav } from "./nav.ts";
+import { peek } from "./peek.ts";
+import { references } from "./refs.ts";
 import type { LspPos, LspRange } from "./position.ts";
 import { semanticTokens } from "./semantic.ts";
 
@@ -58,5 +63,13 @@ export const features: readonly (Extension | LSPClientExtension)[] = [
   linkedEditing,
   inlayHints,
   { clientCapabilities: { textDocument: { foldingRange: { lineFoldingOnly: true } } } },
+  // Navigation (6.6b)
+  lspNav,
+  references,
+  // typescript-language-server offers the call hierarchy only to a client that declares it.
+  { clientCapabilities: { textDocument: { callHierarchy: {} } } },
+  peek,
+  codeLens,
+  breadcrumbs,
   { clientCapabilities: { workspace: { applyEdit: true, workspaceEdit: { documentChanges: true } } } },
 ];
