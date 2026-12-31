@@ -9,7 +9,7 @@ use std::sync::{LazyLock, Mutex};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::http::{header, HeaderValue, Method, Request, Response, StatusCode};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::files::{contained, rename_retry, within};
 use crate::git::{blocking, device};
@@ -108,7 +108,7 @@ pub fn plugin_diagnostics_clear(state: State<PluginDiags>) {
     state.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
-fn root(app: &AppHandle) -> Result<PathBuf, String> {
+fn root<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("plugins"))
 }
 
@@ -118,13 +118,13 @@ pub(crate) fn data_dir(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
 }
 
 /// Manifest eines installierten Plugins (id schon geprueft), fuer Rechte, die Rust nicht aus JS glauben darf.
-pub(crate) fn installed_manifest(app: &AppHandle, id: &str) -> Result<Value, String> {
+pub(crate) fn installed_manifest<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<Value, String> {
     let (text, _) = read_manifest(&root(app)?.join(id)).map_err(|_| tr!("Erweiterung „{id}“ ist nicht installiert", "Extension “{id}” is not installed"))?;
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
 static SEMVER: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$").unwrap());
-static TOOL: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^[a-z0-9_]{1,16}$").unwrap());
+pub(crate) static TOOL: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^[a-z0-9_]{1,16}$").unwrap());
 
 /// Felder, die ein nativer Dialog zeigt, wie manifest.ts begrenzen: Zeilenumbrueche oder Ueberlaenge taeuschten sonst einen
 /// anderen Dialogtext vor. Gilt fuer Installation und Freigabefrage (das Manifest auf der Platte koennte inzwischen anders sein).
@@ -165,7 +165,7 @@ fn install_text(m: &Value, id: &str, src: &str, old: Option<&str>, moved: bool, 
     // Die bisherige Version kommt von der Platte und ist ungeprueft (von Hand geaendert): maskiert und gekuerzt.
     let update = old.map(|o| crate::plugin_proc::shown(o, 64)).map(|o| tr!(" (ersetzt {o})", " (replaces {o})")).unwrap_or_default();
     // Lange Pfade kuerzt der Dialog in der Mitte; der Quellwechsel muss trotzdem auffallen.
-    let moved = if moved { tr!(" (andere Quelle als bisher, Freigaben für Programme werden zurückgesetzt)", " (different source than before, program permissions are reset)") } else { String::new() };
+    let moved = if moved { tr!(" (andere Quelle als bisher, Freigaben für Programme und Werkzeuge werden zurückgesetzt)", " (different source than before, program and tool permissions are reset)") } else { String::new() };
     tr!(
         "Erweiterung „{name}“ {verb}?\n\nID: {id}\nVersion: {version}{update}\nQuelle: {src}{moved}\n\n\
          Rechte:\n• Eigener Code in der App: {code}\n• Programme starten: {process}\n• Werkzeuge für Claude: {tools}\n\n\
@@ -329,7 +329,7 @@ pub(crate) fn install_dir(app: &AppHandle, src: &str, origin: Origin) -> Result<
         let ask = install_text(&m, &id, &shown_src, old.as_deref(), moved.is_some(), origin.update) + &origin.extra;
         let detail = format!("{} {} ({})", m["name"].as_str().unwrap_or(&id), m["version"].as_str().unwrap_or("?"), shown_src);
         let (title, yes) = if origin.update { (tr!("Erweiterung aktualisieren?", "Update extension?"), tr!("Aktualisieren", "Update")) } else { (tr!("Erweiterung installieren?", "Install extension?"), tr!("Installieren", "Install")) };
-        if !crate::plugin_proc::confirm_ex(app, title, ask, origin.expanded.clone(), yes, tr!("Abbrechen", "Cancel")) {
+        if !crate::plugin_proc::confirm_ex(app, title, ask, origin.expanded.clone(), None, yes, tr!("Abbrechen", "Cancel")) {
             crate::plugin_proc::log(app, &id, "install-cancel", "", &detail);
             return Ok(None);
         }

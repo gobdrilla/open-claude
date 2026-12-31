@@ -55,6 +55,8 @@ mod extensions;
 mod plugins;
 // Plugins API v2: Programme starten (ctx.process), Projektfreigaben, Protokoll je Plugin.
 mod plugin_proc;
+// Plugins API v2: Werkzeuge fuer Claude (contributes.mcpTools), Freigabe je Werkzeug.
+mod plugin_mcp;
 // Plugins API v2: Installieren aus Git, SHA-Lockdatei, Update-Hinweis, Unicode-Scan, .atelier/plugins.json.
 mod plugin_git;
 #[cfg(test)]
@@ -799,6 +801,8 @@ pub fn run() {
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
                 webview.state::<plugin_proc::Procs>().reset();
+                plugin_mcp::reset(webview.app_handle());
+                ide::drop_asks();
             }
         })
         .register_asynchronous_uri_scheme_protocol("plugin", |ctx, req, responder| {
@@ -942,6 +946,7 @@ pub fn run() {
             plugin_proc::plugin_proc_end,
             plugin_proc::plugin_proc_kill,
             plugin_proc::plugin_which,
+            plugin_mcp::plugin_mcp_on,
             files::fs_create,
             files::fs_rename,
             files::fs_delete,

@@ -25,6 +25,7 @@ export type PanelDecl = { id: string; title: string; icon?: string; area: "left"
 export type KeybindingDecl = { command: string; key: string };
 export type LanguageDecl = { id: string; title: string; extensions?: string[]; filenames?: string[] };
 export type ViewerDecl = { id: string; title: string; extensions: string[] };
+export type McpToolDecl = { name: string; description: string; inputSchema: Record<string, unknown>; readOnly: boolean };
 export type Manifest = {
   manifestVersion: 1 | 2;
   id: string;
@@ -37,7 +38,7 @@ export type Manifest = {
   main?: string;
   /** Nur v2: onStartup, onLanguage:<id>. */
   activationEvents?: string[];
-  contributes: { settings: SettingDecl[]; linkProviders: LinkDecl[]; commands?: CommandDecl[]; panels?: PanelDecl[]; keybindings?: KeybindingDecl[]; languages?: LanguageDecl[]; viewers?: ViewerDecl[] };
+  contributes: { settings: SettingDecl[]; linkProviders: LinkDecl[]; commands?: CommandDecl[]; panels?: PanelDecl[]; keybindings?: KeybindingDecl[]; languages?: LanguageDecl[]; viewers?: ViewerDecl[]; mcpTools?: McpToolDecl[] };
 };
 export type Parsed = { manifest: Manifest; warnings: string[] } | { error: string };
 export type Values = Record<string, string | boolean>;

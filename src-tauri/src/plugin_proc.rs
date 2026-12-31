@@ -14,10 +14,10 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 
-use serde::Serialize;
+use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::lsp::{guard, plain};
 use crate::plugins::valid_id;
@@ -183,7 +183,7 @@ fn append(dir: &Path, plugin: &str, line: &str) -> std::io::Result<()> {
 }
 
 /// Protokoll je Plugin in `<app_data>/plugin-logs/<id>.log`: t (ms seit 1970), event, project, detail. Fehler nur auf stderr.
-pub(crate) fn log(app: &AppHandle, plugin: &str, event: &str, project: &str, detail: &str) {
+pub(crate) fn log<R: Runtime>(app: &AppHandle<R>, plugin: &str, event: &str, project: &str, detail: &str) {
     let Ok(dir) = app.path().app_data_dir().map(|d| d.join("plugin-logs")) else { return };
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let line = json!({ "t": t, "event": event, "project": project, "detail": detail }).to_string();
@@ -226,11 +226,11 @@ fn grants_file(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Fehlende oder kaputte Datei: keine Freigaben (dann fragt Rust eben neu).
-fn load(f: &Path) -> Grants {
+pub(crate) fn load<T: DeserializeOwned + Default>(f: &Path) -> T {
     std::fs::read_to_string(f).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
-fn save(f: &Path, g: &Grants) -> Result<(), String> {
+pub(crate) fn save<T: Serialize>(f: &Path, g: &T) -> Result<(), String> {
     let tmp = f.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_string_pretty(g).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     crate::files::rename_retry(&tmp, f).map_err(|e| e.to_string())
@@ -245,8 +245,8 @@ fn granted(g: &Grants, plugin: &str, root: &Path) -> bool {
     g.get(plugin).is_some_and(|l| l.contains(&key(root)))
 }
 
-/// Haelt eine Frage zur Zeit offen; danach wird die Freigabe neu gelesen (zwei gleichzeitige spawn fragen nur einmal).
-static ASK: Mutex<()> = Mutex::new(());
+/// Haelt eine Frage zur Zeit offen (auch plugin_mcp.rs); danach wird die Freigabe neu gelesen (zwei gleichzeitige spawn fragen nur einmal).
+pub(crate) static ASK: Mutex<()> = Mutex::new(());
 /// Lesen-Aendern-Schreiben der Freigabedatei; getrennt von ASK, damit Entfernen nicht auf eine offene Frage wartet.
 static FILE: Mutex<()> = Mutex::new(());
 /// Abgelehnt in dieser Sitzung: nicht bei jedem weiteren spawn neu fragen. Neustart oder Neuinstallation fragt wieder.
@@ -264,9 +264,10 @@ pub(crate) fn forget(app: &AppHandle, plugin: &str, grants: bool) {
     if !grants {
         return;
     }
+    crate::plugin_mcp::forget(app, plugin);
     let _lock = guard(&FILE);
     if let Ok(f) = grants_file(app) {
-        let mut g = load(&f);
+        let mut g: Grants = load(&f);
         if g.remove(plugin).is_some() {
             let _ = save(&f, &g);
         }
@@ -276,26 +277,44 @@ pub(crate) fn forget(app: &AppHandle, plugin: &str, grants: bool) {
 /// Nativer Ja/Nein-Dialog, modal zum Hauptfenster. Blockiert: nie auf dem Haupt-Thread aufrufen.
 /// Enter, Leertaste (Fokus startet auf dem Standardknopf), Esc und Schliessen ergeben Nein.
 pub(crate) fn confirm(app: &AppHandle, title: String, text: String, yes: String, no: String) -> bool {
-    confirm_ex(app, title, text, None, yes, no)
+    confirm_ex(app, title, text, None, None, yes, no)
 }
 
-/// Wie `confirm`, mit aufklappbarem Bereich (Windows: "Details" im TaskDialog) fuer lange Listen.
+/// Wie `confirm`, mit aufklappbarem Bereich (Windows: "Details" im TaskDialog) fuer lange Listen. `full`: Textdatei, die ein dritter
+/// Knopf im Texteditor oeffnet, die Frage bleibt dabei offen. Fuer Text beliebiger Laenge: ein aufgeklappter Bereich, der nicht auf
+/// den Bildschirm passt, laesst den TaskDialog auf Hoehe 0 schrumpfen.
 #[cfg(windows)]
-pub(crate) fn confirm_ex(app: &AppHandle, title: String, text: String, expanded: Option<String>, yes: String, no: String) -> bool {
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::HWND;
+pub(crate) fn confirm_ex<R: Runtime>(app: &AppHandle<R>, title: String, text: String, expanded: Option<String>, full: Option<&Path>, yes: String, no: String) -> bool {
+    use windows::core::{HRESULT, PCWSTR};
+    use windows::Win32::Foundation::{HWND, LPARAM, S_FALSE, S_OK, WPARAM};
     use windows::Win32::UI::Controls::{
-        TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TDF_ALLOW_DIALOG_CANCELLATION, TDF_EXPAND_FOOTER_AREA, TDF_POSITION_RELATIVE_TO_WINDOW,
+        TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TASKDIALOG_NOTIFICATIONS, TDN_BUTTON_CLICKED, TDF_ALLOW_DIALOG_CANCELLATION, TDF_EXPAND_FOOTER_AREA, TDF_POSITION_RELATIVE_TO_WINDOW,
         TDF_SIZE_TO_CONTENT, TD_WARNING_ICON,
     };
     // Eigener TaskDialog statt rfd: rfd setzt immer den ersten Knopf als Standard, vertauschte Knoepfe machten Esc zum Ja.
     const YES: i32 = 1000;
     const NO: i32 = 1001;
+    const FULL: i32 = 1002;
+    /// S_FALSE: der Dialog bleibt nach dem Knopf offen. `data` ist der Zeiger auf `full`.
+    unsafe extern "system" fn clicked(_: HWND, msg: TASKDIALOG_NOTIFICATIONS, id: WPARAM, _: LPARAM, data: isize) -> HRESULT {
+        if msg != TDN_BUTTON_CLICKED || id.0 != FULL as usize {
+            return S_OK;
+        }
+        // SAFETY: zeigt auf `full` in confirm_ex, das bis nach TaskDialogIndirect lebt.
+        if let Some(f) = unsafe { &*(data as *const Option<&Path>) } {
+            let _ = crate::open_system(f);
+        }
+        S_FALSE
+    }
     let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let (title, text, yes, no) = (w(&title), w(&text), w(&yes), w(&no));
     let (more, less) = (w(&tr!("Details", "Details")), w(&tr!("Weniger", "Less")));
     let expanded = expanded.map(|e| w(&e));
-    let buttons = [TASKDIALOG_BUTTON { nButtonID: YES, pszButtonText: PCWSTR(yes.as_ptr()) }, TASKDIALOG_BUTTON { nButtonID: NO, pszButtonText: PCWSTR(no.as_ptr()) }];
+    let show = w(&show_all());
+    let mut buttons = vec![TASKDIALOG_BUTTON { nButtonID: YES, pszButtonText: PCWSTR(yes.as_ptr()) }, TASKDIALOG_BUTTON { nButtonID: NO, pszButtonText: PCWSTR(no.as_ptr()) }];
+    if full.is_some() {
+        buttons.insert(0, TASKDIALOG_BUTTON { nButtonID: FULL, pszButtonText: PCWSTR(show.as_ptr()) });
+    }
     let parent = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).unwrap_or(HWND::default());
     let cfg = TASKDIALOGCONFIG {
         cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
@@ -311,6 +330,8 @@ pub(crate) fn confirm_ex(app: &AppHandle, title: String, text: String, expanded:
         pButtons: buttons.as_ptr(),
         cButtons: buttons.len() as u32,
         nDefaultButton: NO,
+        pfCallback: Some(clicked),
+        lpCallbackData: &raw const full as isize,
         ..Default::default()
     };
     let mut pressed = 0;
@@ -322,18 +343,31 @@ pub(crate) fn confirm_ex(app: &AppHandle, title: String, text: String, expanded:
 // shortcut: macOS/Linux ungeprueft; der Standardknopf (Enter) ist dort der erste, also "yes". Vertauschen geht nicht
 // (das Dialog-Plugin macht aus Esc den Text des zweiten Knopfs). Mit den ersten macOS/Linux-Builds nativ wie unter Windows loesen.
 #[cfg(not(windows))]
-pub(crate) fn confirm_ex(app: &AppHandle, title: String, text: String, expanded: Option<String>, yes: String, no: String) -> bool {
+pub(crate) fn confirm_ex<R: Runtime>(app: &AppHandle<R>, title: String, text: String, expanded: Option<String>, full: Option<&Path>, yes: String, no: String) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
     // Ohne aufklappbaren Bereich: die Liste steht unter dem Text.
     let text = match expanded {
         Some(e) => format!("{text}\n\n{e}"),
         None => text,
     };
-    let mut d = app.dialog().message(text).title(title).kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancelCustom(yes.clone(), no));
-    if let Some(w) = app.get_webview_window("main") {
-        d = d.parent(&w);
+    loop {
+        let buttons = if full.is_some() { MessageDialogButtons::YesNoCancelCustom(yes.clone(), show_all(), no.clone()) } else { MessageDialogButtons::OkCancelCustom(yes.clone(), no.clone()) };
+        let mut d = app.dialog().message(&text).title(&title).kind(MessageDialogKind::Warning).buttons(buttons);
+        if let Some(w) = app.get_webview_window("main") {
+            d = d.parent(&w);
+        }
+        match (d.blocking_show_with_result(), full) {
+            // Oeffnen und dieselbe Frage noch einmal stellen.
+            (MessageDialogResult::Custom(s), Some(f)) if s == show_all() => {
+                let _ = crate::open_system(f);
+            }
+            (r, _) => return matches!(r, MessageDialogResult::Custom(s) if s == yes),
+        }
     }
-    matches!(d.blocking_show_with_result(), MessageDialogResult::Custom(s) if s == yes)
+}
+
+fn show_all() -> String {
+    tr!("Alles anzeigen", "Show all")
 }
 
 fn cancelled() -> String {
@@ -384,7 +418,7 @@ fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &st
         return Err(cancelled());
     }
     log(app, plugin, "grant", &project, line);
-    let mut g = load(&file);
+    let mut g: Grants = load(&file);
     g.entry(plugin.to_string()).or_default().push(project);
     save(&file, &g)
 }
@@ -768,7 +802,7 @@ mod tests {
         let (a, b) = (t.join("a"), t.join("b"));
         assert!(!granted(&load(&f), "p", &a));
         std::fs::write(&f, "kaputt").unwrap();
-        assert!(load(&f).is_empty());
+        assert!(load::<Grants>(&f).is_empty());
         let mut g = Grants::new();
         g.entry("p".into()).or_default().push(key(&a));
         save(&f, &g).unwrap();

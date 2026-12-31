@@ -83,6 +83,18 @@ test("Kuerzel: System- und AltGr-Kuerzel werden abgelehnt", () => {
   assert.match(err((m) => (m.contributes.keybindings[0].key = "Mod+V")), /System/);
 });
 
+test("mcpTools: Name, Schema und readOnly geprueft", () => {
+  const tool = { name: "zahl_1", description: "Zaehlt", inputSchema: { type: "object" }, readOnly: true };
+  const r = parse((m) => (m.contributes.mcpTools = [tool]));
+  assert.ok("manifest" in r && r.warnings.length === 0 && r.manifest.contributes.mcpTools![0].name === "zahl_1");
+  const bad = (patch: object) => err((m) => (m.contributes.mcpTools = [{ ...tool, ...patch }]));
+  for (const name of ["Gross", "a-b", "a".repeat(17), ""]) assert.match(bad({ name }), /name/, name);
+  for (const inputSchema of [undefined, [], {}, { type: "string" }]) assert.match(bad({ inputSchema }), /inputSchema/);
+  assert.match(bad({ readOnly: "ja" }), /readOnly/);
+  assert.match(bad({ description: "x".repeat(1001) }), /description/);
+  assert.match(err((m) => (m.contributes.mcpTools = [tool, tool])), /doppelt/);
+});
+
 test("unbekannte Felder warnen, doppelte ids und lange ids scheitern", () => {
   const r = parse((m) => {
     m.contributes.foo = 1;

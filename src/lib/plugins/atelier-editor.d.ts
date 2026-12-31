@@ -1,6 +1,6 @@
 /**
  * Plugin-API v2 von L'Atelier de Claude: oeffentlicher Vertrag fuer Plugins (umgesetzt: editor, commands, panels, settings, storage, fs, process,
- * ui, cm, preview; mcp folgt).
+ * ui, cm, preview, mcp).
  * Quelle der API-Referenz (TypeDoc) und spaeter des npm-Pakets mit den Typen; kommt deshalb ohne App-Importe aus.
  * Heutiger v1-Loader: src/lib/extensions.logic.ts und src/lib/extensions.svelte.ts.
  *
@@ -148,6 +148,7 @@ export interface ViewerDecl {
 export interface McpToolDecl {
   /** a-z, 0-9, _ ; hoechstens 16 Zeichen. */
   name: string;
+  /** Hoechstens 1000 Zeichen; steht auch im Freigabedialog. */
   description: string;
   /** JSON-Schema (type "object") der Argumente; Claude sieht es, Rust prueft es nicht. */
   inputSchema: Record<string, unknown>;
@@ -594,7 +595,9 @@ export interface McpCall {
 export interface McpApi {
   /**
    * Handler fuer ein Tool aus contributes.mcpTools. Rust prueft die Freigabe (siehe McpToolDecl) und nur, dass args ein Objekt
-   * ist; das Schema prueft das Plugin selbst. Rueckgabe ist der Text fuer Claude; ein Fehler (throw/reject) kommt als isError an.
+   * ist (hoechstens 256 KiB); das Schema prueft das Plugin selbst. Rueckgabe ist der Text fuer Claude (hoechstens 1 Mio. Zeichen,
+   * ab 80 KB in der Mitte gekuerzt); ein Fehler (throw/reject) kommt als isError an. Nach 60 s ohne Antwort
+   * bekommt Claude einen Fehler; der Handler selbst laeuft weiter, sein Ergebnis verfaellt.
    */
   registerTool(name: string, handler: (args: Record<string, unknown>, call: McpCall) => string | Promise<string>): Disposable;
 }

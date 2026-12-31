@@ -272,7 +272,7 @@ pub fn ide_editor_state(repo: String, state: Value) {
     }
 }
 
-/// Editor tools (lsp) run in the frontend: request out per event "ide-ask", answer via ide_answer.
+/// Editor tools (lsp) and tools of plugins (plugin_mcp.rs) run in the frontend: request out per event "ide-ask", answer via ide_answer.
 type Answer = oneshot::Sender<Result<String, String>>;
 static ASKS: Mutex<Vec<(u64, Answer)>> = Mutex::new(Vec::new());
 
@@ -289,17 +289,30 @@ pub fn ide_answer(id: u64, ok: bool, text: String) {
     }
 }
 
-async fn ask<R: Runtime>(ctx: &Ctx<R>, tool: &str, args: &Value) -> Result<String, String> {
+/// The page was reloaded: nobody will answer the open requests any more.
+pub(crate) fn drop_asks() {
+    asks().clear();
+}
+
+/// Traegt die Anfrage aus, auch wenn der Aufruf mittendrin faellt (Claude hat die Verbindung geschlossen).
+struct Open(u64);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        asks().retain(|(k, _)| *k != self.0);
+    }
+}
+
+pub(crate) async fn ask<R: Runtime>(app: &AppHandle<R>, repo: &str, tool: &str, args: &Value, secs: u64) -> Result<String, String> {
     let (tx, rx) = oneshot::channel();
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     asks().push((id, tx));
-    let sent = ctx.app.emit("ide-ask", json!({ "id": id, "repo": ctx.repo, "tool": tool, "args": args }));
-    // A language server may need a while to start: generous, but never forever.
+    let _open = Open(id);
+    let sent = app.emit("ide-ask", json!({ "id": id, "repo": repo, "tool": tool, "args": args }));
     let r = match sent {
-        Ok(()) => tokio::time::timeout(std::time::Duration::from_secs(300), rx).await.ok().and_then(Result::ok),
+        Ok(()) => tokio::time::timeout(std::time::Duration::from_secs(secs), rx).await.ok().and_then(Result::ok),
         Err(_) => None,
     };
-    asks().retain(|(k, _)| *k != id);
     r.unwrap_or_else(|| Err(tr!("Keine Antwort vom Editor von L'Atelier de Claude.", "No answer from the L'Atelier de Claude editor.")))
 }
 
@@ -352,11 +365,24 @@ async fn http_conn<R: Runtime>(mut s: TcpStream, ctx: Arc<Ctx<R>>) -> std::io::R
     let Ok(msg) = serde_json::from_slice::<Value>(&body[..len.min(body.len())]) else {
         return s.write_all(respond("400 Bad Request", "").as_bytes()).await;
     };
-    let out = match rpc(&ctx, &msg, false).await {
+    // Werkzeuge der Plugins koennen lange auf den User warten. Gibt Claude vorher auf (Esc, Sitzung zu, Timeout), darf ein spaeteres
+    // Ja nichts mehr ausfuehren: der Aufruf faellt hier weg. Kern-Tools (git, forge) laufen wie bisher zu Ende.
+    let plugin = msg["method"] == "tools/call" && msg["params"]["name"].as_str().is_some_and(|n| n.contains("__"));
+    let res = tokio::select! {
+        r = rpc(&ctx, &msg, false) => r,
+        () = closed(&mut s), if plugin => return Ok(()),
+    };
+    let out = match res {
         Some(r) => respond("200 OK", &r.to_string()),
         None => respond("202 Accepted", ""),
     };
     s.write_all(out.as_bytes()).await
+}
+
+/// Wartet, bis die Gegenseite die Verbindung schliesst.
+async fn closed(s: &mut TcpStream) {
+    let mut b = [0u8; 512];
+    while matches!(s.read(&mut b).await, Ok(1..)) {}
 }
 
 // ---------- JSON-RPC / MCP ----------
@@ -372,7 +398,14 @@ async fn rpc<R: Runtime>(ctx: &Ctx<R>, msg: &Value, ide: bool) -> Option<Value> 
             "serverInfo": { "name": "atelier", "version": env!("CARGO_PKG_VERSION") },
         })),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": if ide { ide_tools() } else { tools(ctx) } })),
+        "tools/list" if ide => Ok(json!({ "tools": ide_tools() })),
+        "tools/list" => {
+            let mut l = tools(ctx);
+            if let Some(l) = l.as_array_mut() {
+                l.extend(crate::plugin_mcp::list(&ctx.app).await);
+            }
+            Ok(json!({ "tools": l }))
+        }
         "prompts/list" => Ok(json!({ "prompts": [] })),
         "resources/list" => Ok(json!({ "resources": [] })),
         "tools/call" => {
@@ -613,8 +646,10 @@ async fn call<R: Runtime>(ctx: &Ctx<R>, name: &str, a: &Value) -> Result<Vec<Val
             let r = crate::git::blocking(move || Ok(crate::images::clean(&crate::activity::config_dir(), days, sid.as_deref()))).await?;
             crate::images::summary(&r)
         }
-        "lsp" => ask(ctx, name, a).await?,
+        // A language server may need a while to start: generous, but never forever.
+        "lsp" => ask(&ctx.app, &ctx.repo, name, a, 300).await?,
         "editor_state" => editors().get(&ctx.repo).map_or_else(|| tr!("Editor für dieses Projekt nicht geöffnet.", "Editor not open for this project."), Value::to_string),
+        n if n.contains("__") => crate::plugin_mcp::call(&ctx.app, &ctx.repo, n, a).await?,
         _ => return Err(tr!("Tool unbekannt: {name}", "Unknown tool: {name}")),
     };
     Ok(vec![text(&clip(&out))])
@@ -700,6 +735,8 @@ mod tests {
             }
         });
 
+        // Sonst wartet tools/list auf die Meldung der Seite.
+        crate::plugin_mcp::plugin_mcp_on(vec![]);
         tauri::async_runtime::block_on(async {
             let init = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } });
             assert!(post(&http_port, "Bearer falsch", init.clone()).await.starts_with("HTTP/1.1 401"));

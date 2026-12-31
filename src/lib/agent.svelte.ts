@@ -1,11 +1,13 @@
 // Editor tools for Claude: the MCP tool "lsp" (src-tauri/src/ide.rs) arrives here as "ide-ask"
 // and uses the same language servers as the editor. The answer goes back via ide_answer.
+// Tools of extensions ("<plugin>__<name>", src-tauri/src/plugin_mcp.rs) take the same way to the plugin host.
 // Claude Code asks the user before each call of this tool unless they allowed it.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "./i18n.ts";
 import { rel } from "./editor.logic.ts";
 import { lspTool, type LspArgs } from "./lsp.svelte.ts";
+import { callTool } from "./plugins/host.svelte.ts";
 
 type Args = Record<string, unknown>;
 type Ask = { id: number; repo: string; tool: string; args: Args | null };
@@ -22,7 +24,7 @@ export function listenAgent(): Promise<() => void> {
     let ok = true;
     let text: string;
     try {
-      const fn = TOOLS[tool];
+      const fn = tool.includes("__") ? (r: string, a: Args) => callTool(tool, r, a) : TOOLS[tool];
       if (!fn) throw new Error(t("Unbekanntes Tool: {tool}", { tool }));
       text = await fn(repo, args ?? {});
     } catch (e) {

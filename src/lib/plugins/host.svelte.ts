@@ -2,8 +2,8 @@
 // Ladeweg: Ausloeser (Befehl, Panel sichtbar, onStartup) -> ensureActive -> import(plugin://<id>/<version>/<main>) -> activate(ctx).
 // Was ein Plugin ueber ctx anmeldet, steht als Disposable in Running und wird beim Ausschalten (stop) in umgekehrter Reihenfolge entsorgt,
 // auch wenn activate wirft. Ein Fehler eines Plugins landet in plugins.notice/status, nie im Aufrufer.
-// ctx.editor/cm/fs/process/ui/preview stehen in editorapi.ts und ctxapi.ts; mcp (3.5) ist ein Platzhalter, der beim Aufruf wirft.
-import { convertFileSrc } from "@tauri-apps/api/core";
+// ctx.editor/cm/fs/process/ui/preview stehen in editorapi.ts und ctxapi.ts. ctx.mcp steht hier (callTool), die Freigabe prueft Rust (plugin_mcp.rs).
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n.ts";
 import { exts, isOn, loadRepo, setGlobal, setRepo, watchers, type Entry } from "../extensions.svelte.ts";
 import { resolve } from "../extensions.logic.ts";
@@ -17,7 +17,7 @@ import { clearPluginDiagnostics, resetPluginDiagnostics } from "./diag.svelte.ts
 import { allDocs, editorApi, initEditorHooks } from "./editorapi.ts";
 import { cmApi, fsApi, previewApi, processApi, registerPage, uiApi } from "./ctxapi.ts";
 import { cancelUi } from "./ui.svelte.ts";
-import type { Context, Disposable, Doc, Mount, PluginModule, SettingValue, ViewerFile } from "./atelier-editor";
+import type { Context, Disposable, Doc, McpApi, Mount, PluginModule, SettingValue, ViewerFile } from "./atelier-editor";
 
 /** Meldungsleiste des Editors (Notice) und Zustand je Plugin fuer Einstellungen › Erweiterungen. */
 export const plugins = $state({
@@ -45,6 +45,9 @@ type Running = {
   commands: Map<string, () => unknown>;
   panels: Map<string, Mount>;
   viewers: Map<string, Mount<ViewerFile>>;
+  tools: Map<string, Parameters<McpApi["registerTool"]>[1]>;
+  /** Offene Aufrufe von Claude: beim Ausschalten sofort mit Fehler beenden. */
+  calls: Set<() => void>;
   /** Aufraeumfunktionen der eingehaengten Panels (je Mount eine). */
   mounts: Set<() => void>;
 };
@@ -125,7 +128,7 @@ export function ensureActive(id: string): Promise<Running> {
 
 async function start(e: Entry): Promise<Running> {
   const m = e.manifest!;
-  const r: Running = { id: m.id, inst: ++insts, rev: e.rev ?? "", dead: false, disposables: [], commands: new Map(), panels: new Map(), viewers: new Map(), mounts: new Set() };
+  const r: Running = { id: m.id, inst: ++insts, rev: e.rev ?? "", dead: false, disposables: [], commands: new Map(), panels: new Map(), viewers: new Map(), tools: new Map(), calls: new Set(), mounts: new Set() };
   running.set(m.id, r);
   plugins.status[m.id] = { phase: "loading" };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -164,6 +167,7 @@ async function teardown(r: Running) {
   r.dead = true;
   if (r.torn) return;
   r.torn = true;
+  for (const c of r.calls) c();
   const safe = async (f: () => unknown) => {
     try {
       await f();
@@ -179,6 +183,7 @@ async function teardown(r: Running) {
   r.commands.clear();
   r.panels.clear();
   r.viewers.clear();
+  r.tools.clear();
   // Befunde und offene Dialoge dieser Instanz (CodeMirror-Beitraege haben die Disposables oben schon entfernt).
   clearPluginDiagnostics(r.id, r.inst);
   cancelUi(`${r.id}#${r.inst}`);
@@ -200,6 +205,33 @@ export async function stop(id: string) {
   if (!r) return;
   r.dead = true;
   if (!loading) await teardown(r);
+}
+
+/** Hoechstlaenge eines Ergebnisses; Rust kuerzt schon ab 80 KB, hier geht es nur um den Weg dorthin. */
+const MAX_RESULT = 1_000_000;
+
+/** Werkzeug "<pluginId>__<name>" fuer Claude ausfuehren (Rust hat die Freigabe geprueft); aktiviert das Plugin bei Bedarf. */
+export async function callTool(full: string, project: string, args: Record<string, unknown>): Promise<string> {
+  const at = full.indexOf("__");
+  const [pid, name] = [full.slice(0, at), full.slice(at + 2)];
+  const off = () => new Error(t("Die Erweiterung ist ausgeschaltet"));
+  // Projektwerte der Einstellungen wie bei Panels; eine Sitzung ohne Projekt (Home-Ordner) hat keine.
+  if (!exts.repo[project]) await loadRepo(project).catch(() => {});
+  const r = await ensureActive(pid).catch((e) => Promise.reject(e instanceof Stopped ? off() : e));
+  if (r.dead) throw off();
+  const handler = r.tools.get(name);
+  if (!handler) throw new Error(t("Werkzeug „{name}“ ist nicht angemeldet", { name }));
+  let stopped!: () => void;
+  const gone = new Promise<never>((_, no) => (stopped = () => no(off())));
+  r.calls.add(stopped);
+  try {
+    const text: unknown = await Promise.race([handler(args, { project }), gone]);
+    if (typeof text !== "string") throw new Error(t("Werkzeug „{name}“ hat keinen Text geliefert", { name }));
+    if (text.length > MAX_RESULT) throw new Error(t("Ergebnis von „{name}“ ist zu groß ({n} Zeichen)", { name, n: text.length }));
+    return text;
+  } finally {
+    r.calls.delete(stopped);
+  }
 }
 
 /** Ansicht (contributes.viewers) eines eingeschalteten Plugins fuer die Datei, nach Endung. */
@@ -274,6 +306,8 @@ function mountIn<I extends { project: string }>(
 
 /** Bekannte Panels, Plugin-Zustand und onStartup an die Liste der eingeschalteten Erweiterungen anpassen; mehrfach aufrufbar. */
 let declared = new Map<string, Area>();
+/** Meldungen an Rust nacheinander: Tauri ordnet parallele invokes nicht. */
+let told: Promise<unknown> = Promise.resolve();
 function sync() {
   const list = coded();
   const wanted = new Map<string, Area>();
@@ -281,6 +315,8 @@ function sync() {
   for (const k of declared.keys()) if (!wanted.has(k)) unregisterPanel(k);
   for (const [k, area] of wanted) registerPanel(k, area);
   declared = wanted;
+  const ids = list.map((e) => e.manifest!.id);
+  told = told.then(() => invoke("plugin_mcp_on", { ids })).catch((e) => console.error(e));
   // Bekannte Panels haben sich geaendert: offene Layouts parken bzw. holen zurueck (ohne Neustart).
   reconcilePanels();
   // Viewer-Tabs ausgeschalteter Erweiterungen schliessen; schon offene Dokumente einer Sprache aktivieren Erweiterungen mit onLanguage.
@@ -338,18 +374,6 @@ export function initPlugins() {
 }
 
 // --- ctx -------------------------------------------------------------------------------------------------------------
-
-/** Platzhalter: jede Methode wirft, bis die Phase sie liefert. */
-function later<T extends object>(api: string, phase: string): T {
-  return new Proxy({}, {
-    get: (_, k) =>
-      typeof k === "symbol" || k === "then"
-        ? undefined
-        : () => {
-            throw new Error(t("ctx.{api} ist noch nicht verfügbar (Phase {phase})", { api, phase }));
-          },
-  }) as T;
-}
 
 function makeCtx(r: Running, e: Entry): Context {
   const m = e.manifest!;
@@ -464,6 +488,13 @@ function makeCtx(r: Running, e: Entry): Context {
     cm: cmApi({ alive, project }, m.id, own, (id) => decl(m.contributes.languages, id, t("Sprache"))),
     preview: previewApi({ alive, project }),
     process: processApi({ alive, project }, m.id, own),
-    mcp: later("mcp", "3.5"),
+    mcp: {
+      registerTool(name, handler) {
+        alive();
+        if (!m.contributes.mcpTools?.some((x) => x.name === name)) throw new Error(t("{what} „{id}“ steht nicht im Manifest (contributes)", { what: t("Werkzeug"), id: name }));
+        r.tools.set(name, handler);
+        return own(() => r.tools.delete(name));
+      },
+    },
   };
 }

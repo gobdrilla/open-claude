@@ -2,7 +2,7 @@
 // manifestVersion 1 geht unveraendert an parseManifest (extensions.logic.ts); bei 2 prueft diese Datei die neuen Felder und
 // laesst settings/linkProviders von parseManifest pruefen, damit es nur eine Regel dafuer gibt.
 import { t } from "../i18n.ts";
-import { parseManifest, type CommandDecl, type KeybindingDecl, type LanguageDecl, type Manifest, type PanelDecl, type Parsed, type ViewerDecl } from "../extensions.logic.ts";
+import { parseManifest, type CommandDecl, type KeybindingDecl, type LanguageDecl, type Manifest, type McpToolDecl, type PanelDecl, type Parsed, type ViewerDecl } from "../extensions.logic.ts";
 
 /** Version der Plugin-API, gegen die `engines.atelier` geprueft wird. */
 export const API_VERSION = "2.0.0";
@@ -194,15 +194,25 @@ export function parsePluginManifest(src: string): Parsed {
     dup(viewers.map((v) => v.id), "contributes.viewers");
     dup(commands.map((c) => c.id), "contributes.commands");
     dup(panels.map((p) => p.id), "contributes.panels");
-    for (const k of ["mcpTools"]) if (co[k] !== undefined) warnings.push(t("contributes.{k} wird noch nicht ausgewertet", { k }));
-    if (main === undefined && (commands.length || panels.length)) warnings.push(t("Befehle und Panels ohne main haben keine Wirkung"));
+    // Dieselben Regeln prueft Rust noch einmal (plugin_mcp.rs), es liest das Manifest selbst.
+    const mcpTools: McpToolDecl[] = items(co, "mcpTools").map((o, i) => {
+      const path = `contributes.mcpTools[${i}].`;
+      extra(o, ["name", "description", "inputSchema", "readOnly"], path);
+      const name = text(o, "name", path, 16)!;
+      if (!/^[a-z0-9_]+$/.test(name)) bad(t("{path}name darf nur a–z, 0–9 und _ enthalten", { path }));
+      if (!isObj(o.inputSchema) || o.inputSchema.type !== "object") bad(t("{path}inputSchema muss ein JSON-Schema mit type \"object\" sein", { path }));
+      if (typeof o.readOnly !== "boolean") bad(t("{path}readOnly muss true oder false sein", { path }));
+      return { name, description: text(o, "description", path, 1000)!, inputSchema: o.inputSchema as Record<string, unknown>, readOnly: o.readOnly as boolean };
+    });
+    dup(mcpTools.map((x) => x.name), "contributes.mcpTools");
+    if (main === undefined && (commands.length || panels.length || mcpTools.length)) warnings.push(t("Befehle, Panels und Werkzeuge ohne main haben keine Wirkung"));
 
     const manifest: Manifest = {
       ...m,
       manifestVersion: 2,
       main: main as string | undefined,
       activationEvents: events as string[],
-      contributes: { ...m.contributes, commands, panels, keybindings, languages, viewers },
+      contributes: { ...m.contributes, commands, panels, keybindings, languages, viewers, mcpTools },
     };
     return { manifest, warnings };
   } catch (e) {
