@@ -2196,7 +2196,7 @@
   {/if}
   {#if confirming.q?.items}
     <ul class="border-border/60 divide-border/60 divide-y rounded-lg border">
-      {#each confirming.q.items as it (it.name)}
+      {#each confirming.q.items as it}
         <li class="flex items-start gap-2.5 px-3 py-2">
           <PackageIcon class="text-primary mt-0.5 size-4 shrink-0" />
           <div class="min-w-0">

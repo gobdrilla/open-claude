@@ -2,6 +2,7 @@
 // Global values live in the store (settings.json, key "extensions"), per-project values in the local git config ocui.ext.<id>.<key>.
 import { t } from "./i18n.ts";
 import { invoke } from "@tauri-apps/api/core";
+import { appDataDir, join } from "@tauri-apps/api/path";
 import type { Store } from "@tauri-apps/plugin-store";
 import { compileLinker, resolve, serial, type Linker, type Manifest, type Values } from "./extensions.logic.ts";
 import { parsePluginManifest } from "./plugins/manifest.ts";
@@ -15,7 +16,7 @@ export type Entry = {
   manifest?: Manifest;
   error?: string;
   warnings: string[];
-  /** Nur plugin: Ordnername (= id), Cache-Brecher der URL und Datenordner (ctx.plugin.dataDir). */
+  /** Nur plugin: Ordnername (= id) und Cache-Brecher der URL. dataDir (ctx.plugin.dataDir) haben auch Mitgelieferte. */
   folder?: string;
   rev?: string;
   dataDir?: string;
@@ -94,6 +95,8 @@ export async function initExtensions(s: Store) {
 export async function rescan() {
   exts.scanning = true;
   const list: Entry[] = Object.entries(BUILTIN).map(([path, text]) => entry(path, "builtin", text));
+  // Wie plugins.rs data_dir; fuer installierte liefert Rust den Pfad mit.
+  for (const e of list) if (e.manifest) e.dataDir = await appDataDir().then((d) => join(d, "plugin-data", e.manifest!.id)).catch(() => undefined);
   // Scan failure: only the built-ins, no error toast (nothing is lost).
   const files = await invoke<{ dir: string; text: string | null; error: string | null }[]>("ext_scan").catch(() => []);
   for (const f of files) {

@@ -349,6 +349,10 @@ export interface Diagnostic {
   message: string;
   /** Unterquelle fuer die Anzeige, z. B. "tsserver". */
   source?: string;
+  /** Regelcode, z. B. 2304; Claude sieht ihn. */
+  code?: string | number;
+  /** Eigener Befehl (contributes.commands) als Knopf am Befund; der Cursor steht dann auf dem Befund. */
+  command?: string;
 }
 
 /** Treffer fuer Quick Open mit "@" (Datei) und "#" (Projekt). */
@@ -408,6 +412,11 @@ export interface EditorApi {
   save(path: string, opts?: InProject): Promise<boolean>;
   /** Befunde dieses Plugins fuer eine Datei ersetzen ([] loescht). Andere Plugins behalten ihre. */
   setDiagnostics(path: string, items: Diagnostic[], opts?: InProject): void;
+  /**
+   * Laeuft, sobald das Probleme-Panel eines Projekts sichtbar ist, einmal je Projekt und nach refresh(). Solange zeigt es
+   * "Pruefe das ganze Projekt …", danach message, mit command (contributes.commands) als Knopf. Rejected: keine Meldung.
+   */
+  registerProjectCheck(check: (project: string) => Promise<{ message: string; command?: string } | void>): ExtensionHandle;
   /** Quelle fuer Quick Open "@" und "#". Mehrere Quellen werden zusammengefuehrt. */
   registerSymbols(provider: {
     document?(doc: Doc): Promise<SymbolItem[]>;
@@ -420,8 +429,11 @@ export interface EditorApi {
 // --- commands, panels ------------------------------------------------------------------------------------------------
 
 export interface CommandsApi {
-  /** Handler fuer einen Befehl aus contributes.commands (lokale ID). Befehlspalette und Tastenkuerzel rufen ihn auf. */
-  register(id: string, handler: () => unknown): Disposable;
+  /**
+   * Handler fuer einen Befehl aus contributes.commands (lokale ID). Befehlspalette, Tastenkuerzel und Knoepfe an Befunden
+   * rufen ihn auf; project ist das Projekt, in dem das geschah (ohne offenen Editor undefined).
+   */
+  register(id: string, handler: (call: { project?: string }) => unknown): Disposable;
 }
 
 export interface PanelsApi {
@@ -466,7 +478,16 @@ export interface FsApi {
   /** Text mit LF, ohne BOM. */
   read(path: string, opts?: InProject): Promise<string>;
   /** Schreibt Text; ist die Datei im Editor offen, aktualisiert die App den Tab. Ordner werden angelegt. */
-  write(path: string, text: string, opts?: InProject): Promise<void>;
+  write(
+    path: string,
+    text: string,
+    opts?: InProject & {
+      /** Rejected, wenn die Datei auf der Platte nicht (mehr) diesen Text hat. */
+      expect?: string;
+    },
+  ): Promise<void>;
+  /** mtime (ms seit 1970) je Pfad in einem Aufruf; null: gibt es nicht oder Pfad nicht erlaubt. */
+  mtimes(paths: string[], opts?: InProject): Promise<(number | null)[]>;
   /** Eintraege eines Ordners ("" = Projektordner). */
   list(dir: string, opts?: InProject): Promise<{ name: string; dir: boolean }[]>;
   /** Alle Dateien des Projekts ohne von git ignorierte, wie Quick Open sie kennt. */
@@ -569,7 +590,10 @@ export interface UiApi {
   };
   /** Kurzer Hinweis (Toast). */
   notify(message: string, kind?: "info" | "warning" | "error"): void;
-  confirm(message: string, opts?: { title?: string; ok?: string; danger?: boolean }): Promise<boolean>;
+  /** Sprache der Oberflaeche; gilt bis zum Neustart. */
+  readonly locale: "de" | "en";
+  /** items: Liste unter der Frage, z. B. die betroffenen Dateien. */
+  confirm(message: string, opts?: { title?: string; ok?: string; danger?: boolean; items?: { name: string; detail: string }[] }): Promise<boolean>;
   /** undefined bei Abbruch. */
   prompt(title: string, opts?: { value?: string; placeholder?: string }): Promise<string | undefined>;
   /** Auswahlliste mit Unscharf-Suche wie Quick Open; undefined bei Abbruch. */
@@ -610,6 +634,16 @@ export interface CmApi {
   registerExtension(ext: cmState.Extension | ((doc: Doc) => cmState.Extension | null)): ExtensionHandle;
   /** Parser und Sprachdaten fuer eine Sprache aus contributes.languages; erst beim ersten passenden Dokument geladen. */
   registerLanguage(id: string, load: () => cmLanguage.LanguageSupport | Promise<cmLanguage.LanguageSupport>): Disposable;
+  /**
+   * Farben und Sprache des Editors fuer eine eigene EditorView, nach dem Dateinamen: Kern-Grammatik oder deklarative
+   * (contributes.languages), nicht die per registerLanguage.
+   */
+  highlighting(path: string): Promise<cmState.Extension>;
+  /**
+   * Faltbereiche (Zeilen ab 1) als Ergaenzung zur Grammatik; null: keine Antwort, die alten bleiben. Wird beim Oeffnen und nach
+   * Eingaben gefragt, refresh() fragt neu.
+   */
+  registerFolding(provide: (doc: Doc) => Promise<{ startLine: number; endLine: number }[] | null>): ExtensionHandle;
 }
 
 // --- mcp, preview ----------------------------------------------------------------------------------------------------

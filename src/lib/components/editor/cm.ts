@@ -228,7 +228,8 @@ export const foldArrows = ViewPlugin.fromClass(
     }
     update(u: ViewUpdate) {
       const lsp = u.transactions.some((t) => t.effects.some((e) => e.is(foldsChanged)));
-      if (lsp || u.docChanged || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state) || foldedRanges(u.startState) !== foldedRanges(u.state))
+      // Ein Faltdienst kam oder ging (Erweiterung an/aus): deren Pfeile stehen sonst noch da.
+      if (lsp || u.startState.facet(foldService) !== u.state.facet(foldService) || u.docChanged || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state) || foldedRanges(u.startState) !== foldedRanges(u.state))
         this.decorations = arrows(u.view);
     }
   },

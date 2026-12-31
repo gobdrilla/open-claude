@@ -63,7 +63,15 @@ export function languageIdOf(path: string, contributed: readonly ({ id: string }
   return BY_NAME[f.toLowerCase()] ?? BY_EXT[extOf(path).slice(1)] ?? fallback?.(f) ?? declared.find((d) => declMatches(d, path))?.id ?? "plaintext";
 }
 
-type Lsp = { range: { start: { line: number; character: number }; end: { line: number; character: number } }; severity?: number; message: string; source?: string };
+type Lsp = {
+  range: { start: { line: number; character: number }; end: { line: number; character: number } };
+  severity?: number;
+  message: string;
+  source?: string;
+  code?: string | number;
+  /** Knopf am Befund; bleibt in der Seite. */
+  fix?: { plugin: string; command: string };
+};
 const SEV = { error: 1, warning: 2, info: 3, hint: 4 } as const;
 /** Ohne Ende: bis zum Zeilenende (LSP kuerzt zu grosse Spalten auf die Zeilenlaenge). */
 const FAR = 1e9;
@@ -77,6 +85,8 @@ export const toLsp = (d: Diagnostic, plugin: string): Lsp => ({
   severity: SEV[d.severity] ?? 1,
   message: d.message,
   source: d.source ?? plugin,
+  ...(d.code !== undefined && { code: d.code }),
+  ...(d.command !== undefined && { fix: { plugin, command: d.command } }),
 });
 
 /** Befunde zweier Quellen je Datei zusammenlegen (Schluessel "<projekt>\n<pfad>"): die Listen werden verkettet, nichts geht verloren. */

@@ -18,4 +18,6 @@ export const hooks: {
   willSave?: (repo: string, path: string) => Promise<void>;
   /** Hat ein eingeschaltetes Plugin eine Ansicht fuer die Datei? Dann oeffnet sie als Viewer-Tab statt im Texteditor. */
   viewerFor?: (path: string) => boolean;
+  /** Titel und Aufruf eines Befehls fuer einen Knopf; undefined, wenn die Erweiterung aus ist. */
+  commandButton?: (plugin: string, command: string, repo: string) => { name: string; run: () => void } | undefined;
 } = {};

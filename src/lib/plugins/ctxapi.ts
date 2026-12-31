@@ -12,16 +12,18 @@ import * as lezerHighlight from "@lezer/highlight";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { buttonVariants, inputClass, paneBar } from "$lib/atelier-ui";
 import { answer, confirm, confirming } from "../confirm.svelte.ts";
-import { fs, previewUrl } from "../files.ts";
+import { fs, KONFLIKT, previewUrl } from "../files.ts";
 import { poll } from "../editor.svelte.ts";
-import { t } from "../i18n.ts";
+import { LANG, t } from "../i18n.ts";
 import { plugin as cmSlot } from "./cmhost.ts";
 import { docOf } from "./editorapi.ts";
 import { pick, prompt, track } from "./ui.svelte.ts";
-import { gitChanges } from "../components/editor/cm.ts";
+import { gitChanges, language, theme } from "../components/editor/cm.ts";
+import { folding } from "../components/editor/folds.ts";
+import { declaredLanguage } from "./declared.ts";
 import { declMatches } from "./edits.ts";
 import { stream } from "./stream.ts";
-import type { CmApi, FsApi, InProject, Listen, PreviewApi, ProcessApi, RpcProcess, SpawnOptions, TextProcess, UiApi, Disposable } from "./atelier-editor";
+import type { CmApi, Doc, FsApi, InProject, Listen, PreviewApi, ProcessApi, RpcProcess, SpawnOptions, TextProcess, UiApi, Disposable } from "./atelier-editor";
 
 type Common = { alive: () => void; project: (opts?: InProject) => string };
 
@@ -34,6 +36,15 @@ export function fsApi({ alive, project }: Common): FsApi {
     async write(path, text, opts) {
       alive();
       const r = project(opts);
+      const lf = (s: string) => s.replace(/\r\n?/g, "\n");
+      // Zeilenende und BOM einer vorhandenen Datei bleiben; ohne Vorlage LF ohne BOM. Text kommt mit LF (CRLF/CR vom Plugin normalisieren).
+      const old = await fs.read(r, path).catch(() => null);
+      const expect = opts?.expect;
+      const changed = () => new Error(t("{path} wurde inzwischen geändert", { path }));
+      if (expect !== undefined && old?.content !== lf(expect)) {
+        await fs.info(r, path); // Unerlaubter Pfad: dessen Fehler statt "geaendert".
+        throw changed();
+      }
       // Fehlende Ordner anlegen (jede Stufe ueber fs.create, das den Pfad wie alle fs-Commands auf das Projekt beschraenkt).
       const parts = path.split("/").slice(0, -1);
       for (let i = 1; i <= parts.length; i++) {
@@ -45,9 +56,10 @@ export function fsApi({ alive, project }: Common): FsApi {
           if (!(await fs.info(r, dir))?.dir) throw e;
         });
       }
-      // Zeilenende und BOM einer vorhandenen Datei bleiben; ohne Vorlage LF ohne BOM. Text kommt mit LF (CRLF/CR vom Plugin normalisieren).
-      const old = await fs.read(r, path).catch(() => null);
-      await fs.write(r, path, text.replace(/\r\n?/g, "\n"), old?.crlf ?? false, old?.bom ?? false, null, true);
+      // Mit expect schreibt Rust nur, wenn die mtime noch die vom Lesen ist.
+      await fs
+        .write(r, path, lf(text), old?.crlf ?? false, old?.bom ?? false, expect === undefined ? null : old!.mtime, expect === undefined)
+        .catch((e) => Promise.reject(String(e) === KONFLIKT ? changed() : e));
       // Ist die Datei offen, zieht das Polling den Tab nach (oder meldet einen Konflikt bei ungespeicherten Aenderungen).
       await poll(r);
     },
@@ -62,6 +74,11 @@ export function fsApi({ alive, project }: Common): FsApi {
     async stat(path, opts) {
       alive();
       return fs.info(project(opts), path);
+    },
+    async mtimes(paths, opts) {
+      alive();
+      // fs_stat liest "" als Projektordner und meldet Unerlaubtes als null.
+      return fs.stat(project(opts), paths);
     },
   };
 }
@@ -170,10 +187,11 @@ export function uiApi(pid: string, alive: () => void, notify: UiApi["notify"]): 
       input: inputClass,
       paneBar,
     },
+    locale: LANG,
     notify: (m, kind) => (alive(), notify(m, kind)),
     confirm(message, o) {
       alive();
-      const p = confirm(message, o?.ok ?? t("OK"), o?.title ?? t("Sicher?"), { tone: o?.danger ? "destructive" : "default" });
+      const p = confirm(message, o?.ok ?? t("OK"), o?.title ?? t("Sicher?"), { tone: o?.danger ? "destructive" : "default", items: o?.items });
       // Beim Ausschalten: die offene Frage (und nur diese) mit "nein" schliessen.
       const q = confirming.q;
       return p.finally(track(pid, () => confirming.q === q && answer(false)));
@@ -216,6 +234,39 @@ export function cmApi({ alive }: Common, pid: string, own: (undo: () => void) =>
       alive();
       const { extensions, filenames } = declLang(id);
       return own(slot.addLang((path) => declMatches({ extensions, filenames }, path), () => Promise.resolve(load())));
+    },
+    async highlighting(path) {
+      alive();
+      const lang = await language(path)
+        .then(async (core) => core ?? (await declaredLanguage(path)))
+        .catch((e) => (console.error(`[${pid}]`, e), null));
+      return [theme, lang ?? []];
+    },
+    registerFolding(provide) {
+      alive();
+      let version = 0;
+      // Je Dokument dieselbe Extension: eine neue Instanz verwarf die Bereiche bei jedem refresh().
+      const made = new WeakMap<Doc, cmState.Extension>();
+      const d = own(
+        slot.add((repo, path) => {
+          const doc = docOf(repo, path);
+          if (!doc) return null;
+          let ext = made.get(doc);
+          if (!ext) {
+            ext = folding(
+              async (view) => {
+                const asked = view.state.doc;
+                const ranges = await provide(doc);
+                return Array.isArray(ranges) ? { doc: asked, ranges } : null;
+              },
+              () => version,
+            );
+            made.set(doc, ext);
+          }
+          return ext;
+        }),
+      );
+      return { dispose: () => d.dispose(), refresh: () => (alive(), version++, slot.refresh()) };
     },
   };
 }

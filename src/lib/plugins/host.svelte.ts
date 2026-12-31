@@ -43,7 +43,7 @@ type Running = {
   torn?: boolean;
   mod?: PluginModule;
   disposables: Disposable[];
-  commands: Map<string, () => unknown>;
+  commands: Map<string, (call: { project?: string }) => unknown>;
   panels: Map<string, Mount>;
   viewers: Map<string, Mount<ViewerFile>>;
   tools: Map<string, Parameters<McpApi["registerTool"]>[1]>;
@@ -82,15 +82,21 @@ export const commandList = (): PaletteCommand[] =>
   coded().flatMap((e) => (e.manifest!.contributes.commands ?? []).map((c) => ({ pluginId: e.manifest!.id, plugin: e.manifest!.name, id: c.id, title: c.title })));
 
 /** Befehl ausfuehren; aktiviert das Plugin bei Bedarf. Fehler werden gemeldet, nicht geworfen. */
-export async function runCommand(pluginId: string, id: string): Promise<void> {
+export async function runCommand(pluginId: string, id: string, project = current.repo): Promise<void> {
   try {
     const handler = (await ensureActive(pluginId)).commands.get(id);
     if (!handler) throw new Error(t("Befehl „{id}“ ist nicht angemeldet", { id }));
-    await handler();
+    await handler({ project: project ?? undefined });
   } catch (e) {
     if (e instanceof Stopped) return;
     fail(exts.list.find((x) => x.manifest?.id === pluginId)?.manifest?.name ?? pluginId, e);
   }
+}
+
+/** Knopf an einem Befund bzw. an der Meldung einer Projektpruefung. */
+export function commandButton(pluginId: string, id: string, project: string): { name: string; run: () => void } | undefined {
+  const c = commandList().find((c) => c.pluginId === pluginId && c.id === id);
+  return c && { name: c.title, run: () => void runCommand(pluginId, id, project) };
 }
 
 const mac = typeof navigator !== "undefined" && navigator.userAgent.includes("Mac");
@@ -112,8 +118,11 @@ export function panelInfo(key: string): { title: string; plugin: string } | null
 // --- Aktivierung -------------------------------------------------------------------------------------------------------
 
 /** URL einer Datei des Plugins: Windows http://plugin.localhost/..., sonst plugin://localhost/...; die Version ist nur Cache-Brecher. */
-export const urlOf = (e: Entry, rel: string) =>
-  `${convertFileSrc("", "plugin")}${encodeURIComponent(e.manifest!.id)}/${encodeURIComponent(`${e.manifest!.version}-${e.rev}`)}/${rel.split("/").map(encodeURIComponent).join("/")}`;
+export const urlOf = (e: Entry, rel: string) => {
+  // plugin:// liest aus dem Plugin-Ordner: bei Mitgelieferten waere das ein fremder Ordner gleichen Namens.
+  if (e.source === "builtin") throw new Error(t("Mitgelieferte Erweiterungen haben keine Datei-URLs"));
+  return `${convertFileSrc("", "plugin")}${encodeURIComponent(e.manifest!.id)}/${encodeURIComponent(`${e.manifest!.version}-${e.rev}`)}/${rel.split("/").map(encodeURIComponent).join("/")}`;
+};
 
 /** Plugin laden und activate(ctx) aufrufen (einmal, auch bei gleichzeitigen Aufrufen); wirft bei Fehler, dann bleibt es aus. */
 export function ensureActive(id: string): Promise<Running> {
@@ -375,6 +384,7 @@ export function initPlugins() {
   resetPluginDiagnostics();
   initEditorHooks(activateFor);
   hooks.viewerFor = (path) => !!viewerFor(path);
+  hooks.commandButton = commandButton;
   watchers.list.add(sync);
   try {
     sync();
@@ -487,7 +497,7 @@ function makeCtx(r: Running, e: Entry): Context {
       plugins.noticeKind = kind === "info" ? "note" : kind;
     }),
     editor: {
-      ...editorApi({ own, alive, project, current: () => current.repo, plugin: m.id, inst: r.inst }),
+      ...editorApi({ own, alive, project, current: () => current.repo, plugin: m.id, inst: r.inst, command: (id) => void decl(m.contributes.commands, id, t("Befehl")) }),
       registerViewer(id, mount) {
         alive();
         decl(m.contributes.viewers, id, t("Ansicht"));

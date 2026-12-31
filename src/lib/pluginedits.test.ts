@@ -54,3 +54,10 @@ test("toLsp: ab 1 wird ab 0, ohne Ende bis Zeilenende", () => {
   assert.equal(x.severity, 1);
   assert.equal(x.source, "p");
 });
+
+test("toLsp: code bleibt, command wird zum Knopf mit der Erweiterung", () => {
+  const d = toLsp({ line: 1, col: 1, severity: "error", message: "x", code: 2304, command: "fix" }, "p");
+  assert.equal(d.code, 2304);
+  assert.deepEqual(d.fix, { plugin: "p", command: "fix" });
+  assert.ok(!("fix" in toLsp({ line: 1, col: 1, severity: "error", message: "x" }, "p")));
+});

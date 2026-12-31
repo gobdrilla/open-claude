@@ -88,6 +88,8 @@ export default {
   "Ergebnis von „{name}“ ist zu groß ({n} Zeichen)": "Result of “{name}” is too large ({n} characters)",
   "Die Erweiterung ist ausgeschaltet": "The extension is disabled",
   "Kein Editor offen": "No editor open",
+  "{path} wurde inzwischen geändert": "{path} has changed in the meantime",
+  "Mitgelieferte Erweiterungen haben keine Datei-URLs": "Bundled extensions have no file URLs",
   "activate antwortet nicht (nach {s} s abgebrochen)": "activate does not respond (aborted after {s} s)",
   "{what} „{id}“ steht nicht im Manifest (contributes)": "{what} “{id}” is not in the manifest (contributes)",
   Befehl: "Command",

@@ -11,7 +11,7 @@ import { span } from "../editor.logic.ts";
 import { hooks } from "./bus.ts";
 import { viewOf } from "./cmhost.ts";
 import { languageIdOf, mergeEdits, validEdits } from "./edits.ts";
-import { dropPluginDiagnostics, setPluginDiagnostics } from "./diag.svelte.ts";
+import { addProjectCheck, dropPluginDiagnostics, setPluginDiagnostics } from "./diag.svelte.ts";
 import type { Doc, EditorApi, InProject, SymbolItem, TextChange } from "./atelier-editor";
 
 /** Wie lange onWillSave-Listener und Symbolquellen antworten duerfen. */
@@ -207,9 +207,11 @@ type Helpers = {
   plugin: string;
   /** Nummer der Aktivierung (siehe diag.svelte.ts). */
   inst: number;
+  /** Wirft, wenn der Befehl nicht im Manifest steht. */
+  command: (id: string) => void;
 };
 
-export function editorApi({ own, alive, project, current, plugin, inst }: Helpers): Omit<EditorApi, "registerViewer"> {
+export function editorApi({ own, alive, project, current, plugin, inst, command }: Helpers): Omit<EditorApi, "registerViewer"> {
   const sub =
     <T>(set: Set<Fn<T>>) =>
     (f: Fn<T>) => {
@@ -233,7 +235,8 @@ export function editorApi({ own, alive, project, current, plugin, inst }: Helper
     async open(path, opts) {
       alive();
       const r = project(opts);
-      await openFile(r, path, opts?.line, opts?.col);
+      // Der Vertrag zaehlt Spalten ab 1, der Editor ab 0.
+      await openFile(r, path, opts?.line, opts?.col === undefined ? undefined : Math.max(0, opts.col - 1));
       return docOf(r, path);
     },
     edit(path, changes, opts) {
@@ -247,7 +250,18 @@ export function editorApi({ own, alive, project, current, plugin, inst }: Helper
     },
     setDiagnostics(path, items, opts) {
       alive();
+      for (const d of items) if (d.command !== undefined) command(d.command);
       setPluginDiagnostics(project(opts), path, plugin, items, inst);
+    },
+    registerProjectCheck(check) {
+      alive();
+      const c = addProjectCheck(plugin, async (p) => {
+        const answer = await check(p);
+        if (answer?.command !== undefined) command(answer.command);
+        return answer;
+      });
+      const d = own(c.remove);
+      return { dispose: () => d.dispose(), refresh: () => (alive(), c.refresh()) };
     },
     registerSymbols(p) {
       alive();
