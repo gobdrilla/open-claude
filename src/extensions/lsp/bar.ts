@@ -4,7 +4,7 @@ import { retry, stateOf, type State } from "./client.ts";
 import { EditorView, showPanel, type Extension } from "./cm.ts";
 import { ctx } from "./host.ts";
 import { t } from "./i18n.ts";
-import { SERVERS } from "./servers.ts";
+import { commandOf } from "./servers.ts";
 
 const theme = EditorView.baseTheme({
   ".cm-lsp-bar": {
@@ -59,7 +59,7 @@ function draw(project: string, server: string, state: State, refresh: () => void
   text.className = "cm-lsp-bar-text";
   dom.append(text);
   if (state.phase !== "failed") {
-    text.textContent = t("{command} wird installiert …", { command: SERVERS[server].command });
+    text.textContent = t("{command} wird installiert …", { command: commandOf(server) });
     return dom;
   }
   text.textContent = state.error;

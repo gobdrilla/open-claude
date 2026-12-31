@@ -182,6 +182,36 @@ export interface Contributes {
   languages?: LanguageDecl[];
   viewers?: ViewerDecl[];
   mcpTools?: McpToolDecl[];
+  /** Hoechstens 8. */
+  languageServers?: LanguageServerDecl[];
+}
+
+/**
+ * Language-Server ohne eigenen Code: die mitgelieferte Erweiterung "lsp" startet ihn fuer Dateien dieser Sprachen. Die App
+ * installiert ihn nie. Vor dem ersten Start je Projekt fragt Rust mit der vollen Befehlszeile (samt initializationOptions
+ * und settings); aendert sich davon etwas, fragt es neu. Gesucht wird wie bei `ProcessApi.spawn`: `node_modules/.bin` des
+ * Projekts geht PATH vor. Fuer eine Sprache, die "lsp" selbst bedient, gilt dessen Server.
+ */
+export interface LanguageServerDecl {
+  /** a–z, 0–9 und -, hoechstens 32 Zeichen. */
+  id: Id;
+  /** Hoechstens 40 Zeichen. */
+  title: string;
+  /** Sprach-IDs (Doc.languageId), 1 bis 20; auch die anderer Erweiterungen (contributes.languages). */
+  languages: string[];
+  /** Nur der Name eines Programms, kein Pfad; hoechstens 64 Zeichen aus A–Z, a–z, 0–9, `. _ + -`. */
+  command: string;
+  /**
+   * Hoechstens 16 zu je 200 Zeichen, mit command zusammen 1000; ohne Steuer-, unsichtbare Zeichen und `"`. Ist das Programm
+   * eine .cmd/.bat, auch ohne `% ! ^ & | < >`.
+   */
+  args?: string[];
+  /** Je hoechstens 2000 Zeichen als JSON. */
+  initializationOptions?: Record<string, unknown>;
+  /** Einmal nach initialize per workspace/didChangeConfiguration. */
+  settings?: Record<string, unknown>;
+  /** Hoechstens 300 Zeichen: wie man das Programm installiert, falls es fehlt. */
+  hint?: string;
 }
 
 /**
@@ -382,6 +412,8 @@ export interface EditorApi {
   active(): Doc | undefined;
   /** Alle offenen Dokumente aller Projekte. */
   documents(): readonly Doc[];
+  /** Sprach-ID, die ein Dokument dieses Pfads haette (Doc.languageId), ohne es zu oeffnen. */
+  languageId(path: string): string;
   /** Aktiver Tab hat gewechselt (undefined: kein Text-Dokument aktiv). */
   readonly onDidChangeActive: Listen<Doc | undefined>;
   /**
@@ -562,7 +594,21 @@ export interface ProcessApi {
    * Fehler. Werte der Umgebung erfaehrt das Plugin nur als Teil eines gefundenen Programmpfads.
    */
   which(name: string, opts?: InProject & { dirs?: string[]; local?: boolean }): Promise<string | null>;
+  /** `contributes.languageServers` aller eingeschalteten installierten Erweiterungen (abgesichert: keine). */
+  servers(): readonly ContributedServer[];
+  /** servers() oder die Dateizuordnung beigetragener Sprachen hat sich geaendert. */
+  readonly onDidChangeServers: Listen<void>;
+  /** Wie `access`, fuer die eigene Freigabe eines solchen Servers. */
+  serverAccess(plugin: Id, id: string, opts?: InProject): Promise<"granted" | "denied" | "unasked">;
+  /**
+   * Startet einen davon (stdio, JSON-RPC, cwd = Projekt). Befehl und Argumente liest die App aus dem Manifest jener
+   * Erweiterung; ihr gehoeren Frage, Freigabe und Protokoll. Nur die mitgelieferte "lsp" darf das.
+   */
+  spawnServer(plugin: Id, id: string, opts?: InProject & { askAgain?: boolean }): Promise<RpcProcess>;
 }
+
+/** Ein Server samt Herkunft. `rev` aendert sich mit den Dateien der Erweiterung. */
+export type ContributedServer = LanguageServerDecl & { plugin: Id; rev: string };
 
 // --- ui --------------------------------------------------------------------------------------------------------------
 

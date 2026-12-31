@@ -12,15 +12,16 @@ import { expandSelection } from "./expandSel.ts";
 import { ctx } from "./host.ts";
 import { foldingOf } from "./lspFold.ts";
 import { clearScan, keepScanned, startScan } from "./scan.ts";
-import { serverFor } from "./servers.ts";
+import { serverFor, setForeign } from "./servers.ts";
 import { startSymbols } from "./symbols.ts";
 import { startTool } from "./tool.ts";
 import { fileUri } from "./uri.ts";
 import type { StoreWorkspace } from "./workspace.ts";
 
 type Slot = { server: string; languageId: string; watcher: Extension; client?: LSPClient; lsp: Extension };
-/** null: kein Server fuer die Datei. Immer dieselben Extensions, solange der Client derselbe ist: eine neue verloere Ungesendetes. */
-let slots = new WeakMap<Doc, Slot | null>();
+type Entry = { key: string; slot: Slot | null };
+/** slot null: kein Server fuer die Datei. Immer dieselben Extensions, solange der Client derselbe ist: eine neue verloere Ungesendetes. */
+let slots = new WeakMap<Doc, Entry>();
 let handle: ExtensionHandle;
 
 /** Wie der Editor-Kern (huge in editor.logic.ts): ueber 1 MB oder eine Zeile ab 10 000 Zeichen bleibt ohne Server. */
@@ -45,12 +46,12 @@ const watcher = ({ project, path }: Doc) =>
 
 function extensionFor(doc: Doc): Extension | null {
   const { project, path } = doc;
-  let s = slots.get(doc);
-  if (s === undefined) {
-    const sv = serverFor(path);
-    s = sv && !huge(doc.text()) ? { ...sv, watcher: watcher(doc), lsp: [] } : null;
-    slots.set(doc, s);
-  }
+  const sv = serverFor(path);
+  const key = sv ? `${sv.server}\n${sv.languageId}` : "";
+  let at = slots.get(doc);
+  // Anderer Server (seine Erweiterung kam, ging oder wurde geaendert): neu, der Waechter startet ihn dann.
+  if (at?.key !== key) slots.set(doc, (at = { key, slot: sv && !huge(doc.text()) ? { ...sv, watcher: watcher(doc), lsp: [] } : null }));
+  const s = at.slot;
   if (!s) return null;
   const c = client.clientOf(project, s.server);
   if (c !== s.client) {
@@ -83,6 +84,9 @@ const onDisk = (doc: Doc) =>
 
 export function start() {
   clear();
+  const c = ctx;
+  const servers = () => setForeign(c.process.servers(), (path) => c.editor.languageId(path));
+  servers();
   client.start();
   handle = ctx.cm.registerExtension(extensionFor);
   // Ohne Server: Auswahl erweitern (Grammatik-Schritte) und Faltung ueber den Server, je Dokument.
@@ -93,6 +97,12 @@ export function start() {
     handle.refresh();
     // Die Faltung fragte beim Oeffnen schon, als der Server noch nicht lief: sonst kaeme sie erst nach dem ersten Tippen.
     if (state?.phase === "running") folds.refresh();
+  });
+  c.process.onDidChangeServers(() => {
+    servers();
+    client.prune();
+    handle.refresh();
+    recheck();
   });
   ctx.editor.onDidSave(onDisk);
   ctx.editor.onDidChange(({ doc }) => {
@@ -112,7 +122,7 @@ export function start() {
   ctx.commands.register("fix", fixAtCursor);
   ctx.editor.onWillSave(formatOnSave);
   startSymbols();
-  startScan();
+  const recheck = startScan();
   startTool();
 }
 
@@ -122,4 +132,5 @@ export function clear() {
   client.clear();
   clearDiagnostics();
   slots = new WeakMap();
+  setForeign([], () => "");
 }

@@ -19,7 +19,7 @@ import { clearPluginDiagnostics, resetPluginDiagnostics } from "./diag.svelte.ts
 import { allDocs, editorApi, initEditorHooks } from "./editorapi.ts";
 import { cmApi, fsApi, previewApi, processApi, registerPage, uiApi } from "./ctxapi.ts";
 import { cancelUi } from "./ui.svelte.ts";
-import type { Context, Disposable, Doc, McpApi, Mount, PluginModule, SettingValue, ViewerFile } from "./atelier-editor";
+import type { Context, ContributedServer, Disposable, Doc, McpApi, Mount, PluginModule, SettingValue, ViewerFile } from "./atelier-editor";
 
 /** Meldungsleiste des Editors (Notice) und Zustand je Plugin fuer Einstellungen › Erweiterungen. */
 export const plugins = $state({
@@ -331,6 +331,28 @@ function mountIn<I extends { project: string }>(
   };
 }
 
+/** contributes.languageServers der eingeschalteten installierten Erweiterungen (abgesichert: keine, live() ist leer). */
+const contributedServers = (): ContributedServer[] =>
+  live()
+    .filter((e) => e.source === "plugin")
+    .sort((a, b) => a.manifest!.id.localeCompare(b.manifest!.id))
+    .flatMap((e) => (e.manifest!.contributes.languageServers ?? []).map((s) => ({ ...s, plugin: e.manifest!.id, rev: e.rev ?? "" })));
+const serverListeners = new Set<() => void>();
+let servedBefore = "";
+/** Auch die Dateizuordnung der Sprachen: sie entscheidet, welche Datei zu welchem Server geht. */
+function serversChanged() {
+  const now = JSON.stringify([contributedServers(), live().flatMap((e) => e.manifest!.contributes.languages ?? [])]);
+  if (now === servedBefore) return;
+  servedBefore = now;
+  for (const f of [...serverListeners]) {
+    try {
+      f();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+
 /** Bekannte Panels, Plugin-Zustand und onStartup an die Liste der eingeschalteten Erweiterungen anpassen; mehrfach aufrufbar. */
 let declared = new Map<string, Area>();
 /** Meldungen an Rust nacheinander: Tauri ordnet parallele invokes nicht. */
@@ -349,6 +371,7 @@ function sync() {
     url: urlOf,
     warn: (e, message) => fail(e.manifest!.name, message),
   });
+  serversChanged();
   // Bekannte Panels haben sich geaendert: offene Layouts parken bzw. holen zurueck (ohne Neustart).
   reconcilePanels();
   // Viewer-Tabs ausgeschalteter Erweiterungen schliessen; schon offene Dokumente einer Sprache aktivieren Erweiterungen mit onLanguage.
@@ -520,7 +543,18 @@ function makeCtx(r: Running, e: Entry): Context {
     fs: fsApi({ alive, project }),
     cm: cmApi({ alive, project }, m.id, own, (id) => decl(m.contributes.languages, id, t("Sprache"))),
     preview: previewApi({ alive, project }),
-    process: processApi({ alive, project }, m.id, own),
+    process: {
+      ...processApi({ alive, project }, m.id, own),
+      // Keine Grenze (die Seite teilt sich den Realm, die Freigabe prueft Rust), nur der Vertrag: allein "lsp" startet fremde Server.
+      ...(e.source !== "builtin" || m.id !== "lsp" ? { spawnServer: async () => Promise.reject(new Error(t("Nur die mitgelieferte Erweiterung „Language-Server“ startet Server anderer Erweiterungen"))) } : {}),
+      servers: contributedServers,
+      onDidChangeServers: (listener) => {
+        alive();
+        const f = () => listener();
+        serverListeners.add(f);
+        return own(() => serverListeners.delete(f));
+      },
+    },
     mcp: {
       registerTool(name, handler) {
         alive();

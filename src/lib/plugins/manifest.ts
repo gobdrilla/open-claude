@@ -2,7 +2,7 @@
 // manifestVersion 1 geht unveraendert an parseManifest (extensions.logic.ts); bei 2 prueft diese Datei die neuen Felder und
 // laesst settings/linkProviders von parseManifest pruefen, damit es nur eine Regel dafuer gibt.
 import { t } from "../i18n.ts";
-import { parseManifest, type CommandDecl, type KeybindingDecl, type LanguageDecl, type Manifest, type McpToolDecl, type PanelDecl, type Parsed, type ViewerDecl } from "../extensions.logic.ts";
+import { parseManifest, type CommandDecl, type KeybindingDecl, type LanguageDecl, type LanguageServerDecl, type Manifest, type McpToolDecl, type PanelDecl, type Parsed, type ViewerDecl } from "../extensions.logic.ts";
 
 /** Version der Plugin-API, gegen die `engines.atelier` geprueft wird. */
 export const API_VERSION = "2.0.0";
@@ -12,6 +12,12 @@ const AREAS = ["left", "right", "bottom", "editor"];
 /** Relativer Pfad ohne "..", Backslash und Laufwerk. */
 const REL = /^(?!\/)(?!.*(^|\/)\.\.?(\/|$))[^\\:\0]+$/;
 const SCOPE = /^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*$/;
+/** Wie hidden() in plugin_proc.rs: Zeichen, die in der Freigabefrage einen anderen Text vortaeuschten. */
+const HIDDEN = /[\p{Cc}\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}\u115F\u1160\u3164\uFFA0\uFE00-\uFE0F\u{E0100}-\u{E01EF}\u034F\u17B4\u17B5\uFFF9-\uFFFB]/u;
+/** Sprach- und Server-IDs von languageServers. */
+const SERVER_ID = /^[a-z][a-z0-9-]{0,31}$/;
+/** Nur ein Name: kein Pfad, kein Laufwerk, keine Leerzeichen. */
+const COMMAND = /^[A-Za-z0-9_][A-Za-z0-9._+-]{0,63}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
@@ -106,6 +112,44 @@ const dup = (ids: string[], path: string) => {
   if (d !== undefined) bad(t("{path}: id „{value}“ kommt doppelt vor", { path, value: d }));
 };
 
+const clean = (v: unknown): boolean =>
+  typeof v === "string" ? !HIDDEN.test(v) : typeof v !== "object" || v === null || Object.entries(v).every(([k, x]) => !HIDDEN.test(k) && clean(x));
+
+/** contributes.languageServers, dieselben Grenzen wie plugins::servers in Rust: sonst zeigte die Freigabefrage nicht alles. */
+function languageServers(co: Record<string, unknown>, extra: (o: Record<string, unknown>, known: string[], path: string) => void): LanguageServerDecl[] {
+  const list = items(co, "languageServers");
+  const wrong = (field: string) => bad(t("contributes.languageServers: {field} ist ungültig", { field }));
+  if (list.length > 8) wrong("list");
+  const plain = (v: unknown, max: number): v is string => typeof v === "string" && !!v && v.length <= max && !HIDDEN.test(v);
+  const out = list.map((o, i): LanguageServerDecl => {
+    extra(o, ["id", "title", "languages", "command", "args", "initializationOptions", "settings", "hint"], `contributes.languageServers[${i}].`);
+    const { id, title, languages, command, hint } = o;
+    const args = (o.args ?? []) as unknown[];
+    if (typeof id !== "string" || !SERVER_ID.test(id)) wrong("id");
+    if (!plain(title, 40)) wrong("title");
+    if (!Array.isArray(languages) || !languages.length || languages.length > 20 || !languages.every((l) => typeof l === "string" && SERVER_ID.test(l))) wrong("languages");
+    if (typeof command !== "string" || !COMMAND.test(command)) wrong("command");
+    // Ohne Anfuehrungszeichen ist die angezeigte Befehlszeile eindeutig.
+    if (!Array.isArray(args) || args.length > 16 || !args.every((a) => plain(a, 200) && !a.includes('"'))) wrong("args");
+    if ((command as string).length + (args as string[]).reduce((n, a) => n + a.length, 0) > 1000) wrong("args");
+    for (const key of ["initializationOptions", "settings"])
+      if (o[key] != null && (!isObj(o[key]) || JSON.stringify(o[key]).length > 2000 || !clean(o[key]))) wrong(key);
+    if (hint != null && !plain(hint, 300)) wrong("hint");
+    return {
+      id: id as string,
+      title: title as string,
+      languages: languages as string[],
+      command: command as string,
+      args: args as string[],
+      initializationOptions: (o.initializationOptions ?? undefined) as Record<string, unknown> | undefined,
+      settings: (o.settings ?? undefined) as Record<string, unknown> | undefined,
+      hint: (hint ?? undefined) as string | undefined,
+    };
+  });
+  dup(out.map((s) => s.id), "contributes.languageServers");
+  return out;
+}
+
 /** Wie parseManifest, aber auch für manifestVersion 2. */
 export function parsePluginManifest(src: string): Parsed {
   let raw: unknown;
@@ -148,7 +192,7 @@ export function parsePluginManifest(src: string): Parsed {
     const extra = (o: Record<string, unknown>, known: string[], path: string) => {
       for (const k of Object.keys(o)) if (!known.includes(k)) warnings.push(t("Unbekanntes Feld {path}{k} wird ignoriert", { path, k }));
     };
-    extra(co, ["settings", "linkProviders", "commands", "keybindings", "panels", "languages", "viewers", "mcpTools"], "contributes.");
+    extra(co, ["settings", "linkProviders", "commands", "keybindings", "panels", "languages", "viewers", "mcpTools", "languageServers"], "contributes.");
     const commands: CommandDecl[] = items(co, "commands").map((o, i) => {
       const path = `contributes.commands[${i}].`;
       extra(o, ["id", "title", "icon"], path);
@@ -230,6 +274,7 @@ export function parsePluginManifest(src: string): Parsed {
       return { name, description: text(o, "description", path, 1000)!, inputSchema: o.inputSchema as Record<string, unknown>, readOnly: o.readOnly as boolean };
     });
     dup(mcpTools.map((x) => x.name), "contributes.mcpTools");
+    const servers = languageServers(co, extra);
     if (main === undefined && (commands.length || panels.length || mcpTools.length)) warnings.push(t("Befehle, Panels und Werkzeuge ohne main haben keine Wirkung"));
 
     const manifest: Manifest = {
@@ -238,7 +283,7 @@ export function parsePluginManifest(src: string): Parsed {
       main: main as string | undefined,
       permissions: permissions as Manifest["permissions"],
       activationEvents: events as string[],
-      contributes: { ...m.contributes, commands, panels, keybindings, languages, viewers, mcpTools },
+      contributes: { ...m.contributes, commands, panels, keybindings, languages, viewers, mcpTools, languageServers: servers },
     };
     return { manifest, warnings };
   } catch (e) {

@@ -329,6 +329,26 @@ fn set_listed(f: &Path, plugin: &str, project: &str, on: bool) -> Result<(), Str
     save(f, &g)
 }
 
+/// Schluessel eines Plugins in den Freigabedateien: seine id, je fremdem Language-Server zusaetzlich "<id>:<Befehlszeile>"
+/// (ids haben kein ':').
+fn belongs(key: &str, plugin: &str) -> bool {
+    key.strip_prefix(plugin).is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+}
+
+/// Eigener Schluessel je Befehlszeile samt initializationOptions/settings: aendert ein Update etwas davon, fragt Rust neu.
+fn server_key(plugin: &str, s: &crate::plugins::Server) -> String {
+    let line = cmdline(&s.command, &s.args);
+    if s.extra.is_empty() { format!("{plugin}:{line}") } else { format!("{plugin}:{line} {}", s.extra) }
+}
+
+/// Server `id` aus dem Manifest einer installierten, eingeschalteten Erweiterung (`m`: deren Manifest).
+fn server_of(m: &Value, plugin: &str, id: &str) -> Result<crate::plugins::Server, String> {
+    if crate::plugins::bundled(plugin).is_some() {
+        return Err(tr!("Mitgelieferte Erweiterungen haben keine Server im Manifest", "Built-in extensions have no servers in the manifest"));
+    }
+    crate::plugins::servers(m)?.into_iter().find(|s| s.id == id).ok_or_else(|| tr!("Language-Server steht nicht im Manifest: {id}", "Language server not in the manifest: {id}"))
+}
+
 /// Freigaben und Ablehnungen eines Plugins vergessen (Entfernen, Zuruecksetzen, Neuinstallation oder andere Quelle).
 pub(crate) fn forget(app: &AppHandle, plugin: &str) {
     crate::plugin_mcp::forget(app, plugin);
@@ -336,7 +356,9 @@ pub(crate) fn forget(app: &AppHandle, plugin: &str) {
     FORGOT.fetch_add(1, Ordering::SeqCst);
     for f in [grants_file(app), denials_file(app)].into_iter().flatten() {
         let mut g: Grants = load(&f);
-        if g.remove(plugin).is_some() {
+        let before = g.len();
+        g.retain(|k, _| !belongs(k, plugin));
+        if g.len() != before {
             let _ = save(&f, &g);
         }
     }
@@ -344,7 +366,13 @@ pub(crate) fn forget(app: &AppHandle, plugin: &str) {
 
 /// Projekte, in denen das Plugin Programme starten darf, und die abgelehnten.
 pub(crate) fn projects(app: &AppHandle, plugin: &str) -> (Vec<String>, Vec<String>) {
-    let of = |f: Result<PathBuf, String>| f.ok().and_then(|f| load::<Grants>(&f).remove(plugin)).unwrap_or_default();
+    let of = |f: Result<PathBuf, String>| {
+        let all = f.ok().map(|f| load::<Grants>(&f)).unwrap_or_default();
+        let mut l: Vec<String> = all.into_iter().filter(|(k, _)| belongs(k, plugin)).flat_map(|(_, l)| l).collect();
+        l.sort();
+        l.dedup();
+        l
+    };
     (of(grants_file(app)), of(denials_file(app)))
 }
 
@@ -370,7 +398,10 @@ fn cancelled() -> String {
 
 /// Freigabe pruefen, sonst fragen; Antwort und Ablehnung landen im Protokoll. `id`: Vorbehalt in Procs; fehlt er nach
 /// der Frage, wurde waehrenddessen abgebrochen und es startet nichts. `again`: trotz frueherer Ablehnung fragen.
-fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &str, id: u64, again: bool) -> Result<(), String> {
+/// `server`: ein Language-Server aus dem Manifest, mit eigenem Schluessel und eigener Frage.
+#[allow(clippy::too_many_arguments)]
+fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, server: Option<&crate::plugins::Server>, root: &Path, line: &str, id: u64, again: bool) -> Result<(), String> {
+    let grant = server.map_or_else(|| plugin.to_string(), |s| server_key(plugin, s));
     let (name, version) = (m["name"].as_str().unwrap_or(plugin), m["version"].as_str().unwrap_or("?"));
     let project = key(root);
     let no = || {
@@ -381,15 +412,15 @@ fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &st
     };
     let (file, refused) = (grants_file(app)?, denials_file(app)?);
     // Erst ohne ASK: ein offener Dialog soll schon freigegebene Plugins nicht aufhalten. Unter ASK noch einmal (eben erteilt?).
-    if listed(&load(&file), plugin, root) {
+    if listed(&load(&file), &grant, root) {
         return Ok(());
     }
     let nos = NOS.load(Ordering::SeqCst);
     let _ask = guard(&ASK);
-    if listed(&load(&file), plugin, root) {
+    if listed(&load(&file), &grant, root) {
         return Ok(());
     }
-    if listed(&load(&refused), plugin, root) && (!again || NOS.load(Ordering::SeqCst) != nos) {
+    if listed(&load(&refused), &grant, root) && (!again || NOS.load(Ordering::SeqCst) != nos) {
         return Err(no());
     }
     // Hat in der Warteschlange vor ASK schon jemand abgebrochen (z. B. Reload), nicht mehr fragen.
@@ -398,7 +429,20 @@ fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &st
     }
     let shown_project = shown(&project, 500);
     // Nur die mitgelieferte: sonst behauptete eine installierte mit der id "lsp", mitgeliefert zu sein.
-    let (title, text) = if plugin == "lsp" && crate::plugins::bundled(plugin).is_some() {
+    let (title, text) = if let Some(s) = server {
+        let server = &s.title;
+        (
+            tr!("Language-Server erlauben?", "Allow language server?"),
+            tr!(
+                "Die Erweiterung „{name}“ ({plugin}, Version {version}) möchte in diesem Projekt den Language-Server „{server}“ starten:\n\n{shown_project}\n\nProgramm: {line}\n\n\
+                 Das Programm läuft mit deinen Rechten und kann Projektcode ausführen. Erlaube das nur, wenn du der Erweiterung und dem Projekt vertraust.\n\n\
+                 Die Freigabe gilt für genau diesen Befehl in diesem Projekt.",
+                "The extension “{name}” ({plugin}, version {version}) wants to start the language server “{server}” in this project:\n\n{shown_project}\n\nProgram: {line}\n\n\
+                 The program runs with your rights and can execute project code. Only allow this if you trust the extension and the project.\n\n\
+                 The permission covers exactly this command in this project."
+            ),
+        )
+    } else if plugin == "lsp" && crate::plugins::bundled(plugin).is_some() {
         (
             tr!("Language-Server erlauben?", "Allow language servers?"),
             tr!(
@@ -426,14 +470,16 @@ fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &st
         )
     };
     let forgot = FORGOT.load(Ordering::SeqCst);
-    let ok = confirm(app, title, text, tr!("Erlauben", "Allow"), tr!("Nicht erlauben", "Don't allow"))?;
+    // Was der Server vom Manifest mitbekommt, kann ihn Programme starten lassen: sichtbar unter der Frage.
+    let full = server.filter(|s| !s.extra.is_empty()).map(|s| tr!("Einstellungen an den Server:\n{}", "Settings passed to the server:\n{}", s.extra));
+    let ok = crate::ask::ask(app, crate::ask::Question { title, text, expanded: None, full, yes: tr!("Erlauben", "Allow"), no: tr!("Nicht erlauben", "Don't allow") })?;
     if !ok {
         log(app, plugin, "deny", &project, line);
         NOS.fetch_add(1, Ordering::SeqCst);
         // Gilt auch, wenn waehrenddessen neu geladen wurde; nicht, wenn inzwischen entfernt oder zurueckgesetzt wurde.
         let _file = guard(&FILE);
         if FORGOT.load(Ordering::SeqCst) == forgot {
-            set_listed(&refused, plugin, &project, true)?;
+            set_listed(&refused, &grant, &project, true)?;
         }
         return Err(no());
     }
@@ -444,8 +490,8 @@ fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &st
     // wurde (sonst kaeme dieselbe Frage gleich noch einmal); gestartet wird dann trotzdem nichts.
     if live || FORGOT.load(Ordering::SeqCst) == forgot {
         log(app, plugin, "grant", &project, line);
-        set_listed(&refused, plugin, &project, false)?;
-        set_listed(&file, plugin, &project, true)?;
+        set_listed(&refused, &grant, &project, false)?;
+        set_listed(&file, &grant, &project, true)?;
     }
     if live {
         Ok(())
@@ -577,7 +623,7 @@ fn find(root: &Path, name: &str, dirs: &[PathBuf], local: bool) -> Option<PathBu
 }
 
 /// Befehlszeile fuer Dialog und Protokoll; Argumente mit Leerzeichen in Anfuehrungszeichen, versteckte Zeichen maskiert.
-fn cmdline(command: &str, args: &[String]) -> String {
+pub(crate) fn cmdline(command: &str, args: &[String]) -> String {
     let line = std::iter::once(command).chain(args.iter().map(String::as_str)).map(|a| if a.is_empty() || a.contains(' ') { format!("\"{a}\"") } else { a.to_string() }).collect::<Vec<_>>().join(" ");
     shown(&line, 2000)
 }
@@ -619,7 +665,21 @@ pub(crate) fn lines_take(buf: &mut Vec<u8>) -> Vec<String> {
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn plugin_spawn(app: AppHandle, page: String, plugin: String, repo: String, command: String, args: Vec<String>, cwd: String, env: HashMap<String, String>, rpc: bool, ask_again: bool, on: Channel<Msg>) -> Result<u64, String> {
-    crate::git::blocking(move || spawn(&app, &page, &plugin, &repo, &command, &args, &cwd, &env, rpc, ask_again, on)).await
+    crate::git::blocking(move || spawn(&app, &page, &plugin, &repo, &command, &args, &cwd, &env, rpc, ask_again, None, on)).await
+}
+
+/// Language-Server aus `contributes.languageServers` starten (ctx.process.spawnServer): die Seite nennt nur Erweiterung und
+/// id, Befehl und Argumente kommen aus deren Manifest. Ihr gehoeren Frage, Freigabe, Protokoll und Prozess.
+#[tauri::command]
+pub async fn plugin_spawn_server(app: AppHandle, page: String, plugin: String, server: String, repo: String, ask_again: bool, on: Channel<Msg>) -> Result<u64, String> {
+    crate::git::blocking(move || spawn(&app, &page, &plugin, &repo, "", &[], "", &HashMap::new(), true, ask_again, Some(&server), on)).await
+}
+
+/// Argumente, die cmd.exe in einem .cmd-Shim noch einmal deuten koennte. std maskiert sie fuer die Batchdatei selbst, was diese
+/// mit %* macht, weiss niemand.
+fn batch_unsafe(prog: &Path, args: &[String]) -> bool {
+    let batch = prog.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    batch && args.iter().any(|a| a.contains(['"', '%', '!', '^', '&', '|', '<', '>']))
 }
 
 /// Fehler fuer spawn mit fremder Seitenmarke; die aktuelle Seite meldet sich darauf neu an und versucht es einmal (ctxapi.ts).
@@ -634,7 +694,7 @@ pub fn plugin_proc_page(state: State<Procs>, page: String) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, args: &[String], cwd: &str, env: &HashMap<String, String>, rpc: bool, ask_again: bool, on: Channel<Msg>) -> Result<u64, String> {
+fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, args: &[String], cwd: &str, env: &HashMap<String, String>, rpc: bool, ask_again: bool, server: Option<&str>, on: Channel<Msg>) -> Result<u64, String> {
     if !valid_id(plugin) {
         return Err(tr!("Ungültige Plugin-ID", "Invalid plugin ID"));
     }
@@ -642,9 +702,20 @@ fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, a
     let m = crate::plugins::installed_manifest(app, plugin)?;
     crate::plugins::check_manifest(&m)?;
     let name = m["name"].as_str().unwrap_or(plugin).to_string();
-    if m["permissions"]["process"] != true {
+    // Ein Server aus dem Manifest braucht kein permissions.process: contributes.languageServers ist selbst die Angabe.
+    let server = match server {
+        Some(id) => {
+            if crate::safemode::on() || !crate::plugins::switched_on(app, plugin) {
+                return Err(tr!("Erweiterung „{name}“ ist ausgeschaltet", "Extension “{name}” is switched off"));
+            }
+            Some(server_of(&m, plugin, id)?)
+        }
+        None => None,
+    };
+    if server.is_none() && m["permissions"]["process"] != true {
         return Err(tr!("Erweiterung „{name}“ darf keine Programme starten (permissions.process fehlt im Manifest)", "Extension “{name}” may not start programs (permissions.process missing in the manifest)"));
     }
+    let (command, args) = server.as_ref().map_or((command, args), |s| (s.command.as_str(), s.args.as_slice()));
     let root = open_project(app, repo)?;
     let data = crate::plugins::data_dir(app, plugin)?;
     std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
@@ -653,6 +724,9 @@ fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, a
     let prog = if Path::new(command).is_absolute() { Some(PathBuf::from(command)).filter(|p| p.is_file()).map(plain) } else { find(&root, command, &[], true) }
         .ok_or_else(|| tr!("Programm nicht gefunden: {command}", "Program not found: {command}"))?;
     let line = cmdline(&prog.to_string_lossy(), args);
+    if server.is_some() && batch_unsafe(&prog, args) {
+        return Err(tr!("Argumente mit \" % ! ^ & | < > gehen nicht an eine Batchdatei: {line}", "Arguments containing \" % ! ^ & | < > cannot be passed to a batch file: {line}"));
+    }
 
     // Vorbehalt: Editor zu, Plugin entfernt oder Reload waehrend der Frage nehmen ihn heraus, dann startet nichts.
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -666,7 +740,7 @@ fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, a
         guard(&procs.0).remove(&id);
         return Err(STALE_PAGE.into());
     }
-    let ready = ensure_grant(app, &m, plugin, &root, &line, id, ask_again).and_then(|()| open_project(app, repo)).and_then(|_| {
+    let ready = ensure_grant(app, &m, plugin, server.as_ref(), &root, &line, id, ask_again).and_then(|()| open_project(app, repo)).and_then(|_| {
         if guard(&procs.0).contains_key(&id) { Ok(()) } else { Err(cancelled()) }
     });
     if let Err(e) = ready {
@@ -848,13 +922,17 @@ pub async fn plugin_proc_kill(app: AppHandle, id: u64) -> Result<(), String> {
 
 /// ctx.process.access: Stand der Projektfreigabe, fragt nie.
 #[tauri::command]
-pub async fn plugin_access(app: AppHandle, plugin: String, repo: String) -> Result<&'static str, String> {
+pub async fn plugin_access(app: AppHandle, plugin: String, server: Option<String>, repo: String) -> Result<&'static str, String> {
     crate::git::blocking(move || {
         if !valid_id(&plugin) {
             return Err(tr!("Ungültige Plugin-ID", "Invalid plugin ID"));
         }
         let root = open_project(&app, &repo)?;
-        Ok(state(&load(&grants_file(&app)?), &load(&denials_file(&app)?), &plugin, &root))
+        let key = match &server {
+            Some(id) => server_key(&plugin, &server_of(&crate::plugins::installed_manifest(&app, &plugin)?, &plugin, id)?),
+            None => plugin,
+        };
+        Ok(state(&load(&grants_file(&app)?), &load(&denials_file(&app)?), &key, &root))
     })
     .await
 }
@@ -878,6 +956,18 @@ pub async fn plugin_which(app: AppHandle, plugin: String, repo: String, name: St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_schluessel() {
+        assert!(belongs("ab", "ab") && belongs("ab:nixd -x", "ab"));
+        assert!(!belongs("abc", "ab") && !belongs("a", "ab"));
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let s = |a: &[&str], extra: &str| crate::plugins::Server { id: "x".into(), title: "X".into(), command: "c".into(), args: args(a), extra: extra.into() };
+        assert_ne!(server_key("p", &s(&["a b"], "")), server_key("p", &s(&["a", "b"], "")));
+        assert_ne!(server_key("p", &s(&[], "")), server_key("p", &s(&[], "{}")));
+        assert!(batch_unsafe(Path::new("x.CMD"), &args(&["a&calc"])));
+        assert!(!batch_unsafe(Path::new("x.exe"), &args(&["a&calc"])) && !batch_unsafe(Path::new("x.cmd"), &args(&["--a=b c"])));
+    }
 
     #[test]
     fn lokales_binary_nur_im_projekt() {

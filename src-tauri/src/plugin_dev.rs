@@ -273,6 +273,12 @@ fn escalation(old: &Value, new: &Value) -> Vec<String> {
         let write = if t["readOnly"] == true { tr!("lesend", "read") } else { tr!("schreibend", "write") };
         v.push(tr!("Werkzeug für Claude: {name} ({write})", "Tool for Claude: {name} ({write})"));
     }
+    let servers = |m: &Value| m["contributes"]["languageServers"].as_array().cloned().unwrap_or_default();
+    let have = servers(old);
+    for s in servers(new).iter().filter(|s| !have.contains(s)) {
+        let name = crate::plugin_proc::shown(s["command"].as_str().unwrap_or("?"), 64);
+        v.push(tr!("Language-Server: {name}", "Language server: {name}"));
+    }
     v
 }
 

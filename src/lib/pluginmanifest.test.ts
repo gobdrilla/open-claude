@@ -135,3 +135,15 @@ test("folderFindings: Ordner- und Manifestbefunde zusammen", () => {
   assert.ok(bad.errors.length === 2 && bad.errors[1] === "y", bad.errors.join());
   assert.deepEqual(folderFindings({ manifest: null, errors: ["z"], warnings: [] }), { errors: ["z"], warnings: [] });
 });
+
+// Dieselben Faelle wie language_server_regeln in plugins.rs.
+test("languageServers: gleiches Urteil wie Rust", () => {
+  const ok = { id: "a", title: "A", languages: ["foo"], command: "nixd", args: ["--x=a b"], settings: { k: 1 }, hint: "h" };
+  const r = parse((m) => (m.contributes.languageServers = [ok]));
+  assert.ok(!("error" in r));
+  assert.deepEqual(r.manifest.contributes.languageServers![0].args, ["--x=a b"]);
+  const bad: [string, unknown][] = [["id", "a:b"], ["title", "a\u202Eb"], ["languages", []], ["languages", ["C#"]], ["command", "./x"], ["command", "C:\\x.exe"], ["command", "a b"],
+    ["args", ["\n"]], ["args", ['"x"']], ["args", Array(6).fill("x".repeat(200))], ["settings", { k: "\u200B" }], ["initializationOptions", [1]], ["hint", "x".repeat(301)]];
+  for (const [k, v] of bad) err((m) => (m.contributes.languageServers = [{ ...ok, [k]: v }]));
+  err((m) => (m.contributes.languageServers = [ok, ok]));
+});

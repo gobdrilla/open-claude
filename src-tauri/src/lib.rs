@@ -1001,6 +1001,7 @@ pub fn run() {
             plugins::plugin_diagnostics,
             plugins::plugin_diagnostics_clear,
             plugin_proc::plugin_spawn,
+            plugin_proc::plugin_spawn_server,
             plugin_proc::plugin_proc_page,
             plugin_proc::plugin_proc_send,
             plugin_proc::plugin_proc_end,

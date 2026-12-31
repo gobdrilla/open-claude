@@ -46,9 +46,11 @@
       [t("Version"), m?.version ?? "?"],
       [t("Quelle"), source ?? ""],
       [t("Eigener Code"), yes(!!m?.main)],
-      [t("Programme starten"), yes(!!m?.permissions?.process)],
+      [t("Programme starten"), yes(!!m?.permissions?.process || !!m?.contributes.languageServers?.length)],
       [t("Werkzeuge für Claude"), tools.map((x) => `${x.name} (${x.readOnly ? t("lesend") : t("schreibend")})`).join(", ") || t("keine")],
     ];
+    const servers = m?.contributes.languageServers ?? [];
+    if (servers.length) out.push([t("Language-Server"), servers.map((s) => `${s.title} · ${[s.command, ...(s.args ?? [])].join(" ")}`).join("\n")]);
     const languages = m?.contributes.languages ?? [];
     if (languages.length)
       out.push([t("Sprachen"), languages.map((l) => [l.title, [...(l.extensions ?? []), ...(l.filenames ?? [])].join(" "), l.grammar?.scopeName].filter(Boolean).join(" · ")).join("\n")]);

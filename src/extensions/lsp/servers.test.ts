@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hint, initOptions, installReason, serverFor, SERVERS } from "./servers.ts";
+import { hint, initOptions, installReason, serverFor, SERVERS, setForeign } from "./servers.ts";
 import { en } from "./en.ts";
 
 test("Zuordnung nach Endung: jeder Server steht in der Tabelle", () => {
@@ -26,4 +26,14 @@ test("typescript bekommt das Svelte-Plugin aus dem Datenordner", () => {
 test("englische Texte behalten die Platzhalter", () => {
   const ph = (s: string) => [...s.matchAll(/\{\w+\}/g)].sort().join();
   for (const [de, text] of Object.entries(en)) assert.equal(ph(text), ph(de), de);
+});
+
+test("Server von Erweiterungen: Tabelle geht vor, nur nix weicht", () => {
+  const decl = (languages: string[]) => ({ plugin: "p", rev: "1", id: "s", title: "S", languages, command: "x" });
+  setForeign([decl(["foo", "nix", "typescript"])], (p) => ({ foo: "foo", nix: "nix", ts: "typescript" })[p.slice(p.lastIndexOf(".") + 1)] ?? "");
+  assert.deepEqual(serverFor("a.foo"), { server: "p/s/1", languageId: "foo" });
+  assert.equal(serverFor("a.nix")!.server, "p/s/1");
+  assert.equal(serverFor("a.ts")!.server, "typescript");
+  setForeign([], () => "");
+  assert.equal(serverFor("a.nix")!.server, "nix");
 });

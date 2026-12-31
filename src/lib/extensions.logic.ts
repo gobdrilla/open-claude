@@ -34,6 +34,8 @@ export type LanguageDecl = {
   configuration?: string;
 };
 export type ViewerDecl = { id: string; title: string; extensions: string[] };
+/** contributes.languageServers: Daten fuer die Erweiterung "lsp"; Befehl und Argumente liest Rust selbst. */
+export type LanguageServerDecl = { id: string; title: string; languages: string[]; command: string; args?: string[]; initializationOptions?: Record<string, unknown>; settings?: Record<string, unknown>; hint?: string };
 export type McpToolDecl = { name: string; description: string; inputSchema: Record<string, unknown>; readOnly: boolean };
 export type Manifest = {
   manifestVersion: 1 | 2;
@@ -48,7 +50,7 @@ export type Manifest = {
   permissions?: { process?: boolean };
   /** Nur v2: onStartup, onLanguage:<id>. */
   activationEvents?: string[];
-  contributes: { settings: SettingDecl[]; linkProviders: LinkDecl[]; commands?: CommandDecl[]; panels?: PanelDecl[]; keybindings?: KeybindingDecl[]; languages?: LanguageDecl[]; viewers?: ViewerDecl[]; mcpTools?: McpToolDecl[] };
+  contributes: { settings: SettingDecl[]; linkProviders: LinkDecl[]; commands?: CommandDecl[]; panels?: PanelDecl[]; keybindings?: KeybindingDecl[]; languages?: LanguageDecl[]; viewers?: ViewerDecl[]; mcpTools?: McpToolDecl[]; languageServers?: LanguageServerDecl[] };
 };
 export type Parsed = { manifest: Manifest; warnings: string[] } | { error: string };
 export type Values = Record<string, string | boolean>;

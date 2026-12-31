@@ -1,11 +1,11 @@
 // Projektweite Probleme: laeuft, sobald das Probleme-Panel ein Projekt zeigt. Server starten, unterstuetzte Dateien ohne Editor
 // oeffnen, danach alle 3 s mit der Platte abgleichen (Edits von Claude, git checkout).
-import type { ExtensionHandle } from "../../lib/plugins/atelier-editor";
+import type { Context, ExtensionHandle } from "../../lib/plugins/atelier-editor";
 import * as client from "./client.ts";
 import { ctx } from "./host.ts";
 import { t } from "./i18n.ts";
 import { projectScan, SCAN_MAX } from "./scan.logic.ts";
-import { serverFor } from "./servers.ts";
+import { accessOf, runnable, serverFor } from "./servers.ts";
 import type { StoreWorkspace } from "./workspace.ts";
 
 /** Projekte mit projektweiter Pruefung: Timer des Platten-Abgleichs und die Dateien, die sie oeffnet. */
@@ -26,18 +26,28 @@ export function startScan() {
     // Ein neu gestarteter Server kennt die Hintergrund-Dateien nicht.
     else if (state.phase === "running" && scans.has(project)) void scan(project).catch(() => {});
   });
+  /** Andere Server: die gezeigten Projekte neu pruefen. */
+  return () => handle.refresh();
+}
+
+/** Dateien, deren Server im Projekt erlaubt ist, und ob es auch andere mit Server gibt. */
+async function allowed(c: Context, project: string): Promise<{ files: string[]; blocked: boolean }> {
+  const all = (await c.fs.files({ project })).map((f) => ({ f, server: serverFor(f)?.server })).filter((x) => x.server);
+  const servers = [...new Set(all.map((x) => x.server!))];
+  const access = await Promise.all(servers.map((s) => accessOf(c, project, s)));
+  const ok = new Set(servers.filter((_, i) => access[i] === "granted"));
+  // Ein fehlendes Programm ist kein "aus": dafuer gaebe es nie eine Freigabe, der Knopf bliebe fuer immer.
+  const off = await Promise.all(servers.filter((s) => !ok.has(s)).map((s) => runnable(c, project, s)));
+  return { files: all.filter((x) => ok.has(x.server!)).map((x) => x.f), blocked: off.includes(true) };
 }
 
 async function check(project: string) {
-  const c = ctx;
   // Ohne Freigabe nichts starten: die Frage stellt erst der Klick auf den Knopf (oder ein Editor).
-  if ((await c.process.access({ project })) !== "granted") {
-    waiting.add(project);
-    if (!(await c.fs.files({ project })).some((f) => serverFor(f))) return;
-    return { message: t("Language-Server sind aus. Sie führen Projektcode aus."), command: "allow" };
-  }
-  waiting.delete(project);
-  const more = await scan(project);
+  const { files, blocked } = await allowed(ctx, project);
+  if (blocked) waiting.add(project);
+  else waiting.delete(project);
+  const more = files.length ? await scan(project) : 0;
+  if (blocked) return { message: t("Language-Server sind aus. Sie führen Projektcode aus."), command: "allow" };
   if (more) return { message: t("Nur die ersten {max} Dateien geprüft, {more} weitere nicht.", { max: SCAN_MAX, more }) };
 }
 
@@ -56,7 +66,7 @@ const workspaceOf = (project: string, path: string) => client.clientOf(project, 
 async function run(project: string): Promise<number> {
   const c = ctx;
   const live = () => ctx === c && client.isOpen(project);
-  const files = await c.fs.files({ project });
+  const { files } = await allowed(c, project);
   const plan = projectScan(files);
   const starts = [...plan.start.map((s) => files.find((f) => serverFor(f)?.server === s)!), ...plan.open];
   // request() je Server einmal: der erste Pfad genuegt.

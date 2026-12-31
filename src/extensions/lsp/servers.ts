@@ -1,6 +1,6 @@
 // Die Language-Server: feste Tabelle, Zuordnung nach Endung, Suchen, Installieren, Starten. Installiert wird nur, was hier steht,
 // und erst nach der Projektfreigabe: der erste spawn im Projekt (Server oder Installation) stellt die Frage.
-import type { Context, RpcProcess } from "../../lib/plugins/atelier-editor";
+import type { Context, ContributedServer, RpcProcess } from "../../lib/plugins/atelier-editor";
 import { t } from "./i18n.ts";
 
 type Server = {
@@ -12,6 +12,8 @@ type Server = {
   install?: string[];
   /** Nur von Hand zu installieren: Hinweistext. */
   manual?: string;
+  /** Nur ein Angebot: ein Server einer Erweiterung fuer dieselbe Sprache geht vor. */
+  fallback?: boolean;
 };
 
 /** Ohne es liest tsserver jeden .svelte-Import in .ts-Dateien als reinen Default-Export und meldet falsche Fehler. */
@@ -36,6 +38,7 @@ export const SERVERS: Record<string, Server> = {
   css: { command: "vscode-css-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
   html: { command: "vscode-html-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
   yaml: { command: "yaml-language-server", args: ["--stdio"], npm: ["yaml-language-server"] },
+  nix: { command: "nixd", manual: "nixd (nix profile install nixpkgs#nixd)", fallback: true },
 };
 
 /** Endung -> [Schluessel in SERVERS, LSP-languageId]. Nicht Doc.languageId: .json5 waere dort jsonc und bekaeme falsche Fehler. */
@@ -71,12 +74,37 @@ const BY_EXT: Record<string, [string, string]> = {
   htm: ["html", "html"],
   yaml: ["yaml", "yaml"],
   yml: ["yaml", "yaml"],
+  nix: ["nix", "nix"],
 };
 
+/** Server anderer Erweiterungen (contributes.languageServers), Schluessel "<erweiterung>/<id>/<rev>": ein Update startet neu. */
+let foreign = new Map<string, ContributedServer>();
+let languageOf: (path: string) => string = () => "";
+
+export function setForeign(list: readonly ContributedServer[], languageId: (path: string) => string) {
+  foreign = new Map(list.map((s) => [`${s.plugin}/${s.id}/${s.rev}`, s]));
+  languageOf = languageId;
+}
+export const foreignOf = (server: string): ContributedServer | undefined => foreign.get(server);
+export const isForeign = (server: string) => server.includes("/");
+export const commandOf = (server: string): string => (isForeign(server) ? (foreign.get(server)?.command ?? server) : SERVERS[server].command);
+
+/** Die eigene Tabelle geht vor, nur ihre Angebote (fallback) weichen einer Erweiterung. */
 export function serverFor(path: string): { server: string; languageId: string } | null {
   const dot = path.lastIndexOf(".");
   const hit = dot > path.lastIndexOf("/") ? BY_EXT[path.slice(dot + 1).toLowerCase()] : undefined;
+  if (hit && !SERVERS[hit[0]].fallback) return { server: hit[0], languageId: hit[1] };
+  if (foreign.size) {
+    const languageId = languageOf(path);
+    for (const [server, s] of foreign) if (s.languages.includes(languageId)) return { server, languageId };
+  }
   return hit ? { server: hit[0], languageId: hit[1] } : null;
+}
+
+/** Stand der Freigabe: die eigenen Server teilen sich eine, jeder einer Erweiterung hat seine. */
+export function accessOf(c: Context, project: string, server: string) {
+  const s = foreign.get(server);
+  return s ? c.process.serverAccess(s.plugin, s.id, { project }) : c.process.access({ project });
 }
 
 /** initializationOptions, wo Inlay-Hinweise und Code Vision nicht von selbst an sind (rust-analyzer und clangd: Hinweise schon). */
@@ -104,7 +132,7 @@ const INIT_OPTIONS: Record<string, object> = {
 
 /** tsserver laedt das Svelte-Plugin aus dataDir und laesst es weg, wenn es dort fehlt. */
 export const initOptions = (server: string, dataDir: string): unknown =>
-  server === "typescript" ? { ...INIT_OPTIONS.typescript, plugins: [{ name: SVELTE_PLUGIN, location: dataDir }] } : INIT_OPTIONS[server];
+  server === "typescript" ? { ...INIT_OPTIONS.typescript, plugins: [{ name: SVELTE_PLUGIN, location: dataDir }] } : (foreign.get(server)?.initializationOptions ?? INIT_OPTIONS[server]);
 
 const TS_LENS = {
   referencesCodeLens: { enabled: true, showOnAllFunctions: true },
@@ -116,6 +144,10 @@ export const SETTINGS: Record<string, unknown> = {
   typescript: { typescript: TS_LENS, javascript: TS_LENS },
   svelte: { typescript: TS_LENS, javascript: TS_LENS },
 };
+
+export const settingsOf = (server: string): unknown => foreign.get(server)?.settings ?? SETTINGS[server];
+/** Installationshinweis eines Servers; "" wenn seine Erweiterung keinen nennt. */
+export const hintOf = (server: string): string => (isForeign(server) ? (foreign.get(server)?.hint ?? "") : hint(SERVERS[server]));
 
 /** Installationshinweis fuer Meldungen. */
 export const hint = (s: Server): string => (s.npm ? `npm i -g ${s.npm.join(" ")}` : (s.install?.join(" ") ?? t(s.manual!)));
@@ -158,6 +190,18 @@ async function find(c: Context, project: string, s: Server): Promise<{ command: 
   const dirs = s.npm ? [`${c.plugin.dataDir}/node_modules/.bin`] : DIRS;
   const own = await c.process.which(s.command, { project, local: false, dirs });
   return own ? { command: own, own: !!s.npm } : null;
+}
+
+/** Ob sich eine Freigabe lohnt: was nie installiert wird (Erweiterungen, nur von Hand), muss da sein. */
+export async function runnable(c: Context, project: string, server: string): Promise<boolean> {
+  const s = foreign.get(server);
+  if (!s) return !SERVERS[server].manual || !!(await find(c, project, SERVERS[server]));
+  // Genau wie spawn in Rust (find in plugin_proc.rs): node_modules/.bin des Projekts, dann PATH.
+  const windows = navigator.userAgent.includes("Windows");
+  const names = windows && !/\.(exe|cmd|bat)$/i.test(s.command) ? [".exe", ".cmd", ".bat"].map((e) => s.command + e) : [s.command];
+  const same = (a: string) => names.some((n) => (windows ? n.toLowerCase() === a.toLowerCase() : n === a));
+  const bin = await c.fs.list("node_modules/.bin", { project }).catch(() => []);
+  return bin.some((f) => !f.dir && same(f.name)) || !!(await c.process.which(s.command, { project, local: false }));
 }
 
 /** Hoechstens so lange darf eine Installation dauern: haengendes Netz hielte sonst alle weiteren auf. */
@@ -207,6 +251,15 @@ export const resetServers = () => void (pluginDone = false);
 
 /** Server suchen, bei Bedarf installieren und starten. repairable: ein neuer Versuch mit repair kann helfen. */
 export async function launch(c: Context, project: string, key: string, o: Opts): Promise<{ proc: RpcProcess; repairable: boolean }> {
+  if (isForeign(key)) {
+    // Nie installieren: nur starten, fehlt das Programm, den Hinweis der Erweiterung dazu.
+    const f = foreign.get(key);
+    if (!f) throw new Error("cancelled");
+    const proc = await c.process.spawnServer(f.plugin, f.id, { project, askAgain: o.ask }).catch(async (e) => {
+      throw new Error(f.hint && !(await runnable(c, project, key)) ? `${String(e?.message ?? e)}\n${t("Installieren: {hint}", { hint: f.hint })}` : String(e?.message ?? e));
+    });
+    return { proc, repairable: false };
+  }
   const s = SERVERS[key];
   let found = o.repair ? null : await find(c, project, s);
   if (!found) {

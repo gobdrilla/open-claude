@@ -226,6 +226,7 @@ export function editorApi({ own, alive, project, current, plugin, inst, command 
   return {
     active: () => activeDoc(current()),
     documents: allDocs,
+    languageId: languageOf,
     onDidChangeActive: sub(L.active),
     onDidOpen: sub(L.open),
     onDidClose: sub(L.close),

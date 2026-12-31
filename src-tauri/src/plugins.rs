@@ -265,6 +265,12 @@ fn adopt(base: &Path, id: &str, ms: u128, fresh: bool, v1: bool, settings: &dyn 
     Ok(Some(aside))
 }
 
+/// Schalter der Seite (settings.json, "extensions"): installierte sind nur mit ausdruecklichem `true` an. Keine Grenze (die
+/// Seite schreibt ihn), nur kein Start fuer Ausgeschaltetes.
+pub(crate) fn switched_on(app: &AppHandle, id: &str) -> bool {
+    app.store("settings.json").ok().and_then(|s| s.get("extensions")).is_some_and(|v| v["enabled"][id] == true)
+}
+
 /// Manifest eines mitgelieferten oder installierten Plugins (id schon geprueft), fuer Rechte, die Rust nicht aus JS glauben darf.
 /// Mitgeliefertes geht vor: ein gleichnamiger Ordner in plugins/ hat nie Einfluss.
 pub(crate) fn installed_manifest<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<Value, String> {
@@ -277,6 +283,83 @@ pub(crate) fn installed_manifest<R: Runtime>(app: &AppHandle<R>, id: &str) -> Re
 
 static SEMVER: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$").unwrap());
 pub(crate) static TOOL: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^[a-z0-9_]{1,16}$").unwrap());
+
+/// Ein Eintrag aus `contributes.languageServers`: Befehl und Argumente liest Rust nur von hier, nie aus der Seite.
+#[derive(Debug)]
+pub(crate) struct Server {
+    pub id: String,
+    pub title: String,
+    pub command: String,
+    pub args: Vec<String>,
+    /// initializationOptions und settings als JSON (leer ohne beide): steht in der Frage und gehoert zur Freigabe.
+    pub extra: String,
+}
+
+static SERVER_ID: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^[a-z][a-z0-9-]{0,31}$").unwrap());
+/// Nur ein Name: kein Pfad, kein Laufwerk, keine Leerzeichen.
+static SERVER_COMMAND: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^[A-Za-z0-9_][A-Za-z0-9._+-]{0,63}$").unwrap());
+
+/// Wie manifest.ts (languageServers): dieselben Grenzen, sonst zeigte die Frage nicht alles.
+pub(crate) fn servers(m: &Value) -> Result<Vec<Server>, String> {
+    let list = &m["contributes"]["languageServers"];
+    // v1 kennt das Feld nicht (manifest.ts ignoriert es dort).
+    if list.is_null() || m["manifestVersion"] != 2 {
+        return Ok(Vec::new());
+    }
+    let bad = |field: &str| tr!("contributes.languageServers: {field} ist ungültig", "contributes.languageServers: {field} is invalid");
+    let list = list.as_array().filter(|l| l.len() <= 8).ok_or_else(|| bad("list"))?;
+    let utf16 = |s: &str| s.encode_utf16().count();
+    let text = |v: &Value, max: usize| v.as_str().filter(|s| !s.is_empty() && utf16(s) <= max && !s.chars().any(crate::plugin_proc::hidden)).map(String::from);
+    fn clean(v: &Value) -> bool {
+        let ok = |s: &str| !s.chars().any(crate::plugin_proc::hidden);
+        match v {
+            Value::String(s) => ok(s),
+            Value::Array(a) => a.iter().all(clean),
+            Value::Object(o) => o.iter().all(|(k, v)| ok(k) && clean(v)),
+            _ => true,
+        }
+    }
+    let mut out: Vec<Server> = Vec::new();
+    for o in list {
+        if !o.is_object() {
+            return Err(bad("list"));
+        }
+        let id = o["id"].as_str().filter(|s| SERVER_ID.is_match(s) && out.iter().all(|x| x.id != *s)).ok_or_else(|| bad("id"))?.to_string();
+        let title = text(&o["title"], 40).ok_or_else(|| bad("title"))?;
+        let languages = o["languages"].as_array().filter(|l| (1..=20).contains(&l.len()) && l.iter().all(|v| v.as_str().is_some_and(|s| SERVER_ID.is_match(s))));
+        languages.ok_or_else(|| bad("languages"))?;
+        let command = o["command"].as_str().filter(|s| SERVER_COMMAND.is_match(s)).ok_or_else(|| bad("command"))?.to_string();
+        let args = match &o["args"] {
+            Value::Null => Vec::new(),
+            v => v
+                .as_array()
+                .filter(|a| a.len() <= 16)
+                // Ohne Anfuehrungszeichen ist die angezeigte Befehlszeile eindeutig.
+                .and_then(|a| a.iter().map(|v| text(v, 200).filter(|s| !s.contains('"'))).collect::<Option<Vec<_>>>())
+                .ok_or_else(|| bad("args"))?,
+        };
+        if utf16(&command) + args.iter().map(|a| utf16(a)).sum::<usize>() > 1000 {
+            return Err(bad("args"));
+        }
+        let mut extra = serde_json::Map::new();
+        for key in ["initializationOptions", "settings"] {
+            let v = &o[key];
+            if v.is_null() {
+                continue;
+            }
+            if !v.is_object() || utf16(&v.to_string()) > 2000 || !clean(v) {
+                return Err(bad(key));
+            }
+            extra.insert(key.into(), v.clone());
+        }
+        if !o["hint"].is_null() && text(&o["hint"], 300).is_none() {
+            return Err(bad("hint"));
+        }
+        let extra = if extra.is_empty() { String::new() } else { Value::Object(extra).to_string() };
+        out.push(Server { id, title, command, args, extra });
+    }
+    Ok(out)
+}
 
 /// Felder, die die Sicherheitsfrage zeigt, wie manifest.ts begrenzen: Zeilenumbrueche oder Ueberlaenge taeuschten sonst einen
 /// anderen Dialogtext vor. Gilt fuer Installation und Freigabefrage (das Manifest auf der Platte koennte inzwischen anders sein).
@@ -293,13 +376,14 @@ pub(crate) fn check_manifest(m: &Value) -> Result<(), String> {
     if !tools.is_null() && !tools.as_array().is_some_and(|l| l.iter().all(|t| t["name"].as_str().is_some_and(|n| TOOL.is_match(n)))) {
         return Err(tr!("contributes.mcpTools: name nur a–z, 0–9 und _, höchstens 16 Zeichen", "contributes.mcpTools: name only a-z, 0-9 and _, at most 16 characters"));
     }
-    Ok(())
+    servers(m).map(|_| ())
 }
 
 /// Ohne eigenen Code, Programme und Werkzeuge: Installieren braucht keine Frage.
 fn declarative(m: &Value) -> bool {
     let tools = &m["contributes"]["mcpTools"];
-    !m["main"].is_string() && m["permissions"]["process"] != true && (tools.is_null() || tools.as_array().is_some_and(|t| t.is_empty()))
+    let none = |v: &Value| v.is_null() || v.as_array().is_some_and(|l| l.is_empty());
+    !m["main"].is_string() && m["permissions"]["process"] != true && none(tools) && servers(m).is_ok_and(|s| s.is_empty())
 }
 
 /// Vergleich fuer "andere Quelle": bei VSIX zaehlt die Extension, nicht ihre Version.
@@ -314,7 +398,19 @@ fn install_text(m: &Value, id: &str, src: &str, old: Option<&str>, moved: bool, 
     let (name, version) = (s("name"), s("version"));
     let yes_no = |b: bool| if b { tr!("ja", "yes") } else { tr!("nein", "no") };
     let code = yes_no(m["main"].is_string());
-    let process = if m["permissions"]["process"] == true { tr!("ja (fragt zusätzlich je Projekt)", "yes (asks again per project)") } else { yes_no(false) };
+    let servers = servers(m).unwrap_or_default();
+    let mut process = if m["permissions"]["process"] == true || !servers.is_empty() { tr!("ja (fragt zusätzlich je Projekt)", "yes (asks again per project)") } else { yes_no(false) };
+    for s in servers.iter().take(3) {
+        let line = crate::plugin_proc::cmdline(&s.command, &s.args);
+        // Gekuerzt: sonst schieben lange Befehle Warnungen und Aenderungen unter dem Text aus dem Bild; die Frage je Projekt zeigt alles.
+        let line = tr!("Language-Server „{}“: {line}", "Language server “{}”: {line}", s.title);
+        process += &format!("\n   {}", crate::plugin_proc::shown(&line, 120));
+    }
+    // Wie bei den Werkzeugen: der Rest wird gezaehlt, jede Frage je Projekt zeigt ihren Befehl.
+    if servers.len() > 3 {
+        let n = servers.len() - 3;
+        process += &tr!("\n   (+{n} weitere Language-Server)", "\n   (+{n} more language servers)");
+    }
     let tools: Vec<&str> = m["contributes"]["mcpTools"].as_array().into_iter().flatten().filter_map(|t| t["name"].as_str()).collect();
     // Wie viele es auch sind: der Dialog hat begrenzten Platz (Update-Dialog mit Aenderungsliste).
     let more = tools.len().saturating_sub(5);
@@ -887,6 +983,36 @@ mod tests {
         assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&old, &out]).output().unwrap().status.success());
         adopt_servers(&t);
         assert!(!new.exists() && old.join("x").is_file());
+    }
+
+    #[test]
+    fn language_server_regeln() {
+        let m = |s: Value| json!({ "manifestVersion": 2, "contributes": { "languageServers": [s] } });
+        let ok = json!({ "id": "a", "title": "A", "languages": ["foo"], "command": "nixd", "args": ["--x=a b"], "settings": { "k": 1 }, "hint": "h" });
+        let s = servers(&m(ok.clone())).unwrap();
+        assert_eq!((s[0].command.as_str(), s[0].extra.as_str()), ("nixd", r#"{"settings":{"k":1}}"#));
+        assert!(!declarative(&m(ok.clone())));
+        for (k, v) in [
+            ("id", json!("a:b")),
+            ("title", json!("a\u{202E}b")),
+            ("languages", json!([])),
+            ("languages", json!(["C#"])),
+            ("command", json!("./x")),
+            ("command", json!("C:\\x.exe")),
+            ("command", json!("a b")),
+            ("args", json!(["\n"])),
+            ("args", json!(["\"x\""])),
+            ("args", json!(vec!["x".repeat(200); 6])),
+            ("settings", json!({ "k": "\u{200B}" })),
+            ("initializationOptions", json!([1])),
+            ("hint", json!("x".repeat(301))),
+        ] {
+            let mut bad = ok.clone();
+            bad[k] = v.clone();
+            assert!(servers(&m(bad)).is_err(), "{k}={v}");
+        }
+        assert!(servers(&json!({ "manifestVersion": 2, "contributes": { "languageServers": [ok.clone(), ok] } })).is_err(), "doppelte id");
+        assert!(servers(&json!({ "manifestVersion": 1, "contributes": { "languageServers": [1] } })).unwrap().is_empty());
     }
 
     #[test]

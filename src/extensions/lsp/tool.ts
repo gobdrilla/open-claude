@@ -11,7 +11,7 @@ import { ctx } from "./host.ts";
 import { t } from "./i18n.ts";
 import { toLocs, uniqueLocs, type Loc } from "./nav.logic.ts";
 import { editsOf, renameSummary, type LspPos, type WorkspaceEdit } from "./position.ts";
-import { serverFor } from "./servers.ts";
+import { accessOf, commandOf, hintOf, runnable, serverFor } from "./servers.ts";
 import { documentSymbols, workspaceSymbols } from "./symbols.ts";
 import { uriPath } from "./uri.ts";
 import type { File, StoreWorkspace } from "./workspace.ts";
@@ -35,13 +35,16 @@ type At = { client: LSPClient; ws: StoreWorkspace; f: File };
 /** Client mit der Datei offen beim Server, auf dem Stand des Puffers oder, ohne Editor, der Platte. */
 async function fileAt(project: string, path: string): Promise<At> {
   // Gleiche Freigabe wie im Editor. Ohne sie nie bis zum spawn: der oeffnete die Frage, und Claude darf sie nicht ausloesen.
-  if ((await ctx.process.access({ project })) !== "granted") throw new Error(t("Language-Server sind für dieses Projekt nicht erlaubt: der Nutzer muss sie im Editor zulassen."));
   const sv = serverFor(path);
   if (!sv) throw new Error(t("Kein Language-Server für {path}.", { path }));
+  const granted = (await accessOf(ctx, project, sv.server)) === "granted";
+  // Fehlt das Programm, fragt der Editor nie: "zulassen" waere ein falscher Rat.
+  if (!granted && !(await runnable(ctx, project, sv.server))) throw new Error(t("{command} nicht gefunden. Installieren: {hint}", { command: commandOf(sv.server), hint: hintOf(sv.server) || commandOf(sv.server) }));
+  if (!granted) throw new Error(t("Language-Server sind für dieses Projekt nicht erlaubt: der Nutzer muss sie im Editor zulassen."));
   const c = await client.request(project, path);
   if (!c) {
     const state = client.stateOf(project, sv.server);
-    throw new Error((state?.phase === "failed" ? state.error : client.failureOf(project, sv.server)) ?? t("Language-Server {server} läuft nicht.", { server: sv.server }));
+    throw new Error((state?.phase === "failed" ? state.error : client.failureOf(project, sv.server)) ?? t("Language-Server {server} läuft nicht.", { server: commandOf(sv.server) }));
   }
   const ws = c.workspace as StoreWorkspace;
   const [mtime] = await ctx.fs.mtimes([path], { project });

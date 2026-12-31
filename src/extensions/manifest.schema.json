@@ -18,7 +18,8 @@
       "properties": {
         "settings": { "type": "array", "items": { "$ref": "#/$defs/setting" } },
         "linkProviders": { "type": "array", "items": { "$ref": "#/$defs/linkProvider" } },
-        "languages": { "type": "array", "description": "v2 only.", "items": { "$ref": "#/$defs/language" } }
+        "languages": { "type": "array", "description": "v2 only.", "items": { "$ref": "#/$defs/language" } },
+        "languageServers": { "type": "array", "description": "v2 only. Started by the built-in extension lsp, after a question per project.", "maxItems": 8, "items": { "$ref": "#/$defs/languageServer" } }
       }
     },
     "main": { "type": "string", "description": "v2: ES module with activate(ctx); v1 rejects manifests that set it." },
@@ -47,6 +48,21 @@
       }
     },
     "file": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[^\\\\:]+$", "description": "Path inside the extension folder." },
+    "plain": { "type": "string", "minLength": 1, "description": "No control or invisible characters (checked by the app)." },
+    "languageServer": {
+      "type": "object",
+      "required": ["id", "title", "languages", "command"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+        "title": { "$ref": "#/$defs/plain", "maxLength": 40 },
+        "languages": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" } },
+        "command": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9._+-]{0,63}$", "description": "Program name, no path." },
+        "args": { "type": "array", "maxItems": 16, "description": "At most 1000 characters together with command.", "items": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\"]*$" } },
+        "initializationOptions": { "type": "object", "description": "At most 2000 characters as JSON; shown in the question." },
+        "settings": { "type": "object", "description": "At most 2000 characters as JSON; sent with workspace/didChangeConfiguration." },
+        "hint": { "$ref": "#/$defs/plain", "maxLength": 300, "description": "How to install the program if it is missing." }
+      }
+    },
     "language": {
       "type": "object",
       "required": ["id", "title"],

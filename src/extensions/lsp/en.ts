@@ -102,6 +102,7 @@ export const en: Record<string, string> = {
   "Formatiert und gespeichert.": "Formatted and saved.",
   "Schon formatiert.": "Already formatted.",
   "Unbekannte operation: {op}": "Unknown operation: {op}",
+  "Installieren: {hint}": "Install: {hint}",
   "Language-Server sind aus. Sie führen Projektcode aus.": "Language servers are off. They run project code.",
   "Nur die ersten {max} Dateien geprüft, {more} weitere nicht.": "Only the first {max} files checked, {more} more not.",
 };

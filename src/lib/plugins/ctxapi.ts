@@ -99,8 +99,9 @@ export function registerPage(again = false): Promise<void> {
 }
 
 /** Programme ueber Rust (plugin_proc.rs); Rust prueft Manifest-Recht, Projekt und Freigabe und fragt selbst. */
-export function processApi({ alive, project }: Common, pid: string, own: (undo: () => void) => Disposable): ProcessApi {
-  async function spawn(opts: SpawnOptions & { mode?: "text" | "jsonrpc" }): Promise<TextProcess & RpcProcess> {
+export function processApi({ alive, project }: Common, pid: string, own: (undo: () => void) => Disposable): Omit<ProcessApi, "servers" | "onDidChangeServers"> {
+  type Args = SpawnOptions & { mode?: "text" | "jsonrpc" };
+  async function run(opts: Args, command: string, args: Record<string, unknown>): Promise<TextProcess & RpcProcess> {
     alive();
     const out = stream();
     const err = stream();
@@ -112,19 +113,7 @@ export function processApi({ alive, project }: Common, pid: string, own: (undo: 
       else (m.t === "out" ? out : err).push(m.d);
     };
     // Je Versuch ein neuer Channel: einen abgelehnten raeumt Tauri beim Drop in Rust ab (end), spaetere Nachrichten gingen verloren.
-    const start = () =>
-      invoke<number>("plugin_spawn", {
-        page: PAGE,
-        plugin: pid,
-        repo: project(opts),
-        command: opts.command,
-        args: opts.args ?? [],
-        cwd: opts.cwd ?? "",
-        env: opts.env ?? {},
-        rpc: opts.mode === "jsonrpc",
-        askAgain: opts.askAgain === true,
-        on: new Channel<ProcMsg>(on),
-      });
+    const start = () => invoke<number>(command, { page: PAGE, repo: project(opts), ...args, askAgain: opts.askAgain === true, on: new Channel<ProcMsg>(on) });
     await registerPage();
     // Eine verspaetete Anmeldung der alten Seite (Reload waehrend ihres invoke) hat uns verdraengt: neu anmelden, einmal wiederholen.
     // Rust prueft die Seite vor der Freigabefrage, es gibt also keinen zweiten Dialog.
@@ -168,12 +157,19 @@ export function processApi({ alive, project }: Common, pid: string, own: (undo: 
       dispose: () => d.dispose(),
     };
   }
+  const spawn = (opts: Args) =>
+    run(opts, "plugin_spawn", { plugin: pid, command: opts.command, args: opts.args ?? [], cwd: opts.cwd ?? "", env: opts.env ?? {}, rpc: opts.mode === "jsonrpc" });
+  const access = (plugin: string, server: string | null, opts?: InProject) => (alive(), invoke<"granted" | "denied" | "unasked">("plugin_access", { plugin, server, repo: project(opts) }));
   return {
     spawn,
     async access(opts) {
-      alive();
-      return invoke<"granted" | "denied" | "unasked">("plugin_access", { plugin: pid, repo: project(opts) });
+      return access(pid, null, opts);
     },
+    async serverAccess(plugin, server, opts) {
+      return access(plugin, server, opts);
+    },
+    // command nur fuer die Typen: Rust liest ihn aus dem Manifest.
+    spawnServer: (plugin, server, opts) => run({ command: "", ...opts }, "plugin_spawn_server", { plugin, server }),
     async which(name, opts) {
       alive();
       return invoke<string | null>("plugin_which", { plugin: pid, repo: project(opts), name, dirs: opts?.dirs ?? [], local: opts?.local !== false });

@@ -17,7 +17,7 @@ import type { RpcProcess } from "../../lib/plugins/atelier-editor";
 import type { LSPClient, StateEffectType, Transport } from "./cm.ts";
 import { refreshLens } from "./codeLens.ts";
 import { Client } from "./completion.ts";
-import { publish } from "./diagnostics.ts";
+import { publish, unpublish } from "./diagnostics.ts";
 import { serverEdit } from "./edits.ts";
 import { features } from "./features.ts";
 import { ctx } from "./host.ts";
@@ -26,7 +26,7 @@ import { refreshInlay } from "./inlay.ts";
 import type { LspPos } from "./position.ts";
 import { renameAt } from "./rename.ts";
 import { refreshSemantic } from "./semantic.ts";
-import { hint, initOptions, launch, Missing, resetServers, serverFor, SERVERS, SETTINGS } from "./servers.ts";
+import { accessOf, commandOf, foreignOf, hintOf, initOptions, isForeign, launch, Missing, resetServers, runnable, serverFor, settingsOf } from "./servers.ts";
 import { fileUri } from "./uri.ts";
 import { StoreWorkspace } from "./workspace.ts";
 
@@ -95,7 +95,7 @@ async function run(conn: Conn, ask: boolean, after?: Promise<unknown>): Promise<
   // Der eigene ctx: nach dem Ausschalten wirft er, statt fuer die naechste Aktivierung einen zweiten Prozess zu starten.
   const c = ctx;
   const mine = () => live(conn);
-  const denied = () => c.process.access({ project }).then((a) => a === "denied");
+  const denied = () => accessOf(c, project, server).then((a) => a === "denied");
   const refuse = () => {
     // Nicht merken: beim naechsten Mal kann die Freigabe zurueckgesetzt oder erteilt sein.
     conns.delete(k(project, server));
@@ -162,7 +162,8 @@ const REQUESTS: Record<string, (client: LSPClient, params: never) => Promise<unk
 /** initialize/initialized ueber proc; wirft, wenn der Server vorher endet, ablehnt oder nicht antwortet (dann ist er beendet). */
 async function connect(conn: Conn, proc: RpcProcess, dataDir: string): Promise<LSPClient> {
   const { project, server } = conn;
-  const { command } = SERVERS[server];
+  const command = commandOf(server);
+  const hint = hintOf(server);
   conn.proc = proc;
   const handlers = new Set<(m: string) => void>();
   const transport: Transport = {
@@ -191,7 +192,7 @@ async function connect(conn: Conn, proc: RpcProcess, dataDir: string): Promise<L
     tail.push(...s.trimEnd().split("\n").map((l) => l.slice(0, 2000)));
     tail.splice(0, tail.length - 20);
   });
-  const ended = proc.exited.then((code) => new Error(t("{command} beendet (Code {code}). {tail}\nPrüfen/Installieren: {hint}", { command, code: code ?? "–", tail: tail.join("\n"), hint: hint(SERVERS[server]) })));
+  const ended = proc.exited.then((code) => new Error(t("{command} beendet (Code {code}). {tail}\nPrüfen/Installieren: {hint}", { command, code: code ?? "–", tail: tail.join("\n"), hint: hint || command })));
   const client: LSPClient = new Client({
     rootUri: fileUri(project, ""),
     workspace: (c) => new StoreWorkspace(c, project),
@@ -217,7 +218,7 @@ async function connect(conn: Conn, proc: RpcProcess, dataDir: string): Promise<L
     throw e instanceof Error ? e : new Error(`${command}: ${message(e)}`);
   }
   conn.client = client;
-  const settings = SETTINGS[server];
+  const settings = settingsOf(server);
   if (settings) client.notification("workspace/didChangeConfiguration", { settings });
   void ended.then((e) => crashed(conn, e));
   return client;
@@ -288,23 +289,32 @@ function drop(project: string) {
   for (const id of [...states.keys()]) if (id.startsWith(k(project, ""))) set(project, id.slice(project.length + 1));
 }
 
-/** Befehl "erlauben": fragt auch nach einer Ablehnung neu und startet die Server der offenen Dateien. */
+/** Befehl "erlauben": fragt auch nach einer Ablehnung neu, je Server einer Erweiterung und einmal fuer die eigenen. */
 async function allow(project?: string) {
   if (!project) return;
   const c = ctx;
-  if ((await c.process.access({ project })) === "granted") return c.ui.notify(t("Language-Server sind in diesem Projekt schon erlaubt."));
   const keys = (paths: string[]) => [...new Set(paths.flatMap((p) => serverFor(p)?.server ?? []))];
-  let servers = keys(c.editor.documents().filter((d) => d.project === project).map((d) => d.path));
-  // Ohne passendes Dokument einen aus dem Projekt: die Frage haengt an einem Programm.
-  if (!servers.length) servers = keys(await c.fs.files({ project })).slice(0, 1);
-  if (!servers.length) return c.ui.notify(t("Kein Language-Server für die Dateien dieses Projekts."));
-  // Nacheinander, bis die Freigabe da ist: sonst fragte nach einem Nein der naechste gleich noch einmal.
+  const opened = keys(c.editor.documents().filter((d) => d.project === project).map((d) => d.path));
+  const all = [...new Set([...opened, ...keys(await c.fs.files({ project }))])];
+  if (!all.length) return c.ui.notify(t("Kein Language-Server für die Dateien dieses Projekts."));
+  // Was eine Frage lohnt: nicht erlaubt und startbar.
+  const asks = async (s: string) => (await accessOf(c, project, s)) !== "granted" && (await runnable(c, project, s));
+  const todo = (await Promise.all(all.map(async (s) => ((await asks(s)) ? s : null)))).filter((s) => s !== null);
+  // Die eigenen teilen sich eine Freigabe: gestartet werden die der offenen Dateien, ohne solche nur einer aus dem Projekt.
+  let own = todo.filter((s) => !isForeign(s) && opened.includes(s));
+  if (!own.length) own = todo.filter((s) => !isForeign(s)).slice(0, 1);
+  const servers = [...own, ...todo.filter(isForeign)];
+  if (!servers.length) return c.ui.notify(t("Language-Server sind in diesem Projekt schon erlaubt."));
+  // Nacheinander, bis die Freigabe da ist: sonst fragte nach einem Nein der naechste gleich noch einmal. Die eigenen Server teilen
+  // sich eine Freigabe, jeder einer Erweiterung hat seine.
+  let refused = false;
   for (const server of servers) {
-    const granted = (await c.process.access({ project })) === "granted";
+    if (refused && !isForeign(server)) continue;
+    const granted = (await accessOf(c, project, server)) === "granted";
     // Vorher gescheitert (Programm fehlte): der Klick zaehlt als neuer Versuch.
     const job = (stateOf(project, server)?.phase === "failed" ? renew : open)(project, server, !granted);
     if (!granted) await job;
-    if (stateOf(project, server)?.phase === "denied") return;
+    if (!isForeign(server) && stateOf(project, server)?.phase === "denied") refused = true;
   }
 }
 
@@ -319,6 +329,33 @@ export function start() {
   });
   // Beim Schliessen des Projekts gehen erst alle Dokumente zu, dann der Editor: danach nachsehen.
   ctx.editor.onDidClose((d) => queueMicrotask(() => closed(d.project)));
+}
+
+/**
+ * Nach einer Aenderung der Server: die ihre Erweiterung nicht mehr beitraegt (ausgeschaltet, entfernt, geaendert) beenden und
+ * vergessen; in den uebrigen schliessen, was jetzt einem anderen Server oder einer anderen Sprache gehoert.
+ */
+export function prune() {
+  const gone = (server: string) => isForeign(server) && !foreignOf(server);
+  for (const [id, conn] of conns) {
+    if (!gone(conn.server)) continue;
+    conns.delete(id);
+    conn.client?.disconnect();
+    conn.proc?.dispose();
+  }
+  for (const { project, server, client } of conns.values()) {
+    const ws = client?.workspace as StoreWorkspace | undefined;
+    for (const f of [...(ws?.files ?? [])]) {
+      const sv = serverFor(f.path);
+      if (sv?.server === server && sv.languageId === f.languageId) continue;
+      ws!.close(f.path);
+      unpublish(project, f.path);
+    }
+  }
+  for (const id of [...states.keys()]) {
+    const at = id.indexOf("\n");
+    if (gone(id.slice(at + 1))) set(id.slice(0, at), id.slice(at + 1));
+  }
 }
 
 /** Erweiterung aus: Modulzustand leeren, die Prozesse beendet danach die App (Disposables von ctx.process). */
