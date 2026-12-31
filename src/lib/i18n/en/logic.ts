@@ -155,4 +155,11 @@ export default {
   "{n} h": "{n} h",
   "{n} min": "{n} min",
   jetzt: "now",
+  "Kürzel „{spec}“ ist reserviert": "Shortcut “{spec}” is reserved",
+  "keybindings.json ist kein gültiges JSON: {error}": "keybindings.json is not valid JSON: {error}",
+  "keybindings.json muss eine Liste sein": "keybindings.json must be a list",
+  "keybindings.json, Eintrag {n}: {error}": "keybindings.json, entry {n}: {error}",
+  "command fehlt": "command is missing",
+  "key fehlt": "key is missing",
+  "unbekannter Befehl „{command}“": "unknown command “{command}”",
 } satisfies Record<string, string>;

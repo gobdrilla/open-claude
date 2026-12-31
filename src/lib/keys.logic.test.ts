@@ -1,0 +1,104 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildKeymap, command, conflicts, keyLabel, parseKeys, type KeyEvent } from "./keys.logic.ts";
+
+type Mod = "ctrl" | "meta" | "alt" | "shift" | "altgr";
+const ev = (key: string, code: string, ...m: Mod[]): KeyEvent => ({
+  key,
+  code,
+  ctrlKey: m.includes("ctrl") || m.includes("altgr"),
+  metaKey: m.includes("meta"),
+  altKey: m.includes("alt") || m.includes("altgr"),
+  shiftKey: m.includes("shift"),
+  getModifierState: (s) => s === "AltGraph" && m.includes("altgr"),
+});
+const std = buildKeymap([], [], false);
+const user = (json: unknown, mac = false, plugins: { command: string; key: string }[] = []) => {
+  const { rules, errors } = parseKeys(JSON.stringify(json), mac);
+  assert.deepEqual(errors, []);
+  return buildKeymap(rules, plugins, mac);
+};
+
+test("Abgleich: Layout nach e.key, Ziffern nach e.code, AltGr nie", () => {
+  // QWERTZ: Strg+/ ist Strg+Umschalt+7
+  assert.equal(command(std, ev("/", "Digit7", "ctrl", "shift"), "app"), "help.toggle");
+  // QWERTZ: die Z-Taste liegt auf KeyY
+  const z = user([{ key: "Alt+Z", command: "git.push" }]);
+  assert.equal(command(z, ev("z", "KeyY", "alt"), "git"), "git.push");
+  assert.equal(command(z, ev("y", "KeyZ", "alt"), "git"), null);
+  // AZERTY: Strg+1 liefert "&"
+  assert.equal(command(std, ev("&", "Digit1", "ctrl"), "global"), "view.claude");
+  assert.equal(command(std, ev("1", "Digit1", "alt"), "list"), "start.open1");
+  assert.equal(command(std, ev("1", "Digit1", "alt"), "git"), "git.changes");
+  assert.equal(command(std, ev("Enter", "NumpadEnter", "ctrl"), "git"), "git.commit");
+  assert.equal(command(std, ev("_", "Slash", "ctrl", "shift"), "code"), "editor.forward");
+  const all = user([{ key: "Mod+Q", command: "git.push" }]);
+  for (const [key, code] of [["@", "KeyQ"], ["{", "Digit7"], ["€", "KeyE"], ["~", "BracketRight"]])
+    assert.equal(command(all, ev(key, code, "altgr"), "git"), null, key);
+});
+
+test("macOS: Cmd statt Strg, Option tippt Sonderzeichen", () => {
+  const mac = buildKeymap([], [], true);
+  assert.equal(command(mac, ev("s", "KeyS", "meta"), "editor"), "editor.save");
+  assert.equal(command(mac, ev("s", "KeyS", "ctrl"), "editor"), null);
+  assert.equal(command(mac, ev("Ω", "KeyZ", "alt"), "code"), "editor.wrap");
+  assert.equal(command(mac, ev("ArrowLeft", "ArrowLeft", "meta", "alt"), "code"), "editor.back");
+  assert.equal(command(std, ev("ArrowLeft", "ArrowLeft", "alt"), "code"), "editor.back");
+  assert.equal(keyLabel(mac, "git.push"), "⌘+⇧+P");
+  assert.equal(keyLabel(std, "git.push"), "Strg+Umschalt+P");
+  assert.equal(keyLabel(std, "help.toggle"), "Strg+/");
+});
+
+test("Standardbelegung ohne Konflikte", () => {
+  assert.deepEqual(conflicts(std), []);
+  assert.deepEqual(conflicts(buildKeymap([], [], true)), []);
+});
+
+test("Entfernen mit und ohne Taste", () => {
+  const one = user([{ key: "Mod+Shift+W", command: "-view.back" }]);
+  assert.equal(command(one, ev("W", "KeyW", "ctrl", "shift"), "app"), null);
+  assert.equal(keyLabel(one, "view.back"), "Umschalt+Esc");
+  const none = user([{ command: "-view.back" }, { key: "F5", command: "-git.refresh" }]);
+  assert.equal(keyLabel(none, "view.back"), "");
+  assert.equal(keyLabel(none, "git.refresh"), "");
+});
+
+test("User vor App vor Plugin, je Taste und Kontext", () => {
+  const plugins = [{ command: "plugin:jira/open", key: "Mod+S" }, { command: "plugin:jira/new", key: "Mod+J" }];
+  assert.equal(command(buildKeymap([], plugins, false), ev("s", "KeyS", "ctrl"), "editor"), "editor.save");
+  const map = user([{ key: "Mod+S", command: "editor.quickOpen" }, { key: "Alt+J", command: "plugin:jira/open" }], false, plugins);
+  assert.equal(command(map, ev("s", "KeyS", "ctrl"), "editor"), "editor.quickOpen");
+  // nur im Kontext "editor" weggenommen
+  assert.equal(command(map, ev("s", "KeyS", "ctrl"), "code"), "editor.save");
+  assert.equal(command(map, ev("j", "KeyJ", "alt"), "editor"), "plugin:jira/open");
+  assert.equal(command(map, ev("j", "KeyJ", "ctrl"), "editor"), "plugin:jira/new");
+  const clash = user([{ key: "Mod+1", command: "git.push" }]);
+  assert.deepEqual(conflicts(clash), [{ key: "Ctrl+1", commands: ["git.push", "view.claude"] }]);
+});
+
+test("Kaputte Datei und Eintraege", () => {
+  assert.equal(parseKeys("[{", false).errors.length, 1);
+  assert.equal(parseKeys("{}", false).errors.length, 1);
+  assert.deepEqual(parseKeys("\uFEFF  ", false), { rules: [], errors: [] });
+  const bad = [
+    null,
+    { key: "Mod+J" },
+    { key: "Mod+J", command: "nope" },
+    { command: "git.push" },
+    { key: "Hyper+J", command: "git.push" },
+    { key: "Mod+Nope", command: "-git.push" },
+    { key: "Mod+C", command: "git.push" },
+    { key: "Mod+R", command: "git.push" },
+    { key: "Ctrl+Tab", command: "git.push" },
+    { key: "Mod+-", command: "git.push" },
+    { key: "Ctrl+Alt+Q", command: "git.push" },
+    { key: "J", command: "git.push" },
+  ];
+  const got = parseKeys(JSON.stringify([...bad, { key: "Alt+J", command: "git.push", when: "x" }]), false);
+  assert.equal(got.errors.length, bad.length);
+  assert.match(got.errors[0], /Eintrag 1/);
+  assert.deepEqual(got.rules, [{ command: "git.push", key: "Alt+J" }]);
+  // Option tippt auf dem Mac Zeichen
+  assert.equal(parseKeys('[{"key":"Alt+J","command":"git.push"}]', true).errors.length, 1);
+  assert.equal(parseKeys('[{"key":"Mod+Alt+J","command":"git.push"}]', true).errors.length, 0);
+});
