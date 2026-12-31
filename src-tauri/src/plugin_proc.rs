@@ -288,28 +288,39 @@ pub(crate) fn confirm(app: &AppHandle, title: String, text: String, yes: String,
 /// Wie `confirm`, mit aufklappbarem Bereich (Windows: "Details" im TaskDialog) fuer lange Listen. `full`: Textdatei, die ein dritter
 /// Knopf im Texteditor oeffnet, die Frage bleibt dabei offen. Fuer Text beliebiger Laenge: ein aufgeklappter Bereich, der nicht auf
 /// den Bildschirm passt, laesst den TaskDialog auf Hoehe 0 schrumpfen.
+/// Zustimmen geht erst nach LOCK_MS: der Dialog holt sich den Fokus, wer gerade tippt oder klickt, soll nichts freigeben.
 #[cfg(windows)]
 pub(crate) fn confirm_ex<R: Runtime>(app: &AppHandle<R>, title: String, text: String, expanded: Option<String>, full: Option<&Path>, yes: String, no: String) -> bool {
     use windows::core::{HRESULT, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM, S_FALSE, S_OK, WPARAM};
     use windows::Win32::UI::Controls::{
-        TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TASKDIALOG_NOTIFICATIONS, TDN_BUTTON_CLICKED, TDF_ALLOW_DIALOG_CANCELLATION, TDF_EXPAND_FOOTER_AREA, TDF_POSITION_RELATIVE_TO_WINDOW,
-        TDF_SIZE_TO_CONTENT, TD_WARNING_ICON,
+        TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TASKDIALOG_NOTIFICATIONS, TDF_ALLOW_DIALOG_CANCELLATION, TDF_CALLBACK_TIMER, TDF_EXPAND_FOOTER_AREA,
+        TDF_POSITION_RELATIVE_TO_WINDOW, TDF_SIZE_TO_CONTENT, TDM_ENABLE_BUTTON, TDN_BUTTON_CLICKED, TDN_CREATED, TDN_TIMER, TD_WARNING_ICON,
     };
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
     // Eigener TaskDialog statt rfd: rfd setzt immer den ersten Knopf als Standard, vertauschte Knoepfe machten Esc zum Ja.
     const YES: i32 = 1000;
     const NO: i32 = 1001;
     const FULL: i32 = 1002;
-    /// S_FALSE: der Dialog bleibt nach dem Knopf offen. `data` ist der Zeiger auf `full`.
-    unsafe extern "system" fn clicked(_: HWND, msg: TASKDIALOG_NOTIFICATIONS, id: WPARAM, _: LPARAM, data: isize) -> HRESULT {
-        if msg != TDN_BUTTON_CLICKED || id.0 != FULL as usize {
-            return S_OK;
+    const LOCK_MS: usize = 1000;
+    /// `param`: bei TDN_TIMER die Millisekunden seit dem Oeffnen, bei TDN_BUTTON_CLICKED der Knopf. `data` ist der Zeiger auf `full`.
+    unsafe extern "system" fn notify(dlg: HWND, msg: TASKDIALOG_NOTIFICATIONS, param: WPARAM, _: LPARAM, data: isize) -> HRESULT {
+        // SAFETY: `dlg` ist der offene Dialog, der diese Funktion gerade aufruft.
+        let enable = |on: isize| unsafe { SendMessageW(dlg, TDM_ENABLE_BUTTON.0 as u32, Some(WPARAM(YES as usize)), Some(LPARAM(on))) };
+        match msg {
+            TDN_CREATED => _ = enable(0),
+            TDN_TIMER if param.0 >= LOCK_MS => _ = enable(1),
+            TDN_BUTTON_CLICKED if param.0 == FULL as usize => {
+                // SAFETY: zeigt auf `full` in confirm_ex, das bis nach TaskDialogIndirect lebt.
+                if let Some(f) = unsafe { &*(data as *const Option<&Path>) } {
+                    let _ = crate::open_system(f);
+                }
+                // Der Dialog bleibt offen.
+                return S_FALSE;
+            }
+            _ => {}
         }
-        // SAFETY: zeigt auf `full` in confirm_ex, das bis nach TaskDialogIndirect lebt.
-        if let Some(f) = unsafe { &*(data as *const Option<&Path>) } {
-            let _ = crate::open_system(f);
-        }
-        S_FALSE
+        S_OK
     }
     let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let (title, text, yes, no) = (w(&title), w(&text), w(&yes), w(&no));
@@ -325,7 +336,7 @@ pub(crate) fn confirm_ex<R: Runtime>(app: &AppHandle<R>, title: String, text: St
         cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: parent,
         // Aufgeklappter Bereich im Fussbereich (kleinere Schrift): der Dialog wird weniger hoch.
-        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_POSITION_RELATIVE_TO_WINDOW | if expanded.is_some() { TDF_EXPAND_FOOTER_AREA } else { TASKDIALOG_FLAGS(0) },
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_CALLBACK_TIMER | if expanded.is_some() { TDF_EXPAND_FOOTER_AREA } else { TASKDIALOG_FLAGS(0) },
         pszWindowTitle: PCWSTR(title.as_ptr()),
         pszContent: PCWSTR(text.as_ptr()),
         Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: TD_WARNING_ICON },
@@ -335,7 +346,7 @@ pub(crate) fn confirm_ex<R: Runtime>(app: &AppHandle<R>, title: String, text: St
         pButtons: buttons.as_ptr(),
         cButtons: buttons.len() as u32,
         nDefaultButton: NO,
-        pfCallback: Some(clicked),
+        pfCallback: Some(notify),
         lpCallbackData: &raw const full as isize,
         ..Default::default()
     };
