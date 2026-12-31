@@ -3,7 +3,6 @@
   import { EditorView } from "codemirror";
   import { basicSetup } from "./setup";
   import { expandSelection } from "./expandSel";
-  import { postfix } from "./postfix";
   import { EditorState, Transaction } from "@codemirror/state";
   import { keymap } from "@codemirror/view";
   import { indentWithTab, isolateHistory } from "@codemirror/commands";
@@ -14,12 +13,9 @@
   import { detectIndent, gutterMarks, huge, span } from "$lib/editor.logic";
   import { foldArrows, gitGutter, indentFolding, indentGuides, indentOf, lang, language, lspExt, setGitMarks, theme, wrap } from "./cm";
   import { wordHighlight } from "./wordHighlight";
-  import { bracketColors } from "./bracketColors";
   import { gotoLineKey } from "./gotoline";
   import { findPanel } from "./findpanel";
   import { lens } from "./lens";
-  import { ruler } from "./ruler";
-  import { stickyScroll } from "./sticky";
   import { mention, selectionChanged } from "$lib/ide.svelte";
   import { attach, dismiss, lsp, lspDiagnostics, retry } from "$lib/lsp.svelte";
   import { serverFor } from "$lib/lsp.logic";
@@ -97,17 +93,13 @@
         indentFolding,
         foldArrows,
         wordHighlight,
-        bracketColors,
         lang.of([]),
         lspExt.of([]),
         lintGutter(),
         lens,
-        ruler,
         wrap.of(prefs.wrap ? EditorView.lineWrapping : []),
         // The state outlives this component (snapshots): reach the current one through a DOM event.
         gitGutter((v) => v.dom.dispatchEvent(new CustomEvent("gitdiff", { bubbles: true }))),
-        postfix(path),
-        stickyScroll,
         // Compartments der Erweiterungen (ctx.cm); spaeter angemeldete kommen per appendConfig (siehe cmhost.ts).
         initial(repo, path),
         EditorView.updateListener.of((u) => {

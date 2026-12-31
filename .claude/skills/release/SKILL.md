@@ -23,7 +23,7 @@ git log --oneline $last..HEAD
 
 ```sh
 npm run check
-node --test src/lib/*.test.ts
+node --test src/lib/*.test.ts src/extensions/*/*.test.ts
 (cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test)
 ```
 

@@ -1,11 +1,19 @@
 // Bracket pair colorization as in VS Code: (), [], {} colored by nesting depth, unmatched ones red.
-import { EditorView, Decoration, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { Prec, RangeSetBuilder, StateField, type EditorState } from "@codemirror/state";
-import { language, matchBrackets, StreamLanguage, syntaxTree } from "@codemirror/language";
+import type { EditorView, Decoration, DecorationSet, ViewUpdate } from "@codemirror/view";
+import type { EditorState, Extension, RangeSetBuilder, StateField } from "@codemirror/state";
 import type { SyntaxNode, Tree } from "@lezer/common";
-import { pairBrackets, type Bracket } from "../../brackets.logic.ts";
+import type { CmApi } from "../../lib/plugins/atelier-editor";
+import { pairBrackets, type Bracket } from "./brackets.logic.ts";
 
-const marks = Object.fromEntries(["cm-bracket-0", "cm-bracket-1", "cm-bracket-2", "cm-bracket-bad"].map((c) => [c, Decoration.mark({ class: c })]));
+// CodeMirror comes from the host (ctx.cm): assigned by bracketColors() before anything here runs.
+let language: CmApi["language"]["language"];
+let matchBrackets: CmApi["language"]["matchBrackets"];
+let StreamLanguage: CmApi["language"]["StreamLanguage"];
+let syntaxTree: CmApi["language"]["syntaxTree"];
+let Builder: CmApi["state"]["RangeSetBuilder"];
+let marks: Record<string, Decoration>;
+/** Opens still unclosed, every STEP chars (text mode); sticky scroll needs them too. */
+export let points: StateField<Point[]>;
 
 // Only real bracket tokens of the grammar count, so brackets in strings and comments stay uncolored. Zero-length
 // nodes are brackets the parser inserted during error recovery.
@@ -41,7 +49,7 @@ function unclosed(state: EditorState, tree: Tree, from: number): boolean {
 // Legacy stream modes have no bracket tokens and huge files open without a grammar: there the text is scanned.
 const textMode = (state: EditorState) => {
   const l = state.facet(language);
-  return !l || l instanceof StreamLanguage;
+  return !l || l instanceof (StreamLanguage as unknown as new () => object);
 };
 
 const BRACKET = /[()[\]{}]/g;
@@ -75,17 +83,6 @@ function scan(state: EditorState, from: number, to: number): Bracket[] {
 // Opens still unclosed at every STEP chars, so scrolling and typing rescan only from the nearest point before.
 const STEP = 32768;
 type Point = { pos: number; stack: Bracket[] };
-const points = StateField.define<Point[]>({
-  create: () => [],
-  update(v, tr) {
-    // A stream mode parses on in the background and may retokenize: strings found later change the scan.
-    if (syntaxTree(tr.state) !== syntaxTree(tr.startState) || tr.startState.facet(language) !== tr.state.facet(language)) return [];
-    if (!tr.docChanged) return v;
-    let min = Infinity;
-    tr.changes.iterChangedRanges((from) => (min = Math.min(min, from)));
-    return v.filter((p) => p.pos <= min);
-  },
-});
 
 function opensAt(state: EditorState, pos: number): Bracket[] {
   const pts = state.field(points, false) ?? [];
@@ -128,33 +125,51 @@ export function bracketClasses(state: EditorState, from: number, to: number): [p
 }
 
 function decorate(view: EditorView): DecorationSet {
-  const out = new RangeSetBuilder<Decoration>();
+  const out: RangeSetBuilder<Decoration> = new Builder<Decoration>();
   // Per visible range: folded code in between is never walked.
   for (const { from, to } of view.visibleRanges) for (const [pos, cls] of bracketClasses(view.state, from, to)) out.add(pos, pos + 1, marks[cls]);
   return out.finish();
 }
 
-export const bracketColors = [
-  points,
-  // Above the syntax highlighter (Prec.high): higher precedence marks sit inside, so this color wins over the token's.
-  Prec.highest(
-    ViewPlugin.fromClass(
-      class {
-        decorations: DecorationSet;
-        constructor(view: EditorView) {
-          this.decorations = decorate(view);
-        }
-        update(u: ViewUpdate) {
-          if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) this.decorations = decorate(u.view);
-        }
-      },
-      { decorations: (p) => p.decorations },
+export function bracketColors(cm: CmApi): Extension {
+  const { EditorView, ViewPlugin } = cm.view;
+  const { Prec, StateField } = cm.state;
+  ({ language, matchBrackets, StreamLanguage, syntaxTree } = cm.language);
+  Builder = cm.state.RangeSetBuilder;
+  marks = Object.fromEntries(["cm-bracket-0", "cm-bracket-1", "cm-bracket-2", "cm-bracket-bad"].map((c) => [c, cm.view.Decoration.mark({ class: c })]));
+  points = StateField.define<Point[]>({
+    create: () => [],
+    update(v, tr) {
+      // A stream mode parses on in the background and may retokenize: strings found later change the scan.
+      if (syntaxTree(tr.state) !== syntaxTree(tr.startState) || tr.startState.facet(language) !== tr.state.facet(language)) return [];
+      if (!tr.docChanged) return v;
+      let min = Infinity;
+      tr.changes.iterChangedRanges((from) => (min = Math.min(min, from)));
+      return v.filter((p) => p.pos <= min);
+    },
+  });
+  return [
+    points,
+    // Above the syntax highlighter (Prec.high): higher precedence marks sit inside, so this color wins over the token's.
+    Prec.highest(
+      ViewPlugin.fromClass(
+        class {
+          decorations: DecorationSet;
+          constructor(view: EditorView) {
+            this.decorations = decorate(view);
+          }
+          update(u: ViewUpdate) {
+            if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) this.decorations = decorate(u.view);
+          }
+        },
+        { decorations: (p) => p.decorations },
+      ),
     ),
-  ),
-  EditorView.theme({
-    ".cm-bracket-0": { color: "var(--bracket-1)" },
-    ".cm-bracket-1": { color: "var(--bracket-2)" },
-    ".cm-bracket-2": { color: "var(--bracket-3)" },
-    ".cm-bracket-bad": { color: "var(--destructive)" },
-  }),
-];
+    EditorView.theme({
+      ".cm-bracket-0": { color: "var(--bracket-1)" },
+      ".cm-bracket-1": { color: "var(--bracket-2)" },
+      ".cm-bracket-2": { color: "var(--bracket-3)" },
+      ".cm-bracket-bad": { color: "var(--destructive)" },
+    }),
+  ];
+}

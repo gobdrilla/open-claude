@@ -1,13 +1,21 @@
 // Sticky scroll as in VS Code (editor.stickyScroll): the header lines of the scopes around the top line stay pinned
 // above the text. A scope is a line whose fold range (foldable(), so grammar folds and the indentation fallback) reaches
 // the lines under the pinned stack.
-import type { EditorState, Text } from "@codemirror/state";
-import { EditorView, ViewPlugin, type PluginValue, type ViewUpdate } from "@codemirror/view";
-import { foldNodeProp, foldable, highlightingFor, language, syntaxTree, type Language } from "@codemirror/language";
-import { highlightTree } from "@lezer/highlight";
+import type { EditorState, Extension, Text } from "@codemirror/state";
+import type { EditorView, PluginValue, ViewUpdate } from "@codemirror/view";
+import type { Language } from "@codemirror/language";
 import type { SyntaxNode, Tree } from "@lezer/common";
-import { enclosing, indentParents, sections, stack, type Section } from "$lib/sticky.logic";
-import { bracketClasses } from "./bracketColors";
+import type { CmApi } from "../../lib/plugins/atelier-editor";
+import { enclosing, indentParents, sections, stack, type Section } from "./sticky.logic.ts";
+import { bracketClasses, points } from "./bracketColors.ts";
+
+// CodeMirror comes from the host (ctx.cm): assigned by stickyScroll() before anything here runs.
+let foldNodeProp: CmApi["language"]["foldNodeProp"];
+let foldable: CmApi["language"]["foldable"];
+let highlightingFor: CmApi["language"]["highlightingFor"];
+let language: CmApi["language"]["language"];
+let syntaxTree: CmApi["language"]["syntaxTree"];
+let highlightTree: CmApi["highlight"]["highlightTree"];
 
 const MAX = 5;
 // Longer header lines are clipped by the pane anyway; this keeps a minified line from being highlighted whole.
@@ -317,38 +325,42 @@ class Sticky implements PluginValue {
   };
 }
 
-const plugin = ViewPlugin.fromClass(Sticky, {
-  // Scrolling the cursor or a search match into view keeps it clear of the pinned lines.
-  provide: (p) =>
-    EditorView.scrollMargins.of((v) => {
-      const h = v.plugin(p)?.height;
-      return h ? { top: h } : null;
-    }),
-});
-
-export const stickyScroll = [
-  plugin,
-  EditorView.theme({
-    ".cm-sticky": {
-      position: "absolute",
-      left: 0,
-      zIndex: 210,
-      overflow: "hidden",
-      fontFamily: "var(--font-mono)",
-      backgroundColor: "var(--card)",
-      borderBottom: "1px solid color-mix(in oklch, var(--border) 70%, transparent)",
-      boxShadow: "0 3px 6px -3px color-mix(in oklch, var(--foreground) 22%, transparent)",
-    },
-    ".cm-sticky-line": { position: "relative", cursor: "pointer", whiteSpace: "pre", backgroundColor: "var(--card)" },
-    ".cm-sticky-line:hover": { backgroundImage: "linear-gradient(color-mix(in oklch, var(--primary) 7%, transparent) 0 0)" },
-    ".cm-sticky-num": {
-      position: "absolute",
-      boxSizing: "border-box",
-      padding: "0 8px 0 12px",
-      textAlign: "right",
-      color: "color-mix(in oklch, var(--muted-foreground) 55%, transparent)",
-    },
-    ".cm-sticky-text": { position: "absolute", top: 0, right: 0, overflow: "hidden" },
-    ".cm-sticky-code": { display: "inline-block" },
-  }),
-];
+/** Needs bracketColors(cm) first: the rows take their bracket colors from it. */
+export function stickyScroll(cm: CmApi): Extension {
+  ({ foldNodeProp, foldable, highlightingFor, language, syntaxTree } = cm.language);
+  ({ highlightTree } = cm.highlight);
+  const { EditorView, ViewPlugin } = cm.view;
+  const plugin = ViewPlugin.fromClass(Sticky, {
+    // Scrolling the cursor or a search match into view keeps it clear of the pinned lines.
+    provide: (p) =>
+      EditorView.scrollMargins.of((v) => {
+        const h = v.plugin(p)?.height;
+        return h ? { top: h } : null;
+      }),
+  });
+  const theme = EditorView.theme({
+      ".cm-sticky": {
+        position: "absolute",
+        left: 0,
+        zIndex: 210,
+        overflow: "hidden",
+        fontFamily: "var(--font-mono)",
+        backgroundColor: "var(--card)",
+        borderBottom: "1px solid color-mix(in oklch, var(--border) 70%, transparent)",
+        boxShadow: "0 3px 6px -3px color-mix(in oklch, var(--foreground) 22%, transparent)",
+      },
+      ".cm-sticky-line": { position: "relative", cursor: "pointer", whiteSpace: "pre", backgroundColor: "var(--card)" },
+      ".cm-sticky-line:hover": { backgroundImage: "linear-gradient(color-mix(in oklch, var(--primary) 7%, transparent) 0 0)" },
+      ".cm-sticky-num": {
+        position: "absolute",
+        boxSizing: "border-box",
+        padding: "0 8px 0 12px",
+        textAlign: "right",
+        color: "color-mix(in oklch, var(--muted-foreground) 55%, transparent)",
+      },
+      ".cm-sticky-text": { position: "absolute", top: 0, right: 0, overflow: "hidden" },
+      ".cm-sticky-code": { display: "inline-block" },
+  });
+  // points: without them the rows would rescan from the start while the bracket colors are off.
+  return [points, plugin, theme];
+}

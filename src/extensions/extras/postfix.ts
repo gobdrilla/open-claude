@@ -1,12 +1,12 @@
 // Postfix completion (Rider/IntelliJ): after "expr." the list also offers if, not, var/const, return, foreach/for,
 // null checks and a log line; choosing one replaces "expr.key" with the template around the expression. Added next to
 // the language server's completions (languageData), not instead of them.
-import { EditorState, type Extension } from "@codemirror/state";
-import { snippet, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
-import { syntaxTree } from "@codemirror/language";
-import { fill, postfixAt, postfixLang, postfixes } from "$lib/postfix.logic";
+import type { Extension } from "@codemirror/state";
+import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
+import type { CmApi } from "../../lib/plugins/atelier-editor";
+import { fill, postfixAt, postfixLang, postfixes } from "./postfix.logic.ts";
 
-export function postfix(path: string): Extension {
+export function postfix(cm: CmApi, path: string): Extension {
   const lang = postfixLang(path);
   if (!lang) return [];
   const list = postfixes(lang);
@@ -15,7 +15,7 @@ export function postfix(path: string): Extension {
     const at = postfixAt(line.text.slice(0, ctx.pos - line.from));
     if (!at) return null;
     // Not in strings and comments: "e.g." there is prose, not an expression.
-    const node = syntaxTree(ctx.state).resolveInner(ctx.pos, -1);
+    const node = cm.language.syntaxTree(ctx.state).resolveInner(ctx.pos, -1);
     if (/String|Comment/.test(node.type.name)) return null;
     const exprFrom = ctx.pos - at.key.length - 1 - at.expr.length;
     // Typed two letters of a template: it goes first (above the server's "foreach" keyword); otherwise last, so the
@@ -27,10 +27,10 @@ export function postfix(path: string): Extension {
         detail: p.detail,
         type: "keyword",
         boost: typed && p.key.startsWith(at.key) ? 99 : -99,
-        apply: (view, completion, _from, to) => snippet(fill(p.template, at.expr))(view, completion, exprFrom, to),
+        apply: (view, completion, _from, to) => cm.autocomplete.snippet(fill(p.template, at.expr))(view, completion, exprFrom, to),
       }),
     );
     return { from: ctx.pos - at.key.length, options };
   };
-  return EditorState.languageData.of(() => [{ autocomplete: source }]);
+  return cm.state.EditorState.languageData.of(() => [{ autocomplete: source }]);
 }

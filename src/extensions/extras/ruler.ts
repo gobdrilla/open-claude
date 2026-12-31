@@ -1,11 +1,17 @@
 // Overview ruler as in VS Code: a strip beside the scrollbar with the positions of diagnostics, git changes, search
 // matches and the cursor over the whole document. A click jumps to the mark under it, elsewhere it scrolls there.
-import { EditorView } from "codemirror";
-import { ViewPlugin, type ViewUpdate } from "@codemirror/view";
-import { forEachDiagnostic } from "@codemirror/lint";
-import { getSearchQuery, searchPanelOpen, type SearchQuery } from "@codemirror/search";
-import { gitMarks, type GitMarker } from "./cm";
-import { nearest, runs } from "../../ruler.logic.ts";
+import type { Extension } from "@codemirror/state";
+import type { EditorView, ViewUpdate } from "@codemirror/view";
+import type { SearchQuery } from "@codemirror/search";
+import type { CmApi } from "../../lib/plugins/atelier-editor";
+import { nearest, runs } from "./ruler.logic.ts";
+
+// CodeMirror comes from the host (ctx.cm): assigned by ruler() before anything here runs.
+let scrollIntoView: (typeof EditorView)["scrollIntoView"];
+let forEachDiagnostic: CmApi["lint"]["forEachDiagnostic"];
+let getSearchQuery: CmApi["search"]["getSearchQuery"];
+let searchPanelOpen: CmApi["search"]["searchPanelOpen"];
+let gitChanges: CmApi["gitChanges"];
 
 const WIDTH = 10;
 /** Scroller box in the editor and the document's place in its scroll height. */
@@ -125,13 +131,13 @@ class Ruler {
       targets.push(pos);
     };
     // Git marks span their whole line so neighbouring lines join into one bar.
-    for (let it = state.field(gitMarks, false)?.iter(); it?.value; it.next()) {
-      const b = view.lineBlockAt(it.from);
+    for (const { from, kind } of gitChanges(state)) {
+      const b = view.lineBlockAt(from);
       const top = (b.top + g.off) * scale;
       const bottom = Math.max(top + 2, (b.bottom + g.off) * scale);
-      (marks[(it.value as GitMarker).kind] ??= []).push([top, bottom]);
+      (marks[kind] ??= []).push([top, bottom]);
       ys.push((top + bottom) / 2);
-      targets.push(it.from);
+      targets.push(from);
     }
     forEachDiagnostic(state, (d, from) => add(d.severity === "error" || d.severity === "warning" ? d.severity : "info", from, 3));
     for (const p of this.found) add("search", p, 2);
@@ -165,9 +171,9 @@ class Ruler {
     const y = e.clientY - this.dom.getBoundingClientRect().top;
     const i = nearest(this.ys, y, 4);
     if (i >= 0) {
-      v.dispatch({ selection: { anchor: this.targets[i] }, effects: EditorView.scrollIntoView(this.targets[i], { y: "center" }) });
+      v.dispatch({ selection: { anchor: this.targets[i] }, effects: scrollIntoView(this.targets[i], { y: "center" }) });
       v.focus();
-    } else v.dispatch({ effects: EditorView.scrollIntoView(v.lineBlockAtHeight(y / (g.h / g.total) - g.off).from, { y: "center" }) });
+    } else v.dispatch({ effects: scrollIntoView(v.lineBlockAtHeight(y / (g.h / g.total) - g.off).from, { y: "center" }) });
   };
 
   destroy() {
@@ -176,9 +182,13 @@ class Ruler {
   }
 }
 
-export const ruler = [
-  ViewPlugin.fromClass(Ruler),
-  EditorView.theme({
+export function ruler(cm: CmApi): Extension {
+  const { EditorView, ViewPlugin } = cm.view;
+  ({ scrollIntoView } = EditorView);
+  ({ forEachDiagnostic } = cm.lint);
+  ({ getSearchQuery, searchPanelOpen } = cm.search);
+  ({ gitChanges } = cm);
+  const theme = EditorView.theme({
     // Room for the strip right of the scrollbar, so it never covers text.
     ".cm-scroller": { marginRight: `${WIDTH}px` },
     ".cm-ruler": {
@@ -201,5 +211,6 @@ export const ruler = [
     ".cm-ruler-warning": { backgroundColor: "var(--warning)" },
     ".cm-ruler-info": { backgroundColor: "var(--muted-foreground)" },
     ".cm-ruler-cursor": { left: 0, right: 0, backgroundColor: "color-mix(in oklch, var(--foreground) 55%, transparent)" },
-  }),
-];
+  });
+  return [ViewPlugin.fromClass(Ruler), theme];
+}

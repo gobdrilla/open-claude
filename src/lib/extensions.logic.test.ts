@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parsePluginManifest } from "./plugins/manifest.ts";
 import {
   MAX_LINKS,
   MAX_TEXT,
@@ -94,7 +95,7 @@ test("eingebaute Manifeste sind gültig, Pflichtfelder wie im Schema", () => {
   for (const k of REQUIRED) assert.match(err((m) => delete m[k]), /Manifest ungültig/, k);
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (!e.isDirectory()) continue;
-    const r = parseManifest(readFileSync(join(dir, e.name, "manifest.json"), "utf8"));
+    const r = parsePluginManifest(readFileSync(join(dir, e.name, "manifest.json"), "utf8"));
     assert.ok("manifest" in r, `${e.name}: ${JSON.stringify(r)}`);
     assert.deepEqual(r.warnings, [], e.name);
     assert.equal(r.manifest.id, e.name);

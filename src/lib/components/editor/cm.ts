@@ -319,6 +319,13 @@ export const gitMarks = StateField.define<RangeSet<GutterMarker>>({
   },
 });
 
+/** Die Marken als Positionen (ctx.cm.gitChanges), leer ohne gitGutter. */
+export function gitChanges(state: EditorState): { from: number; kind: GitMark["kind"] }[] {
+  const out: { from: number; kind: GitMark["kind"] }[] = [];
+  for (let it = state.field(gitMarks, false)?.iter(); it?.value; it.next()) out.push({ from: it.from, kind: (it.value as GitMarker).kind });
+  return out;
+}
+
 /** Schmaler Balken neben dem Text: neu gruen, geaendert gelb, darunter geloescht rot. A click on a mark calls show. */
 export const gitGutter = (show: (view: EditorView) => void): Extension => [
   gitMarks,

@@ -1,6 +1,6 @@
 // Controls come only from $lib/atelier-ui: raw elements and old import paths outside the library are errors.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // fileURLToPath, not .pathname: on Windows that is "/C:/…" and join() makes "C:\C:\…".
@@ -28,14 +28,16 @@ for (const f of files(src)) {
   });
 }
 
-// Mitgelieferte Plugins (src/plugins/<id>/) kennen nur die Plugin-API (src/lib/plugins/atelier-editor.d.ts), nie App-Module:
+// Mitgelieferte Plugins (src/extensions/<id>/) kennen nur die Plugin-API (src/lib/plugins/atelier-editor.d.ts), nie App-Module:
 // sonst liefen sie nicht als fertiges Modul aus einem fremden Ordner. Typ-Importe der API und relative Importe im Plugin sind erlaubt.
-const bundled = join(src, "plugins");
-if (existsSync(bundled))
-  for (const f of files(bundled))
-    readFileSync(f, "utf8")
-      .split("\n")
-      .forEach((l, i) => /["']\$(lib|app)\b/.test(l) && bad.push(`${relative(root, f)}:${i + 1}  mitgeliefertes Plugin importiert App-Code (${l.trim()})`));
+const bundled = join(src, "extensions");
+for (const f of files(bundled)) {
+  if (f.endsWith(".test.ts")) continue;
+  const own = join(bundled, relative(bundled, f).split(sep)[0]);
+  // Ueber den ganzen Text: mehrzeilige Importe. `import type` faellt beim Bauen weg.
+  for (const m of readFileSync(f, "utf8").matchAll(/\b(?:(?:import|export)\s+(?!type\b)(?:[^"';]*?\bfrom\s*)?|import\s*\(\s*)["']([^"']+)["']/g))
+    if (/^\$(lib|app)\b/.test(m[1]) || (m[1].startsWith(".") && !join(dirname(f), m[1]).startsWith(own + sep))) bad.push(`${relative(root, f)}  mitgeliefertes Plugin importiert App-Code (${m[1]})`);
+}
 
 if (bad.length) {
   console.error(`atelier-ui: ${bad.length} place(s) bypass the UI library (use a component from $lib/atelier-ui or add one there):`);

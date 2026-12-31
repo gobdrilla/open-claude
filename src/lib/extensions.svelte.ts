@@ -121,14 +121,23 @@ export async function rescan() {
 function entry(key: string, source: Entry["source"], text: string, dir?: string): Entry {
   const r = parsePluginManifest(text);
   if ("error" in r) return { key, source, dir, error: r.error, warnings: [] };
-  // Code liefert nur das Schema plugin:// aus dem Plugin-Ordner; das v1-Verzeichnis bleibt deklarativ.
-  if (source !== "plugin" && r.manifest.main) return { key, source, dir, error: t("Erweiterungen mit Code werden noch nicht unterstützt"), warnings: [] };
-  return { key, source, dir, manifest: r.manifest, warnings: r.warnings };
+  // Code kommt nur aus dem App-Build oder ueber plugin:// aus dem Plugin-Ordner; das v1-Verzeichnis bleibt deklarativ.
+  if (source === "user" && r.manifest.main) return { key, source, dir, error: t("Erweiterungen mit Code werden noch nicht unterstützt"), warnings: [] };
+  return { key, source, dir, manifest: source === "builtin" ? translated(r.manifest) : r.manifest, warnings: r.warnings };
 }
 
-/** Built-ins default to on (Jira stays inert without a URL), user extensions to off until switched on deliberately. */
+/** Mitgelieferte Manifeste sind deutsch wie der Code; t() liefert die uebrigen Sprachen. */
+const translated = (m: Manifest): Manifest => ({
+  ...m,
+  name: t(m.name),
+  description: m.description && t(m.description),
+  contributes: { ...m.contributes, settings: m.contributes.settings.map((s) => ({ ...s, title: t(s.title), description: s.description && t(s.description) })) },
+});
+
+const OFF_BY_DEFAULT = new Set(["extras"]);
+/** Built-ins default to on (Jira stays inert without a URL) unless listed above; user extensions are off until switched on. */
 // Abgesichert ist keine an; die gespeicherten Schalter bleiben.
-export const isOn = (e: Entry) => !safeMode && !!e.manifest && !e.error && (exts.enabled[e.manifest.id] ?? e.source === "builtin");
+export const isOn = (e: Entry) => !safeMode && !!e.manifest && !e.error && (exts.enabled[e.manifest.id] ?? (e.source === "builtin" && !OFF_BY_DEFAULT.has(e.manifest.id)));
 export const active = () => exts.list.filter(isOn).map((e) => e.manifest!);
 
 const save = () => store?.set("extensions", $state.snapshot({ enabled: exts.enabled, settings: exts.settings }));
@@ -228,17 +237,19 @@ export function ignoreRecs() {
 
 /** Installiertes Plugin samt Datenordner entfernen; vorher ausschalten, Rust beendet seine Programme und wartet darauf. */
 export async function removePlugin(folder: string) {
+  // Ein Ordner mit der id einer mitgelieferten war nie an; deren Schalter und Speicher gehoeren ihm nicht.
+  const shadow = exts.list.some((e) => e.source === "builtin" && e.manifest?.id === folder);
   // Erst stoppen: ein laufendes Plugin koennte sonst waehrend des Entfernens Programme starten (Freigabedialog mittendrin).
-  setEnabled(folder, false);
+  if (!shadow) setEnabled(folder, false);
   try {
     await invoke("app_plugin_remove", { id: folder });
   } finally {
     // Auch nach einem Fehler (Ordner halb weg): Schalter und Speicher aufraeumen, die Liste zeigt den Rest.
-    delete exts.enabled[folder];
+    if (!shadow) delete exts.enabled[folder];
     save();
     // shortcut: storage.project liegt im localStorage (Kontingent mit der App geteilt); mit 3.3 in einen Rust-Speicher je Plugin verlegen.
     try {
-      for (const k of Object.keys(localStorage)) if (k.startsWith(`plugin-kv:${folder}:`)) localStorage.removeItem(k);
+      if (!shadow) for (const k of Object.keys(localStorage)) if (k.startsWith(`plugin-kv:${folder}:`)) localStorage.removeItem(k);
     } catch {
       // Ohne localStorage gab es nichts zu loeschen.
     }

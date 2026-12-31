@@ -1,0 +1,19 @@
+{
+  "$schema": "../manifest.schema.json",
+  "manifestVersion": 2,
+  "id": "extras",
+  "name": "Editor-Extras",
+  "version": "1.0.0",
+  "description": "Sticky Scroll, Übersichtsleiste, farbige Klammerpaare und Postfix-Vervollständigung.",
+  "engines": { "atelier": "^2.0.0" },
+  "main": "main.js",
+  "activationEvents": ["onStartup"],
+  "contributes": {
+    "settings": [
+      { "key": "sticky", "type": "boolean", "title": "Sticky Scroll", "description": "Kopfzeilen der umgebenden Blöcke bleiben oben stehen.", "default": true },
+      { "key": "ruler", "type": "boolean", "title": "Übersichtsleiste", "description": "Befunde, Änderungen, Suchtreffer und Cursor neben dem Scrollbalken.", "default": true },
+      { "key": "brackets", "type": "boolean", "title": "Farbige Klammerpaare", "description": "Klammern nach Verschachtelungstiefe färben.", "default": true },
+      { "key": "postfix", "type": "boolean", "title": "Postfix-Vervollständigung", "description": "Nach „ausdruck.“ auch if, var, foreach, return und mehr (TypeScript, JavaScript, Svelte, Vue, C#).", "default": true }
+    ]
+  }
+}

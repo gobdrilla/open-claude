@@ -18,6 +18,7 @@ import { t } from "../i18n.ts";
 import { plugin as cmSlot } from "./cmhost.ts";
 import { docOf } from "./editorapi.ts";
 import { pick, prompt, track } from "./ui.svelte.ts";
+import { gitChanges } from "../components/editor/cm.ts";
 import { stream } from "./stream.ts";
 import type { CmApi, FsApi, InProject, Listen, PreviewApi, ProcessApi, RpcProcess, SpawnOptions, TextProcess, UiApi, Disposable } from "./atelier-editor";
 
@@ -193,6 +194,7 @@ export function cmApi({ alive }: Common, pid: string, own: (undo: () => void) =>
     search: cmSearch,
     highlight: lezerHighlight,
     lspClient: cmLspClient,
+    gitChanges,
     registerExtension(ext) {
       alive();
       const d = own(

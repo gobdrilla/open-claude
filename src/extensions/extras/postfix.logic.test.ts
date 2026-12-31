@@ -28,3 +28,10 @@ test("fill puts the expression in and escapes snippet syntax", () => {
   assert.equal(fill("log($0)", "`${a}`"), "log(`$\\{a}`)");
   assert.ok(postfixes("ts").every((p) => p.template.includes("$0")));
 });
+
+test("postfixAt stays fast on a long word without a key", () => {
+  const t = performance.now();
+  assert.equal(postfixAt("x".repeat(5000)), null);
+  assert.equal(postfixAt("a.".repeat(500) + " "), null);
+  assert.ok(performance.now() - t < 1000);
+});

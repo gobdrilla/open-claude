@@ -215,7 +215,7 @@ npm install
 npm run tauri dev                      # baut vorher ocui-sh mit
 
 npm run check                          # Svelte + TypeScript
-node --test src/lib/*.test.ts          # Frontend-Logik (Node 24, ohne Vitest)
+node --test src/lib/*.test.ts src/extensions/*/*.test.ts          # Frontend-Logik (Node 24, ohne Vitest)
 cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 

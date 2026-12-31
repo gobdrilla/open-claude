@@ -1,5 +1,5 @@
 // Postfix completion as in Rider/IntelliJ: "list.foreach" + Enter becomes a loop over list. Pure parts for node --test;
-// the completion source is components/editor/postfix.ts.
+// the completion source is postfix.ts.
 
 export type PostfixLang = "ts" | "cs";
 export type Postfix = { key: string; detail: string; template: string };
@@ -44,7 +44,8 @@ const TEMPLATES: Record<PostfixLang, Postfix[]> = {
 export const postfixes = (lang: PostfixLang) => TEMPLATES[lang];
 
 // A chain of names, calls without nested parentheses, indexers and member accesses, ending in ".key".
-const EXPR = /((?:[A-Za-z_$][\w$]*|\([^()\n]*\)|\[[^\]\n]*\]|\.(?=[A-Za-z_$(\[]))+)\.([A-Za-z]*)$/;
+// Both lookarounds keep a name in one piece: split anywhere, a long word without ".key" backtracks exponentially.
+const EXPR = /(?<![\w$])((?:[A-Za-z_$][\w$]*(?![\w$])|\([^()\n]*\)|\[[^\]\n]*\]|\.(?=[A-Za-z_$(\[]))+)\.([A-Za-z]*)$/;
 
 /** Expression and typed key before the cursor ("  a.b(1).fo" -> expr "a.b(1)", key "fo"), or null. */
 export function postfixAt(before: string): { expr: string; key: string } | null {

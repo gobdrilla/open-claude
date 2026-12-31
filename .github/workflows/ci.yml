@@ -49,7 +49,7 @@ jobs:
           git config --global user.email "ci@example.com"
 
       - run: npm run check
-      - run: node --test src/lib/*.test.ts
+      - run: node --test src/lib/*.test.ts src/extensions/*/*.test.ts
 
       - name: cargo clippy
         working-directory: src-tauri

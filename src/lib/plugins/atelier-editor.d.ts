@@ -524,7 +524,8 @@ export type DesignToken =
   | "accent" | "accent-foreground" | "destructive" | "destructive-foreground" | "border" | "input" | "ring"
   | "chrome" | "success" | "warning" | "info" | "radius" | "editor" | "code-text"
   | "syn-keyword" | "syn-string" | "syn-comment" | "syn-number" | "syn-type" | "syn-fn"
-  | "syn-prop" | "syn-const" | "syn-regexp" | "syn-meta" | "syn-operator";
+  | "syn-prop" | "syn-const" | "syn-regexp" | "syn-meta" | "syn-operator"
+  | "bracket-1" | "bracket-2" | "bracket-3";
 
 export type ButtonVariant = "default" | "outline" | "ghost" | "destructive";
 export type ButtonSize = "default" | "sm" | "icon-sm";
@@ -576,6 +577,11 @@ export interface CmApi {
   readonly search: typeof cmSearch;
   readonly highlight: typeof lezerHighlight;
   readonly lspClient: typeof cmLspClient;
+  /**
+   * Gegenueber HEAD geaenderte Zeilen, wie sie der Aenderungsbalken des Editors zeigt: Zeilenanfang und Art. Leer ohne git.
+   * Eine neue Liste kommt mit einer Transaktion (Effekte), also in `update` eines ViewPlugins sichtbar.
+   */
+  gitChanges(state: cmState.EditorState): { from: number; kind: "add" | "mod" | "del" }[];
   /**
    * Extension fuer jeden Text-Editor; als Fabrik pro Dokument (null: keine). Liegt in einem eigenen Compartment
    * des Plugins und wird beim Ausschalten entfernt, auch aus gespeicherten Editor-Zustaenden.

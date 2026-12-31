@@ -51,6 +51,8 @@ type Running = {
   /** Aufraeumfunktionen der eingehaengten Panels (je Mount eine). */
   mounts: Set<() => void>;
 };
+/** Code der mitgelieferten Erweiterungen: Teil des App-Builds, jede ein eigener Chunk, geladen erst beim Aktivieren. */
+const BUNDLED = import.meta.glob("/src/extensions/*/main.ts") as Record<string, () => Promise<unknown>>;
 const running = new Map<string, Running>();
 const pending = new Map<string, Promise<Running>>();
 /** Plugins, deren onStartup schon lief: nach einem Fehler nicht endlos neu versuchen. */
@@ -135,7 +137,10 @@ async function start(e: Entry): Promise<Running> {
   try {
     const work = (async () => {
       // ?n: jede Aktivierung bekommt ein frisch ausgewertetes Modul (der Browser kann Module sonst nicht verwerfen).
-      const mod = (await import(/* @vite-ignore */ `${urlOf(e, m.main!)}?n=${++loads}`)) as PluginModule;
+      // Mitgelieferte: main "x.js" ist die Quelle x.ts im Build.
+      const mod = (await (e.source === "builtin"
+        ? BUNDLED[`/src/extensions/${m.id}/${m.main!.replace(/\.js$/, ".ts")}`]()
+        : import(/* @vite-ignore */ `${urlOf(e, m.main!)}?n=${++loads}`))) as PluginModule;
       if (typeof mod.activate !== "function") throw new Error(t("{main} exportiert kein activate", { main: m.main! }));
       r.mod = mod;
       await mod.activate(makeCtx(r, e));
@@ -315,7 +320,8 @@ function sync() {
   for (const k of declared.keys()) if (!wanted.has(k)) unregisterPanel(k);
   for (const [k, area] of wanted) registerPanel(k, area);
   declared = wanted;
-  const ids = list.map((e) => e.manifest!.id);
+  // Rust liest Werkzeuge aus dem Plugin-Ordner: nur installierte, sonst gaelte ein gleichnamiger Ordner als an.
+  const ids = list.filter((e) => e.source === "plugin").map((e) => e.manifest!.id);
   told = told.then(() => invoke("plugin_mcp_on", { ids })).catch((e) => console.error(e));
   // Bekannte Panels haben sich geaendert: offene Layouts parken bzw. holen zurueck (ohne Neustart).
   reconcilePanels();
