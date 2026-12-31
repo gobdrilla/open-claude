@@ -11,6 +11,8 @@ export default {
   "Nächste Datei (→)": "Next file (→)",
   "Nächste Datei": "Next file",
   Schließen: "Close",
+  // ctx.process (plugins/ctxapi.ts)
+  "Beendet: Das Programm liest seine Eingabe nicht, es warten zu viele Daten.": "Stopped: the program is not reading its input, too much data is waiting.",
   // Claude's editor tools (agent.svelte.ts, lsp.svelte.ts)
   "Unbekanntes Tool: {tool}": "Unknown tool: {tool}",
   "Language-Server sind für dieses Projekt nicht erlaubt: der Nutzer muss sie im Editor zulassen.": "Language servers are not allowed for this project: the user has to allow them in the editor.",

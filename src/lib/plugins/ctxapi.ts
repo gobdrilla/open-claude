@@ -22,8 +22,8 @@ import { gitChanges, language, theme } from "../components/editor/cm.ts";
 import { folding } from "../components/editor/folds.ts";
 import { declaredLanguage } from "./declared.ts";
 import { declMatches } from "./edits.ts";
-import { stream } from "./stream.ts";
 import type { CmApi, Doc, FsApi, InProject, Listen, PreviewApi, ProcessApi, RpcProcess, SpawnOptions, TextProcess, UiApi, Disposable } from "./atelier-editor";
+import { sender, stream } from "./stream.ts";
 
 type Common = { alive: () => void; project: (opts?: InProject) => string };
 
@@ -133,7 +133,12 @@ export function processApi({ alive, project }: Common, pid: string, own: (undo: 
       await registerPage(true);
       return start();
     });
-    const kill = () => void invoke("plugin_proc_kill", { id }).catch(() => {});
+    // Ab dem Ende (auch exited: es gibt `d` frei) wird nichts mehr an stdin versucht.
+    let gone = false;
+    const kill = () => {
+      gone = true;
+      void invoke("plugin_proc_kill", { id }).catch(() => {});
+    };
     // Waehrend des Starts ausgeschaltet (z. B. Freigabedialog offen): der Prozess gehoert niemandem mehr.
     try {
       alive();
@@ -142,10 +147,15 @@ export function processApi({ alive, project }: Common, pid: string, own: (undo: 
       throw e;
     }
     const d = own(kill);
-    // Eine Kette: Tauri ordnet parallele invokes nicht, stdin braucht die Reihenfolge.
-    let chain = Promise.resolve();
-    const send = (cmd: string, args: Record<string, unknown>) =>
-      void (chain = chain.then(() => invoke<void>(cmd, { id, ...args })).catch((e) => console.error(`[${pid}]`, e)));
+    const queue = sender(() => gone, (e) => console.error(`[${pid}]`, e));
+    const send = (cmd: string, args: { data?: string }) => {
+      if (gone || queue(args.data?.length ?? 0, () => invoke<void>(cmd, { id, ...args }))) return;
+      // Verwerfen machte z. B. einen Language-Server dauerhaft falsch: lieber beenden und sagen, warum.
+      const why = t("Beendet: Das Programm liest seine Eingabe nicht, es warten zu viele Daten.");
+      console.error(`[${pid}]`, why);
+      err.push(why + "\n");
+      kill();
+    };
     void exited.then(() => d.dispose());
     return {
       onStdout: out.listen,
@@ -166,7 +176,7 @@ export function processApi({ alive, project }: Common, pid: string, own: (undo: 
     },
     async which(name, opts) {
       alive();
-      return invoke<string | null>("plugin_which", { plugin: pid, repo: project(opts), name, dirs: opts?.dirs ?? [] });
+      return invoke<string | null>("plugin_which", { plugin: pid, repo: project(opts), name, dirs: opts?.dirs ?? [], local: opts?.local !== false });
     },
   };
 }

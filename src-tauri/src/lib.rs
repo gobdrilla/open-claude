@@ -524,10 +524,18 @@ fn trash_check(path: String, root: String) -> Result<(), String> {
 
 /// Verschiebt das Repo in den Papierkorb, damit ein Fehlklick wiederherstellbar bleibt.
 #[tauri::command]
-async fn trash_repo(path: String, root: String) -> Result<(), String> {
+async fn trash_repo(app: tauri::AppHandle, path: String, root: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let dir = trashable(&path, &root)?;
-        trash::delete(&dir).map_err(|e| tr!("Löschen fehlgeschlagen: {e}", "Delete failed: {e}"))
+        // Erst sperren, dann beenden: eine Erweiterung, die ihren Prozess sofort neu startet, hielte den Ordner wieder fest.
+        let roots = app.state::<preview::PreviewRoots>();
+        let open = roots.remove(&dir);
+        app.state::<plugin_proc::Procs>().end_project(&dir);
+        let deleted = trash::delete(&dir).map_err(|e| tr!("Löschen fehlgeschlagen: {e}", "Delete failed: {e}"));
+        if deleted.is_err() && open {
+            roots.insert(dir);
+        }
+        deleted
     })
     .await
     .map_err(|e| e.to_string())?

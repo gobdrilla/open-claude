@@ -21,6 +21,15 @@ impl PreviewRoots {
     pub fn has(&self, root: &Path) -> bool {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).contains(root)
     }
+
+    /// Projekt fuer die Dauer des Loeschens sperren (lib.rs trash_repo); true: es war freigegeben.
+    pub fn remove(&self, root: &Path) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(root)
+    }
+
+    pub fn insert(&self, root: PathBuf) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(root);
+    }
 }
 
 /// `on` false: Editor des Projekts geschlossen, das Schema liefert nichts mehr daraus und Plugin-Prozesse darin enden.

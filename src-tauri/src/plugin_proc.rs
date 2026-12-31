@@ -8,10 +8,11 @@
 //! gegen fremden Code ist die Installation selbst (plugins::app_plugin_install fragt ebenfalls nativ).
 
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 
 use serde::{de::DeserializeOwned, Serialize};
@@ -77,6 +78,29 @@ impl Job {
 }
 
 #[cfg(windows)]
+impl Job {
+    /// Alle Prozesse beenden und warten, bis keiner mehr lebt: erst dann sind ihre Dateien und Arbeitsordner frei.
+    fn end_wait(self) {
+        use windows::Win32::System::JobObjects::{JobObjectBasicAccountingInformation, QueryInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION};
+        // SAFETY: eigenes Handle; info lebt waehrend der Aufrufe und hat die angegebene Groesse.
+        unsafe {
+            if TerminateJobObject(self.0, 1).is_err() {
+                return;
+            }
+            for _ in 0..500 {
+                let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+                let size = std::mem::size_of_val(&info) as u32;
+                let asked = QueryInformationJobObject(Some(self.0), JobObjectBasicAccountingInformation, (&raw mut info).cast(), size, None);
+                if asked.is_err() || info.ActiveProcesses == 0 {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
 impl Drop for Job {
     fn drop(&mut self) {
         // Letztes Handle zu: alle Prozesse im Job enden.
@@ -96,6 +120,7 @@ impl Job {
     fn new(_: &std::process::Child) -> Option<Job> {
         None
     }
+    fn end_wait(self) {}
 }
 
 struct Proc {
@@ -105,6 +130,8 @@ struct Proc {
     pid: u32,
     /// None schliesst stdin. Begrenzt (STDIN_QUEUE): liest das Programm nicht, waechst sonst der Speicher ohne Ende.
     tx: mpsc::SyncSender<Option<String>>,
+    /// Bytes in der Warteschlange (STDIN_BYTES): 1024 grosse Nachrichten waeren sonst Gigabytes.
+    queued: Arc<AtomicUsize>,
     /// Von uns beendet: Exit meldet dann null (Vertrag ProcessBase.exited).
     killed: Arc<AtomicBool>,
     job: Option<Job>,
@@ -116,6 +143,16 @@ impl Proc {
         self.killed.store(true, Ordering::Relaxed);
         if self.pid != 0 && self.job.is_none() {
             crate::kill_tree(self.pid);
+        }
+    }
+
+    /// Wie `end`, kehrt aber erst zurueck, wenn der Baum weg ist.
+    fn end_wait(mut self) {
+        let job = self.job.take();
+        self.killed.store(true, Ordering::Relaxed);
+        match job {
+            Some(job) => job.end_wait(),
+            None => self.end(),
         }
     }
 }
@@ -156,6 +193,12 @@ impl Procs {
 
     pub fn kill_project(&self, root: &Path) {
         self.kill_bg(|_, p| p.root == root);
+    }
+
+    /// Blockierend, vor dem Loeschen des Projekts: Windows sperrt Arbeitsordner und offene Dateien lebender Prozesse.
+    /// Auch die von Projekten darin (Submodul, Worktree).
+    pub fn end_project(&self, root: &Path) {
+        self.take(|_, p| p.root.starts_with(root)).into_iter().for_each(Proc::end_wait);
     }
 
     /// Blockierend (Entfernen wartet darauf, sonst halten die Programme Dateien im Plugin-Ordner offen).
@@ -526,15 +569,42 @@ fn cwd_in(repo: &str, data: &Path, cwd: &str) -> Result<PathBuf, String> {
     if dir.is_dir() { Ok(dir) } else { Err(tr!("Arbeitsordner nicht gefunden: {cwd}", "Working folder not found: {cwd}")) }
 }
 
+/// Ein Ordner aus `which`: absolut, "~/..." oder "${env:NAME}/...". None: Variable fehlt (oder ist relativ), der Eintrag entfaellt.
+/// Andere Ersetzungen und ".." sind Fehler. Die Meldung nennt nur die Eingabe, nie einen Wert aus der Umgebung.
+fn expand(dir: &str, home: &Path, env: impl Fn(&str) -> Option<OsString>) -> Result<Option<PathBuf>, String> {
+    const SEP: [char; 2] = ['/', '\\'];
+    let bad = || tr!("Ungültiger Ordner für which: {dir}", "Invalid folder for which: {dir}");
+    if dir.split(SEP).any(|p| p == "..") {
+        return Err(bad());
+    }
+    let (base, rest) = if let Some(rest) = dir.strip_prefix('~') {
+        (Some(home.to_path_buf()), rest)
+    } else if let Some(var) = dir.strip_prefix("${env:") {
+        let (name, rest) = var.split_once('}').ok_or_else(bad)?;
+        if name.is_empty() || name.contains(['$', '{', '=', '/', '\\']) {
+            return Err(bad());
+        }
+        (env(name).map(PathBuf::from), rest)
+    } else if dir.starts_with(['$', '%']) || dir.contains("${") {
+        return Err(bad());
+    } else {
+        return Ok(Some(PathBuf::from(dir)));
+    };
+    if !(rest.is_empty() || rest.starts_with(SEP)) || rest.contains("${") {
+        return Err(bad());
+    }
+    Ok(base.filter(|b| b.is_absolute()).map(|b| b.join(rest.trim_start_matches(SEP))))
+}
+
 /// Programm suchen: node_modules/.bin des Projekts (nur mit Freigabe), dann `dirs` (absolut), dann PATH.
-fn find(root: &Path, name: &str, dirs: &[String], local: bool) -> Option<PathBuf> {
+fn find(root: &Path, name: &str, dirs: &[PathBuf], local: bool) -> Option<PathBuf> {
     if name.is_empty() || name.contains(['/', '\\']) || Path::new(name).is_absolute() {
         return None;
     }
     local
         .then(|| crate::lsp::local_bin(root, root, name, cfg!(windows), Path::is_file))
         .flatten()
-        .or_else(|| dirs.iter().filter(|d| Path::new(d).is_absolute()).find_map(|d| crate::deps::exe_in(Path::new(d), name)))
+        .or_else(|| dirs.iter().filter(|d| d.is_absolute()).find_map(|d| crate::deps::exe_in(d, name)))
         .or_else(|| crate::deps::which(name))
         .map(plain)
 }
@@ -622,7 +692,8 @@ fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, a
     let procs = app.state::<Procs>();
     let (tx, rx) = mpsc::sync_channel::<Option<String>>(STDIN_QUEUE);
     let killed = Arc::new(AtomicBool::new(false));
-    guard(&procs.0).insert(id, Proc { plugin: plugin.into(), root: root.clone(), pid: 0, tx, killed: killed.clone(), job: None });
+    let queued = Arc::new(AtomicUsize::new(0));
+    guard(&procs.0).insert(id, Proc { plugin: plugin.into(), root: root.clone(), pid: 0, tx, queued: queued.clone(), killed: killed.clone(), job: None });
     // Erst eintragen, dann die Seite pruefen: ein reset dazwischen nimmt den Vorbehalt heraus oder hat schon abgemeldet.
     if guard(&procs.1).as_deref() != Some(page) {
         guard(&procs.0).remove(&id);
@@ -638,6 +709,12 @@ fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, a
 
     let mut c = crate::quiet(&prog.to_string_lossy());
     c.args(args).envs(env).current_dir(plain(dir.clone())).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // dotnet-Tools (csharp-ls) suchen die Runtime nur am Standardort; bei ~/.dotnet, %LOCALAPPDATA% oder Homebrew braucht es DOTNET_ROOT.
+    if prog.parent().is_some_and(|d| d.ends_with(".dotnet/tools")) && std::env::var_os("DOTNET_ROOT").is_none() && !env.keys().any(|k| k.eq_ignore_ascii_case("DOTNET_ROOT")) {
+        if let Some(d) = crate::deps::which("dotnet").and_then(|p| p.canonicalize().ok()).and_then(|p| p.parent().map(|d| plain(d.to_path_buf()))) {
+            c.env("DOTNET_ROOT", d);
+        }
+    }
     // Eigene Gruppe: kill_tree trifft auch Kinder.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
@@ -655,7 +732,7 @@ fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, a
         let Some(p) = map.get_mut(&id) else {
             // Zwischen Frage und Start abgebrochen: das Kind gehoert niemandem.
             drop(map);
-            Proc { plugin: plugin.into(), root, pid, tx: mpsc::sync_channel(0).0, killed, job }.end();
+            Proc { plugin: plugin.into(), root, pid, tx: mpsc::sync_channel(0).0, queued, killed, job }.end();
             let _ = child.wait();
             return Err(cancelled());
         };
@@ -673,6 +750,7 @@ fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, a
             if r.and_then(|()| w.flush()).is_err() {
                 return;
             }
+            queued.fetch_sub(m.len(), Ordering::Relaxed);
         }
     });
     let on = Arc::new(on);
@@ -754,16 +832,28 @@ fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, a
     Ok(id)
 }
 
-/// Hoechstens so viele Nachrichten warten auf stdin; danach lehnt send ab, bis das Programm liest.
+/// Hoechstens so viele Nachrichten bzw. Bytes warten auf stdin (eine einzelne groessere geht in die leere Warteschlange);
+/// danach meldet send STDIN_FULL, und ctxapi.ts schickt dieselbe Nachricht spaeter noch einmal.
 const STDIN_QUEUE: usize = 1024;
+const STDIN_BYTES: usize = 64 << 20;
+const STDIN_FULL: &str = "full";
 
 /// Nachricht in die stdin-Warteschlange, ohne zu blockieren (die Commands laufen auf dem Haupt-Thread).
 fn queue(state: &Procs, id: u64, m: Option<String>) -> Result<(), String> {
     let map = guard(&state.0);
     let p = map.get(&id).filter(|p| p.pid != 0).ok_or_else(|| tr!("Prozess läuft nicht", "Process is not running"))?;
-    p.tx.try_send(m).map_err(|e| match e {
-        mpsc::TrySendError::Full(_) => tr!("stdin voll: das Programm liest nicht", "stdin full: the program is not reading"),
-        mpsc::TrySendError::Disconnected(_) => tr!("Prozess läuft nicht", "Process is not running"),
+    let (len, waiting) = (m.as_ref().map_or(0, String::len), p.queued.load(Ordering::Relaxed));
+    if waiting > 0 && waiting + len > STDIN_BYTES {
+        return Err(STDIN_FULL.into());
+    }
+    // Vor dem Senden zaehlen, sonst zieht der Schreib-Thread ab, was noch nicht da ist.
+    p.queued.fetch_add(len, Ordering::Relaxed);
+    p.tx.try_send(m).map_err(|e| {
+        p.queued.fetch_sub(len, Ordering::Relaxed);
+        match e {
+            mpsc::TrySendError::Full(_) => STDIN_FULL.into(),
+            mpsc::TrySendError::Disconnected(_) => tr!("Prozess läuft nicht", "Process is not running"),
+        }
     })
 }
 
@@ -802,15 +892,17 @@ pub async fn plugin_access(app: AppHandle, plugin: String, repo: String) -> Resu
     .await
 }
 
-/// ctx.process.which: node_modules/.bin nur mit erteilter Freigabe (ohne Dialog), dann dirs, dann PATH.
+/// ctx.process.which: node_modules/.bin nur mit erteilter Freigabe (ohne Dialog) und `local`, dann dirs, dann PATH.
 #[tauri::command]
-pub async fn plugin_which(app: AppHandle, plugin: String, repo: String, name: String, dirs: Vec<String>) -> Result<Option<String>, String> {
+pub async fn plugin_which(app: AppHandle, plugin: String, repo: String, name: String, dirs: Vec<String>, local: bool) -> Result<Option<String>, String> {
     crate::git::blocking(move || {
         if !valid_id(&plugin) {
             return Err(tr!("Ungültige Plugin-ID", "Invalid plugin ID"));
         }
         let root = open_project(&app, &repo)?;
-        let local = listed(&load(&grants_file(&app)?), &plugin, &root);
+        let local = local && listed(&load(&grants_file(&app)?), &plugin, &root);
+        let home = crate::skills::home();
+        let dirs = dirs.iter().filter_map(|d| expand(d, &home, |v| std::env::var_os(v)).transpose()).collect::<Result<Vec<_>, _>>()?;
         Ok(find(&root, &name, &dirs, local).map(|p| p.to_string_lossy().into_owned()))
     })
     .await
@@ -919,6 +1011,42 @@ mod tests {
     }
 
     #[test]
+    fn which_ordner() {
+        let home = std::env::temp_dir();
+        let env = |v: &str| match v {
+            "ABS" => Some(home.join("v").into_os_string()),
+            "REL" => Some("rel".into()),
+            _ => None,
+        };
+        let at = |d: &str| expand(d, &home, env);
+        assert_eq!(at("~/.cargo/bin"), Ok(Some(home.join(".cargo/bin"))));
+        assert_eq!(at("${env:ABS}"), Ok(Some(home.join("v").join(""))));
+        assert_eq!(at("${env:ABS}//bin"), Ok(Some(home.join("v").join("bin"))));
+        for gone in ["${env:FEHLT}/bin", "${env:REL}/bin"] {
+            assert_eq!(at(gone), Ok(None), "{gone}");
+        }
+        for bad in ["~user/bin", "$HOME/bin", "${HOME}/bin", "%HOME%/bin", "${env:}/x", "${env:ABS", "${env:ABS}x", "~/${env:ABS}", "~/a/../b", "C:\\a\\..\\b", "/x/${env:ABS}"] {
+            assert!(at(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn stdin_voll() {
+        let procs = Procs::default();
+        let (tx, rx) = mpsc::sync_channel(2);
+        let queued = Arc::new(AtomicUsize::new(0));
+        guard(&procs.0).insert(1, Proc { plugin: "p".into(), root: PathBuf::new(), pid: 1, tx, queued: queued.clone(), killed: Arc::default(), job: None });
+        let send = |n: usize| queue(&procs, 1, Some("x".repeat(n)));
+        assert!(send(STDIN_BYTES + 1).is_ok(), "groesser als die Grenze, aber allein");
+        assert_eq!(send(1), Err(STDIN_FULL.into()));
+        rx.recv().unwrap();
+        queued.store(0, Ordering::Relaxed);
+        assert!(send(1).is_ok() && send(1).is_ok());
+        assert_eq!(send(1), Err(STDIN_FULL.into()), "Anzahl");
+        assert_eq!(queued.load(Ordering::Relaxed), 2, "Abgelehntes zaehlt nicht");
+    }
+
+    #[test]
     fn programm_suche() {
         let t = crate::test_util::Tmp::new("pproc-find");
         let exe = if cfg!(windows) { "tool.cmd" } else { "tool" };
@@ -927,8 +1055,8 @@ mod tests {
             std::fs::write(t.join(d).join(exe), "").unwrap();
         }
         let root = t.join("repo").canonicalize().unwrap();
-        let extra = t.join("extra").to_string_lossy().into_owned();
-        let found = |name: &str, dirs: &[String], local| find(&root, name, dirs, local).map(|p| p.parent().unwrap().file_name().unwrap().to_string_lossy().into_owned());
+        let extra = t.join("extra");
+        let found = |name: &str, dirs: &[PathBuf], local| find(&root, name, dirs, local).map(|p| p.parent().unwrap().file_name().unwrap().to_string_lossy().into_owned());
         assert_eq!(found("tool", &[], true).as_deref(), Some(".bin"));
         // Name mit Endung findet dieselbe Datei.
         assert_eq!(found(exe, &[], true).as_deref(), Some(".bin"));

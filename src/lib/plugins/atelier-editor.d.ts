@@ -525,8 +525,9 @@ export interface ProcessBase extends Disposable {
 /** stdout/stdin als UTF-8-Text in Stuecken (nicht zeilenweise). */
 export interface TextProcess extends ProcessBase {
   readonly onStdout: Listen<string>;
-  /** Reiht ein, in Reihenfolge. Liest das Programm nicht, nimmt die App hoechstens 1024 Nachrichten an (write und send);
-   *  weitere gehen verloren und landen als Fehler in der Konsole. */
+  /** Reiht ein, in Reihenfolge (write und send). Liest das Programm nicht, wartet die App und schickt nichts doppelt und
+   *  laesst nichts aus. Erst ab etwa 128 Mio. wartenden Zeichen beendet sie den Prozess (Grund ueber onStderr). Was beim
+   *  Ende des Prozesses noch wartet, faellt weg. */
   write(text: string): void;
   /** Schliesst stdin (z. B. fuer Programme, die bis EOF lesen). */
   end(): void;
@@ -552,9 +553,12 @@ export interface ProcessApi {
   access(opts?: InProject): Promise<"granted" | "denied" | "unasked">;
   /**
    * Absoluter Pfad eines Programms oder null. Reihenfolge: `node_modules/.bin` des Projekts (nur mit erteilter
-   * Projektfreigabe), dann `dirs` (absolut, z. B. ~/.cargo/bin, GOBIN, ~/.dotnet/tools, LLVM; gibt das Plugin selbst an), dann PATH.
+   * Projektfreigabe; `local: false` laesst es aus), dann `dirs`, dann PATH.
+   * `dirs`: absolut, "~/..." oder "${env:NAME}/...", z. B. "~/.cargo/bin", "${env:GOBIN}", "${env:ProgramFiles}/LLVM/bin".
+   * Fehlt die Variable (oder ist ihr Wert kein absoluter Pfad), entfaellt der Eintrag. Andere Ersetzungen und ".." sind
+   * Fehler. Werte der Umgebung erfaehrt das Plugin nur als Teil eines gefundenen Programmpfads.
    */
-  which(name: string, opts?: InProject & { dirs?: string[] }): Promise<string | null>;
+  which(name: string, opts?: InProject & { dirs?: string[]; local?: boolean }): Promise<string | null>;
 }
 
 // --- ui --------------------------------------------------------------------------------------------------------------
