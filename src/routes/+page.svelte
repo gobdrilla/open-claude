@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { age, clipTitle, cn } from "$lib/utils";
-  import { onMount, tick, untrack } from "svelte";
+  import { cn } from "$lib/utils";
+  import { onMount, untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { getVersion } from "@tauri-apps/api/app";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -8,24 +8,19 @@
   import { homeDir } from "@tauri-apps/api/path";
   import { settings, type Store } from "$lib/settings";
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
-  import { FILES_APP, SHIFT } from "$lib/editor.logic";
   import { relaunch } from "@tauri-apps/plugin-process";
 
-  import { Badge, Button, Command, ConfirmDialog, ContextItem, Dialog, IconButton, Input, Segmented, TextButton, menuContent, menuItem, menuSeparator, menuShortcut } from "$lib/atelier-ui";
-  import FolderIcon from "@lucide/svelte/icons/folder";
+  import { Badge, Button, ConfirmDialog, Dialog, IconButton, Segmented, TextButton, menuContent, menuItem } from "$lib/atelier-ui";
   import { answer, confirm, confirming } from "$lib/confirm.svelte";
   import { pasted } from "$lib/pasteimg.svelte";
-  import RefreshIcon from "@lucide/svelte/icons/refresh-cw";
   import GitBranchIcon from "@lucide/svelte/icons/git-branch";
-  import StarIcon from "@lucide/svelte/icons/star";
   import MinusIcon from "@lucide/svelte/icons/minus";
   import SquareIcon from "@lucide/svelte/icons/square";
   import XIcon from "@lucide/svelte/icons/x";
-  import LayersIcon from "@lucide/svelte/icons/layers";
-  import GroupDialog, { type RepoGroup } from "$lib/components/GroupDialog.svelte";
+  import type { RepoGroup } from "$lib/components/GroupDialog.svelte";
+  import ProjectList, { ROW_VIEWS, isUnity, reveal } from "$lib/components/start/ProjectList.svelte";
   import ClaudeAccountsDialog from "$lib/components/ClaudeAccountsDialog.svelte";
   import ArrowLeftIcon from "@lucide/svelte/icons/arrow-left";
-  import SettingsIcon from "@lucide/svelte/icons/settings";
   import ClaudeSettingsDialog from "$lib/components/ClaudeSettingsDialog.svelte";
   import SettingsDialog from "$lib/components/SettingsDialog.svelte";
   import ThemeEditor from "$lib/components/theme/ThemeEditor.svelte";
@@ -33,10 +28,9 @@
   import { exts, ignoreRecs, initExtensions, loadRecs, pendingRecs } from "$lib/extensions.svelte";
   import { initPlugins, plugins } from "$lib/plugins/host.svelte";
   import PluginDialogs from "$lib/components/editor/PluginDialogs.svelte";
-  import { ContextMenu, DropdownMenu } from "bits-ui";
+  import { DropdownMenu } from "bits-ui";
   import Notice from "$lib/components/Notice.svelte";
   import TerminalIcon from "@lucide/svelte/icons/terminal";
-  import { fuzzy } from "$lib/fuzzy";
   import { clampZoom, zoomKey, zoomStep } from "$lib/zoom";
   import { installDrag, installLinkLock, installZoomGestures, windowOp } from "$lib/shell";
   import { DEPS, checkUpdate, installDeps, installUpdateCheck, loadMissing, updates } from "$lib/updates.svelte";
@@ -48,9 +42,8 @@
   import SessionTabs, { type TabGroupView } from "$lib/components/SessionTabs.svelte";
   import Splitter, { stored } from "$lib/components/Splitter.svelte";
   import GitView from "$lib/components/git/GitView.svelte";
-  import { dropGit } from "$lib/gitstore.svelte";
   import EditorView from "$lib/components/editor/EditorView.svelte";
-  import { drop, isDirty, open as openFile } from "$lib/editor.svelte";
+  import { isDirty, open as openFile } from "$lib/editor.svelte";
   import { claudeTarget, ide, listenIde } from "$lib/ide.svelte";
   import { listenAgent } from "$lib/agent.svelte";
   import { restarter, safeMode } from "$lib/safemode";
@@ -64,70 +57,25 @@
   import CreateDialog from "$lib/components/git/CreateDialog.svelte";
   import RootDialog from "$lib/components/RootDialog.svelte";
   import AccountsDialog from "$lib/components/git/AccountsDialog.svelte";
-  import { git, forge, type Account } from "$lib/git";
-  import { unity, unityBadgeText, type UnityInfo } from "$lib/unity";
-  import UnityCloseDialog from "$lib/components/unity/UnityCloseDialog.svelte";
+  import type { Account } from "$lib/git";
   import ProfilesDialog from "$lib/components/skills/ProfilesDialog.svelte";
   import SkillsDialog from "$lib/components/skills/SkillsDialog.svelte";
-  import { VIEW_OPEN, back, closeSession, endSession, join, launch, launchFree, launchGroup, nav, openEdit, openGit, openSessionTab, startList, switchRepo } from "$lib/nav.svelte";
+  import { VIEW_OPEN, back, closeSession, endSession, join, launch, launchGroup, nav, openEdit, openSessionTab, switchRepo } from "$lib/nav.svelte";
   import { notices } from "$lib/notices.svelte";
-  import { addPath, isFree, projects, rescan, saveCache, scanned, split, togglePin, unlist, type Cache, type Repo } from "$lib/projects.svelte";
-  import { loadSkills, profileName, saveProfiles, setProjectSkills, skillState } from "$lib/projectskills.svelte";
-  import { baseName, forget, installPoll, label, pollTitles, renameSession, restartSession, resumeSession, sessionOf, sessions } from "$lib/sessions.svelte";
-  import SparklesIcon from "@lucide/svelte/icons/sparkles";
+  import { isFree, projects, rescan, split, type Cache } from "$lib/projects.svelte";
+  import { loadSkills, saveProfiles, setProjectSkills, skillState } from "$lib/projectskills.svelte";
+  import { baseName, installPoll, pollTitles, renameSession, restartSession, resumeSession, sessionOf, sessions } from "$lib/sessions.svelte";
   import DownloadIcon from "@lucide/svelte/icons/download";
-  import FolderPlusIcon from "@lucide/svelte/icons/folder-plus";
-  import FolderInputIcon from "@lucide/svelte/icons/folder-input";
-  import PlusIcon from "@lucide/svelte/icons/plus";
   import ChevronDownIcon from "@lucide/svelte/icons/chevron-down";
-  import FolderDownIcon from "@lucide/svelte/icons/folder-down";
   import PackageIcon from "@lucide/svelte/icons/package";
-  import UserPlusIcon from "@lucide/svelte/icons/user-plus";
   import ShareDialog from "$lib/components/ShareDialog.svelte";
   import JoinDialog from "$lib/components/JoinDialog.svelte";
   import { shares } from "$lib/share.svelte";
-  import { LANG, LOCALE, t } from "$lib/i18n";
-  import SessionOverview from "$lib/components/start/SessionOverview.svelte";
-
-  // Farben wie auf GitHub, damit die Sprache ohne Lesen erkennbar ist.
-  const LANG_COLOR: Record<string, string> = {
-    Rust: "#dea584",
-    Go: "#00add8",
-    "C#": "#178600",
-    "F#": "#b845fc",
-    Python: "#3572a5",
-    Java: "#b07219",
-    Kotlin: "#a97bff",
-    PHP: "#4f5d95",
-    Ruby: "#701516",
-    Swift: "#f05138",
-    "C++": "#f34b7d",
-    TypeScript: "#3178c6",
-    JavaScript: "#f1e05a",
-    Unity: "#a4a4a4",
-    Tauri: "#24c8db",
-    Godot: "#478cbf",
-    Unreal: "#a4a4a4",
-    Flutter: "#02569b",
-    "Next.js": "#a4a4a4",
-    Nuxt: "#00dc82",
-    SvelteKit: "#ff3e00",
-    Angular: "#dd0031",
-    Django: "#44b78b",
-  };
-  const isUnity = (repo: Repo) => repo.kind === "Unity";
-  /** Badges: der Projekttyp sagt mehr als die Sprache (Unity statt C#). */
-  // Ohne erkannten Typ ist kind die Hauptsprache: dann weiter alle Sprachen zeigen.
-  const tags = (repo: Repo) => (repo.kind && !repo.langs?.includes(repo.kind) ? [repo.kind] : (repo.langs ?? []));
+  import { LANG, t } from "$lib/i18n";
 
   // raw: die Store-Instanz nicht proxien; null bis onMount geladen hat.
   let store = $state.raw<Store>(null!);
   let home = $state("");
-  let query = $state("");
-  let selected = $state("");
-  // Command always keeps one row selected; show it only once the user navigates, hovers or types.
-  let navigated = $state(false);
-  const showSelected = $derived(navigated || query !== "");
   let help = $state(false);
   let autostart = $state(false);
   let tray = $state(true);
@@ -135,11 +83,9 @@
   let lidAwake = $state(false);
   // Among-Us-Easteregg: rate ist der Faktor auf die Wartezeiten (groesser = seltener).
   let amongUs = $state({ on: true, rate: 1, volume: 1 });
-  let input = $state<HTMLInputElement | null>(null);
+  let list = $state<ReturnType<typeof ProjectList>>();
   // sendToClaude (Kontextmenues "An Claude") schreibt in die Projekt-Sitzung.
   claudeTarget.find = (p) => sessionOf(p)?.id;
-  // Gruppe im Dialog; orig = bisheriger Name (null = neu)
-  let groupEdit = $state<{ orig: string | null; g: RepoGroup } | null>(null);
   const activeSession = $derived(sessions.activeSession);
   $effect(() => {
     const s = activeSession;
@@ -251,64 +197,6 @@
   function saveAmongUs() {
     store.set("amongUs", $state.snapshot(amongUs));
   }
-
-  const hits = $derived.by(() => {
-    const q = query.trim();
-    return projects.repos
-      .map((repo) => {
-        const [dir, name] = split(repo.rel);
-        // Name zaehlt doppelt: wer "backend" tippt, meint das Projekt, nicht den Ordner.
-        const onName = fuzzy(name, q);
-        const onPath = fuzzy(repo.rel, q);
-        // "rust" oder "c#" tippen soll die passenden Projekte zeigen, aber nie vor Namenstreffern.
-        const onLang = q.length > 1 ? fuzzy([repo.kind, ...(repo.langs ?? [])].filter(Boolean).join(" "), q) : null;
-        if (!onName && !onPath && !onLang) return null;
-        return {
-          repo,
-          dir,
-          name,
-          marks: onName?.hits ?? [],
-          score: Math.max(
-            (onName?.score ?? -99) * 2,
-            onPath?.score ?? -99,
-            (onLang?.score ?? -99) - 10,
-          ),
-        };
-      })
-      .filter((m) => m !== null)
-      .sort((a, b) => (q ? b.score - a.score : a.repo.rel.localeCompare(b.repo.rel)));
-  });
-
-  // Only by name: a member match would put the group on top and Enter would launch it instead of the project.
-  const shownGroups = $derived(query.trim() ? projects.repoGroups.filter((g) => fuzzy(g.name, query.trim())) : projects.repoGroups);
-
-  /** Angepinntes zuerst, dann Laufendes, sonst nach Ordner gruppiert — bei Suche eine Liste nach Relevanz. */
-  const groups = $derived.by(() => {
-    // Laufende Sessions oben, sonst bleibt die Reihenfolge (sort ist stabil).
-    const pinned = hits
-      .filter((h) => projects.pins.includes(h.repo.path))
-      .sort((a, b) => +sessions.running.has(b.repo.path) - +sessions.running.has(a.repo.path));
-    const live = hits.filter((h) => !projects.pins.includes(h.repo.path) && sessions.running.has(h.repo.path));
-    const rest = hits.filter((h) => !projects.pins.includes(h.repo.path) && !sessions.running.has(h.repo.path));
-    const head = [
-      ...(pinned.length ? [{ heading: t("Angepinnt"), items: pinned }] : []),
-      ...(live.length ? [{ heading: t("Aktiv"), items: live }] : []),
-    ];
-
-    if (query.trim()) return [...head, { heading: "", items: rest }];
-
-    const by = new Map<string, typeof hits>();
-    for (const h of rest) {
-      // Einzelprojekte liegen ausserhalb des Dev-Ordners, ihr Pfad sagt dort nichts
-      const top = projects.extra.includes(h.repo.path) ? t("Einzeln hinzugefügt") : h.dir.split(/[\\/]/)[0] || t("Direkt im Ordner");
-      (by.get(top) ?? by.set(top, []).get(top)!).push(h);
-    }
-    return [...head, ...[...by].map(([heading, items]) => ({ heading, items }))];
-  });
-
-  const flat = $derived(groups.flatMap((g) => g.items));
-  // Gruppe markiert: kein Projekt, sonst wirkten Strg+P/G/E aufs erste Repo
-  const current = $derived(selected.startsWith("group:") ? undefined : (flat.find((h) => h.repo.path === selected) ?? flat[0]));
 
   // Maximiert-Zustand fuers Icon; aendert sich auch per Doppelklick auf die Titelleiste oder Win+Pfeil.
   let maximized = $state(false);
@@ -440,8 +328,6 @@
     await rescan();
   });
 
-  scanned.done = () => input?.focus();
-
   let setup = $state(false);
   let rootOpen = $state(false);
 
@@ -458,35 +344,7 @@
 
   onMount(() => installPoll(nav, openSessionTab));
 
-  async function saveGroup(orig: string | null, g: RepoGroup) {
-    projects.repoGroups = orig === null ? [...projects.repoGroups, g] : projects.repoGroups.map((x) => (x.name === orig ? g : x));
-    // Laufende Sitzung behaelt ihre Ordner bis zum Neustart, nur der Name zieht mit
-    for (const s of sessions.list) if (orig !== null && s.group === orig) s.group = g.name;
-    groupEdit = null;
-    await store.set("repoGroups", $state.snapshot(projects.repoGroups));
-  }
-
-  async function deleteGroup(name: string) {
-    if (!(await confirm(t("Die Projekte selbst bleiben unverändert."), t("Löschen"), t("Gruppe „{name}“ löschen?", { name })))) return;
-    projects.repoGroups = projects.repoGroups.filter((g) => g.name !== name);
-    await store.set("repoGroups", $state.snapshot(projects.repoGroups));
-  }
-
   type ViewKey = keyof typeof VIEW_OPEN;
-  const ROW_VIEWS = [
-    ["Claude", "term", TerminalIcon, 1],
-    ["Editor", "edit", FileCodeIcon, 2],
-    ["Git", "git", GitBranchIcon, 3],
-  ] as const;
-  // Account-wide usage limits from any session panel (footer of the start page).
-  const LIMIT_NAME: Record<string, string> = { five_hour: "5 h", seven_day: t("Woche") };
-  const limits = $derived(
-    (Object.values(sessions.panels).find((p) => p.limits?.length)?.limits ?? []).flatMap((l) => (LIMIT_NAME[l.kind] ? [[LIMIT_NAME[l.kind], l] as const] : [])),
-  );
-  // Group heads stay below the uppercase section heads (Wartet auf dich / Projekte)
-  const subHead = "[&_[data-command-group-heading]]:text-meta [&_[data-command-group-heading]]:font-normal";
-  // Click/Enter on the start page always opens Claude.
-  const openRepo = (repo: Repo) => launch(repo);
   const views = $derived(
     [
       ["Claude", "term", `Claude (${mod}+1)`, TerminalIcon],
@@ -547,154 +405,6 @@
     return () => void off.then((f) => f());
   });
 
-  /** Nach Klonen/Hinzufuegen neu einlesen und das Projekt markieren. */
-  async function cloned(path: string) {
-    const hit = await addPath(path);
-    if (hit) {
-      query = "";
-      // Der Suchwechsel waehlt per afterTick (Microtasks) den ersten Eintrag, daher danach setzen.
-      await new Promise((r) => setTimeout(r));
-      selected = hit.path;
-    }
-  }
-
-  async function addProject() {
-    const picked = await invoke<string | null>("pick_path", { directory: true, title: t("Projektordner hinzufügen"), defaultPath: projects.root || home });
-    if (typeof picked === "string") await cloned(picked);
-  }
-
-  async function reveal(repo?: Repo) {
-    if (!repo) return;
-    try {
-      await invoke("reveal", { path: repo.path });
-    } catch (e) {
-      notices.notice = String(e);
-    }
-  }
-
-  // ---------- Unity ----------
-
-  // unity_info je Repo nur bei Bedarf holen (nicht beim Scan fuer alle): lazy beim Sichtbarwerden in der Liste.
-  let unityInfo = $state<Record<string, UnityInfo>>({});
-  const unityInfoLoading = new Set<string>();
-
-  async function loadUnityInfo(path: string, force = false) {
-    if (!force && (unityInfo[path] || unityInfoLoading.has(path))) return;
-    unityInfoLoading.add(path);
-    try {
-      unityInfo[path] = await unity.info(path);
-    } catch {
-      // Badge zeigt dann einfach nur "Unity" ohne Status weiter an.
-    }
-    unityInfoLoading.delete(path);
-  }
-
-  /** Feuert `cb` einmalig, wenn das Element in den Sichtbereich der Liste scrollt. */
-  function onVisible(node: Element, cb: () => void) {
-    const io = new IntersectionObserver((entries) => {
-      if (entries[0]?.isIntersecting) {
-        cb();
-        io.disconnect();
-      }
-    });
-    io.observe(node);
-    return { destroy: () => io.disconnect() };
-  }
-
-  async function openUnityEditor(repo: Repo) {
-    try {
-      // Kehrt erst zurueck, wenn der Editor laeuft (bis 180 s).
-      await unity.open(repo.path);
-    } catch (e) {
-      notices.notice = String(e);
-    }
-    await loadUnityInfo(repo.path, true);
-  }
-
-  let unityClosePath = $state<string | null>(null);
-
-  async function setupUnity(repo: Repo) {
-    try {
-      const log = await unity.setup(repo.path);
-      notices.okNotice = log.trim().split("\n").slice(-2).join(" · ") || t("Unity-Support eingerichtet.");
-    } catch (e) {
-      notices.notice = String(e);
-    }
-    await loadUnityInfo(repo.path, true);
-  }
-
-  async function browse(repo: Repo) {
-    try {
-      const remotes = await git.remotes(repo.path);
-      const r = remotes.find((r) => r.name === "origin") ?? remotes[0];
-      const url = r && (await forge.webUrl(r.url));
-      if (!url) throw t("Kein Remote mit Web-Adresse.");
-      await forge.openUrl(url);
-    } catch (e) {
-      notices.notice = String(e);
-    }
-  }
-
-  // Loeschen: vorher zeigen, was nur auf diesem Rechner liegt.
-  let doomed = $state<{ repo: Repo; risks: string[] } | null>(null);
-  let trashing = $state(false);
-
-  async function askTrash(repo: Repo) {
-    const risks: string[] = [];
-    try {
-      const [st, branches, stashes, remotes] = await Promise.all([
-        git.status(repo.path),
-        git.branches(repo.path),
-        git.stashes(repo.path),
-        git.remotes(repo.path),
-      ]);
-      const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
-      if (!remotes.length) risks.push(t("Kein Remote: alles liegt nur hier."));
-      if (st.files.length) risks.push(n(st.files.length, t("nicht committete Änderung"), t("nicht committete Änderungen")));
-      // Nie gepushte Branches zaehlen nur, wenn sie nicht schon in der Basis stecken.
-      const unpushed = branches.filter((b) => !b.remote && (b.ahead > 0 || (!b.upstream && b.unmerged !== 0)));
-      if (remotes.length && unpushed.length)
-        risks.push(t("Nicht gepusht: {list}", { list: unpushed.map((b) => b.name + (b.ahead ? ` (+${b.ahead})` : "")).join(", ") }));
-      if (stashes.length) risks.push(n(stashes.length, "Stash", "Stashes"));
-    } catch (e) {
-      risks.push(t("Status unbekannt: {e}", { e: String(e) }));
-    }
-    doomed = { repo, risks };
-  }
-
-  async function trashRepo() {
-    if (!doomed) return;
-    const { repo } = doomed;
-    trashing = true;
-    try {
-      // Erst pruefen, ob geloescht werden darf: sonst stuerben die Prozesse unten umsonst.
-      await invoke("trash_check", { path: repo.path, root: projects.root });
-      // Laufende Sitzung zuerst beenden, unter Windows sperrt ihr cwd sonst den Ordner (Programme der Erweiterungen beendet trash_repo).
-      for (const s of sessions.list) if (s.repo.path === repo.path) forget(s.id);
-      sessions.list = sessions.list.filter((s) => s.repo.path !== repo.path);
-      await tick();
-      await invoke("trash_repo", { path: repo.path, root: projects.root });
-      // Der Dialog hat das Loeschen schon bestaetigt: Puffer des Projekts ohne zweite Frage verwerfen.
-      drop(repo.path, true);
-      dropGit(repo.path);
-      projects.repos = projects.repos.filter((r) => r.path !== repo.path);
-      if (projects.pins.includes(repo.path)) await togglePin(repo.path);
-      await saveCache();
-      doomed = null;
-    } catch (e) {
-      notices.notice = String(e);
-      doomed = null;
-    }
-    trashing = false;
-  }
-
-  startList.show = async (from) => {
-    if (from && flat.some((h) => h.repo.path === from)) selected = from;
-    navigated = false;
-    await tick();
-    input?.focus();
-  };
-
   // Esc gehoert offenen Dialogen/Menues. Die schliessen schon vor onKey, daher hier vorher nachsehen.
   let overlayOnEsc = false;
   const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"]';
@@ -737,7 +447,7 @@
     e.preventDefault();
     e.stopPropagation();
     // On the start page: the selected project.
-    const repo = nav.view === "list" ? current?.repo : nav.viewRepo;
+    const repo = nav.view === "list" ? list?.selectedRepo() : nav.viewRepo;
     if (files) return void (repo?.path && reveal(repo));
     const v = ROW_VIEWS[n][1];
     if (v !== nav.view && (nav.view === "list" || views.some((o) => o[1] === v))) VIEW_OPEN[v](repo);
@@ -745,8 +455,8 @@
 
   // Alle Dialoge ausser der Hilfe (F1 schaltet sie um)
   const anyDialog = $derived(
-    cloneOpen || createOpen || accountsOpen || shareOpen || joinOpen || claudeOpen || setup || rootOpen || !!doomed || profilesOpen || skillsOpen || !!groupEdit ||
-      claudeAccountsOpen || settingsOpen || !!confirming.q || !!unityClosePath || ide.diffs.length > 0,
+    cloneOpen || createOpen || accountsOpen || shareOpen || joinOpen || claudeOpen || setup || rootOpen || profilesOpen || skillsOpen ||
+      claudeAccountsOpen || settingsOpen || !!confirming.q || !!list?.dialogOpen() || ide.diffs.length > 0,
   );
 
   function onKey(e: KeyboardEvent) {
@@ -776,45 +486,10 @@
     }
     // Esc hat schon ein Dialog oder Menue geschlossen, nicht auch noch das Fenster.
     if (e.key === "Escape" && (overlayOnEsc || e.defaultPrevented)) return;
-    // Ohne Alt: AltGr ist unter Windows Strg+Alt und loest sonst Kuerzel statt Zeichen aus.
-    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
     // Offene Dialoge bekommen ihre Tasten selbst.
     if (help || anyDialog) return;
-
-    // Alt+1..9: n-th hit in its last view. By code: Option+digit on the Mac types a character.
-    const nth = e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code) ? flat[Number(e.code[5]) - 1] : undefined;
-    if (nth) {
-      openRepo(nth.repo);
-    } else if (ctrl && e.key.toLowerCase() === "k") {
-      input?.select();
-    } else if (ctrl && e.key.toLowerCase() === "r") {
-      rescan();
-    } else if (ctrl && e.key.toLowerCase() === "o") {
-      pickRoot();
-    } else if (ctrl && e.key.toLowerCase() === "d") {
-      if (current) togglePin(current.repo.path);
-    } else if (ctrl && e.shiftKey && e.key.toLowerCase() === "n") {
-      createOpen = true;
-    } else if (ctrl && e.key.toLowerCase() === "n") {
-      cloneOpen = true;
-    } else if (ctrl && e.key.toLowerCase() === "t") {
-      launchFree();
-    } else if (e.key === "Escape") {
-      if (query) query = "";
-      else closeWindow(true);
-    } else {
-      return;
-    }
-    e.preventDefault();
+    list?.handleKey(e);
   }
-
-  // Home-Ordner als ~ (alle Plattformen); bis homeDir() da ist, wenigstens das Windows-Muster.
-  const short = $derived.by(() => {
-    if (!projects.root) return t("Kein Dev-Ordner");
-    const h = home.replace(/[\\/]+$/, "");
-    if (h && (projects.root === h || projects.root.startsWith(h + "/") || projects.root.startsWith(h + "\\"))) return "~" + projects.root.slice(h.length);
-    return projects.root.replace(/^[A-Za-z]:[\\/]Users[\\/][^\\/]+/, "~");
-  });
 </script>
 
 <svelte:window onkeydown={onKey} onkeydowncapture={noteCtrl} onkeyup={noteAlt} onblur={() => (altHeld = false)} />
@@ -999,309 +674,20 @@
   {#if sessions.list.length}
     <SessionTabs groups={tabView} active={sessions.active} onopen={openSessionTab} onend={endSession} onrename={renameSession} onreorder={(ids) => (sessions.order = ids)} />
   {/if}
-  <Command.Root
-    data-ui="start"
-    shouldFilter={false}
-    bind:value={selected}
-    loop
-    onkeydown={(e) => {
-      if (/^(Arrow(Up|Down)|Home|End|Page(Up|Down))$/.test(e.key)) navigated = true;
-    }}
-    class="flex-1 rounded-none! bg-transparent p-0 {nav.view !== 'list' ? 'hidden!' : ''}"
-  >
-    <div data-ui="start.toolbar" class="border-border flex items-center gap-2 border-b py-1 pr-2 pl-2">
-      <div class="flex-1 [&_[data-slot=command-input-wrapper]]:p-0">
-        <Command.Input
-          bind:ref={input}
-          bind:value={query}
-          placeholder={t("Projekt suchen")}
-          autofocus
-          class="h-12! text-body!"
-        />
-      </div>
-      <!-- Belongs to the list it reloads, not to the three actions. -->
-      <IconButton size="md" onclick={rescan} label={t("Neu einlesen ({mod}+R)", { mod })}><RefreshIcon class="size-3.5 {projects.scanning ? 'animate-spin' : ''}" /></IconButton>
-      <!-- At most three actions, all labelled except the gear; the rest lives in the + Projekt menu and the settings. -->
-      <div class="flex items-center gap-1.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          class="gap-1.5 {sessions.list.some((s) => isFree(s.repo)) ? 'text-primary' : ''}"
-          onclick={launchFree}
-          title={t("Claude im Home-Ordner starten, ohne Git ({mod}+T)", { mod })}><TerminalIcon class="size-3.5" /> {t("Claude ohne Projekt")}</Button
-        >
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button {...props} size="sm" class="gap-1.5"><PlusIcon class="size-3.5" /> {t("Projekt")} <ChevronDownIcon class="size-3" /></Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" sideOffset={4} class={cn(menuContent, "min-w-56 rounded-lg shadow-lg")}>
-              {#each [
-                [FolderDownIcon, t("Repo klonen …"), `${mod}+N`, () => (cloneOpen = true)],
-                [FolderPlusIcon, t("Neues Repo anlegen …"), `${mod}+${SHIFT}+N`, () => (createOpen = true)],
-                [FolderInputIcon, t("Ordner hinzufügen …"), "", addProject],
-                [UserPlusIcon, t("Sitzung beitreten …"), "", () => (joinOpen = true)],
-                [FolderIcon, t("Dev-Ordner wechseln …"), `${mod}+O`, pickRoot],
-              ] as const as [Icon, label, key, onSelect], i (label)}
-                {#if i === 4}<DropdownMenu.Separator class={menuSeparator} />{/if}
-                <DropdownMenu.Item class={cn(menuItem, "py-1.5")} {onSelect}>
-                  <Icon class="text-muted-foreground size-3.5" />
-                  <span class="flex-1">{label}</span>
-                  {#if key}<kbd class={menuShortcut}>{key}</kbd>{/if}
-                </DropdownMenu.Item>
-              {/each}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
-        <Button variant="ghost" size="icon-sm" class="text-muted-foreground" title={t("Einstellungen")} aria-label={t("Einstellungen")} onclick={() => (settingsOpen = true)}
-          ><SettingsIcon class="size-4" /></Button
-        >
-      </div>
-    </div>
-
-    <!-- Alt held: the selected row shows its Alt+N like the others instead of the view actions. -->
-    <Command.List
-      data-ui="start.list"
-      aria-label={t("Projekte")}
-      class="max-h-none flex-1 overflow-y-auto {showSelected
-        ? ''
-        : '[&_[data-selected]]:bg-transparent! [&_[data-selected]_.row-actions]:hidden! [&_[data-selected]_.row-meta]:flex!'} {altHeld
-        ? '[&_[data-selected]_.row-actions]:hidden! [&_[data-selected]_.row-meta]:flex!'
-        : ''}"
-      onpointermove={() => (navigated = true)}
-      onpointerleave={() => (navigated = false)}
-    >
-      {#if projects.error}
-        <p class="text-destructive px-4 py-6 text-body">{projects.error}</p>
-      {:else if projects.scanning && projects.repos.length === 0}
-        <p class="text-muted-foreground px-4 py-6 text-body">{t("Lese Git-Repos …")}</p>
-      {:else}
-        <Command.Empty class="px-4 py-6 text-left text-body">
-          {projects.repos.length
-            ? t("Kein Projekt passt zu „{q}“.", { q: query.trim() })
-            : projects.root
-              ? t("Hier liegen keine Git-Repos.")
-              : t("Noch keine Projekte: Ordner hinzufügen oder Dev-Ordner wählen ({mod}+O).", { mod })}
-        </Command.Empty>
-        {#if nav.view === "list" && sessions.list.some((s) => sessions.tabs[s.id] === "ask") && !query.trim()}
-          <SessionOverview
-            items={sessions.list.map((s) => ({ id: s.id, name: label(s), state: sessions.tabs[s.id], panel: sessions.panels[s.id] }))}
-            onopen={openSessionTab}
-          />
-          <h2 class="text-muted-foreground text-meta flex gap-1.5 px-3 pt-4 font-semibold tracking-wide uppercase">
-            {t("Projekte")} <span class="font-normal">{projects.repos.length}</span>
-          </h2>
-        {/if}
-        {#if shownGroups.length}
-          <Command.Group heading={t("Gruppen")} class={subHead}>
-            {#each shownGroups as g (g.name)}
-              {@const live = sessions.list.some((s) => s.group === g.name)}
-              {@const members = g.paths.map((p) => split(projects.repos.find((r) => r.path === p)?.rel ?? p)[1]).join(" · ")}
-              <ContextMenu.Root>
-                <ContextMenu.Trigger>
-                  {#snippet child({ props })}
-                    <Command.Item {...props} value={`group:${g.name}`} onSelect={() => launchGroup(g)} class="gap-3 px-3 py-2">
-                      <span class="bg-primary/15 text-primary grid size-6 place-items-center rounded-md"><LayersIcon class="size-3.5" /></span>
-                      <div class="min-w-0 flex-1">
-                        <div class="truncate text-body font-semibold" use:clipTitle={g.name}>{g.name}</div>
-                        <div class="text-muted-foreground truncate text-meta" use:clipTitle={members}>{members}</div>
-                      </div>
-                      {#if live}
-                        <Badge variant="outline" class="text-primary gap-1.5 text-meta">
-                          <span class="size-2 animate-pulse rounded-full bg-current"></span>
-                          {t("läuft")}
-                        </Badge>
-                      {/if}
-                      <Badge variant="outline" class="text-muted-foreground text-meta">{t(g.paths.length === 1 ? "{n} Projekt" : "{n} Projekte", { n: g.paths.length })}</Badge>
-                    </Command.Item>
-                  {/snippet}
-                </ContextMenu.Trigger>
-                <ContextMenu.Portal>
-                  <ContextMenu.Content class={cn(menuContent, "min-w-52 rounded-lg shadow-lg")}>
-                    {@render repoItem(live ? t("Zur Claude-Sitzung") : t("Claude starten"), "", () => launchGroup(g))}
-                    {@render repoItem(t("Bearbeiten …"), "", () => (groupEdit = { orig: g.name, g }))}
-                    <ContextMenu.Separator class={menuSeparator} />
-                    {@render repoItem(t("Gruppe löschen …"), "", () => deleteGroup(g.name), true)}
-                  </ContextMenu.Content>
-                </ContextMenu.Portal>
-              </ContextMenu.Root>
-            {/each}
-          </Command.Group>
-        {/if}
-        {#each groups as group (group.heading)}
-          <Command.Group heading={group.heading || undefined} class={subHead}>
-            {#each group.items as item (item.repo.path)}
-              {@const nr = flat.indexOf(item) + 1}
-              {@const pinned = projects.pins.includes(item.repo.path)}
-              <!-- Rechtsklick waehlt die Zeile mit aus, damit klar ist, wofuer das Menue gilt -->
-              <ContextMenu.Root onOpenChange={(o) => o && (selected = item.repo.path)}>
-                <ContextMenu.Trigger>
-                  {#snippet child({ props })}
-                    <Command.Item
-                      {...props}
-                      value={item.repo.path}
-                      onSelect={() => openRepo(item.repo)}
-                      class="gap-3 px-3 py-2"
-                    >
-                      <IconButton
-                        size="bare"
-                        tone="primary"
-                        active={pinned}
-                        class="-m-1 p-1 {pinned ? '' : 'opacity-50'}"
-                        onpointerdown={(e) => e.stopPropagation()}
-                        onclick={(e) => {
-                          e.stopPropagation();
-                          togglePin(item.repo.path);
-                        }}
-                        label={pinned ? t("Nicht mehr anpinnen") : t("Anpinnen")}
-                        title={undefined}
-                        aria-pressed={pinned}
-                      >
-                        <StarIcon class="size-4 {pinned ? 'fill-current' : ''}" />
-                      </IconButton>
-
-                      <div class="min-w-0 flex-1">
-                        <div class="truncate text-body font-semibold" use:clipTitle={item.name}>
-                          {#each item.name.split("") as ch, i}<span
-                              class={item.marks.includes(i) ? "text-primary" : ""}>{ch}</span
-                            >{/each}
-                        </div>
-                        {#if item.dir}
-                          <div class="text-muted-foreground truncate font-mono text-meta" title={item.dir}>
-                            {item.dir}
-                          </div>
-                        {/if}
-                      </div>
-
-                      {#if sessions.running.has(item.repo.path)}
-                        <Badge variant="outline" class="text-primary gap-1.5 pr-0.5 text-meta">
-                          <span class="size-2 animate-pulse rounded-full bg-current"></span>
-                          {t("läuft")}
-                          <IconButton
-                            size="xs"
-                            tone="danger"
-                            onpointerdown={(e) => e.stopPropagation()}
-                            onclick={(e) => {
-                              e.stopPropagation();
-                              const s = sessionOf(item.repo.path);
-                              if (s) endSession(s.id);
-                            }}
-                            label={t("Sitzung beenden")}><XIcon class="size-3" /></IconButton
-                          >
-                        </Badge>
-                      {/if}
-
-                      {@const prof = profileName(item.repo)}
-                      <!-- Meta gives way to the view actions on hover/keyboard selection -->
-                      <span class="row-meta flex items-center gap-3 group-data-selected/command-item:hidden">
-                        {#if prof}
-                          <Badge variant="outline" class="text-muted-foreground gap-1 text-meta" title={t("Skill-Profil")}>
-                            <SparklesIcon class="size-3" />
-                            {prof}
-                          </Badge>
-                        {/if}
-
-                        {#each tags(item.repo) as lang (lang)}
-                          {#if lang === "Unity"}
-                            {@const uinfo = unityInfo[item.repo.path]}
-                            <span use:onVisible={() => loadUnityInfo(item.repo.path)}>
-                              <Badge variant="outline" class="text-muted-foreground gap-1.5 text-meta">
-                                <span
-                                  class="size-2 rounded-full {uinfo?.editorOpen ? 'bg-success' : ''}"
-                                  style={uinfo?.editorOpen ? "" : `background:${LANG_COLOR.Unity}`}
-                                  title={uinfo ? (uinfo.editorOpen ? t("Editor offen") : t("Editor zu")) : ""}
-                                ></span>
-                                {unityBadgeText(uinfo)}
-                              </Badge>
-                            </span>
-                          {:else}
-                            <Badge variant="outline" class="text-muted-foreground gap-1.5 text-meta">
-                              <span
-                                class="size-2 rounded-full"
-                                style="background:{LANG_COLOR[lang] ?? 'var(--muted-foreground)'}"
-                              ></span>
-                              {lang}
-                            </Badge>
-                          {/if}
-                        {/each}
-
-                        {#if item.repo.branch}
-                          <Badge variant="outline" class="text-muted-foreground gap-1 font-mono text-meta">
-                            <GitBranchIcon class="size-3" />
-                            {item.repo.branch}
-                          </Badge>
-                        {/if}
-                        <!-- Alt+1..9 hint replaces the age only while Alt is held -->
-                        {#if altHeld && nr <= 9}
-                          <kbd class="text-muted-foreground border-border text-meta w-12 rounded border text-center font-mono"
-                            >{mac ? `⌥${nr}` : `Alt+${nr}`}</kbd
-                          >
-                        {:else}
-                          <span class="text-muted-foreground w-12 text-right font-mono text-meta tabular-nums">
-                            {age(item.repo.last_commit)}
-                          </span>
-                        {/if}
-                      </span>
-                      <!-- Only the selected row renders its actions: 3 buttons per row cost ~24k nodes at 300 projects. -->
-                      {#if selected === item.repo.path}
-                      <div class="row-actions -my-1 hidden items-center gap-0.5 group-data-selected/command-item:flex">
-                        {#each ROW_VIEWS as [name, key, Icon, n] (key)}
-                          <Button
-                            variant="ghost"
-                            size="xs"
-                            class="text-ui gap-1.5 {key === 'term' && sessions.running.has(item.repo.path) ? 'text-primary' : ''}"
-                            title="{name} ({mod}+{n})"
-                            onpointerdown={(e) => e.stopPropagation()}
-                            onclick={(e) => {
-                              e.stopPropagation();
-                              VIEW_OPEN[key](item.repo);
-                            }}><Icon class="size-3.5" /> {name}</Button
-                          >
-                        {/each}
-                      </div>
-                      {/if}
-                    </Command.Item>
-                  {/snippet}
-                </ContextMenu.Trigger>
-                <ContextMenu.Portal>
-                  <ContextMenu.Content
-                    class={cn(menuContent, "min-w-52 rounded-lg shadow-lg")}
-                  >
-                    {@render repoItem(sessions.running.has(item.repo.path) ? t("Zur Claude-Sitzung") : t("Claude starten"), `${mod}+1`, () => launch(item.repo))}
-                    {#if sessions.running.has(item.repo.path)}
-                      {@render repoItem(t("Weitere Claude-Sitzung"), "", () => launch(item.repo, true))}
-                    {/if}
-                    {@render repoItem("Editor", `${mod}+2`, () => openEdit(item.repo))}
-                    {@render repoItem(t("Git-Ansicht"), `${mod}+3`, () => openGit(item.repo))}
-                    <ContextMenu.Separator class={menuSeparator} />
-                    {@render repoItem(t("Im {app} zeigen", { app: FILES_APP }), `${mod}+${SHIFT}+E`, () => reveal(item.repo))}
-                    {@render repoItem(t("Im Browser öffnen"), "", () => browse(item.repo))}
-                    {@render repoItem(t("Pfad kopieren"), "", () => navigator.clipboard.writeText(item.repo.path))}
-                    {@render repoItem(pinned ? t("Nicht mehr anpinnen") : t("Anpinnen"), `${mod}+D`, () => togglePin(item.repo.path))}
-                    {@render repoItem(t("Repo-Gruppe erstellen …"), "", () => (groupEdit = { orig: null, g: { name: "", paths: [item.repo.path] } }))}
-                    {#if isUnity(item.repo)}
-                      <ContextMenu.Separator class={menuSeparator} />
-                      {@render repoItem(t("Unity-Editor öffnen"), "", () => openUnityEditor(item.repo))}
-                      {@render repoItem(t("Unity-Editor schließen …"), "", () => (unityClosePath = item.repo.path))}
-                      {@render repoItem(t("Unity-Support einrichten"), "", () => setupUnity(item.repo))}
-                    {/if}
-                    <ContextMenu.Separator class={menuSeparator} />
-                    {#if projects.extra.includes(item.repo.path)}
-                      {@render repoItem(t("Aus der Liste entfernen"), "", () => (dropGit(item.repo.path), unlist(item.repo.path)))}
-                    {:else}
-                      {@render repoItem(t("Vom Gerät löschen …"), "", () => askTrash(item.repo), true)}
-                    {/if}
-                  </ContextMenu.Content>
-                </ContextMenu.Portal>
-              </ContextMenu.Root>
-            {/each}
-          </Command.Group>
-        {/each}
-      {/if}
-    </Command.List>
-  </Command.Root>
+  <ProjectList
+    bind:this={list}
+    {home}
+    {mac}
+    {mod}
+    {altHeld}
+    onclone={() => (cloneOpen = true)}
+    oncreate={() => (createOpen = true)}
+    onjoin={() => (joinOpen = true)}
+    onpickroot={pickRoot}
+    onsettings={() => (settingsOpen = true)}
+    onhelp={() => (help = true)}
+    onclose={() => closeWindow(true)}
+  />
 
   <!-- Alle Terminals bleiben gemountet, sonst stirbt claude beim Zurueckgehen. -->
   <div class="flex min-h-0 flex-1 flex-col {nav.view === 'term' ? '' : 'hidden'}">
@@ -1399,77 +785,9 @@
     </div>
   {/if}
 
-  <!-- Nur Status und Tastenhinweise; Aktionen und Einstellungen sitzen oben in der Suchleiste -->
-  <footer
-    data-ui="start.statusbar"
-    class="bg-chrome border-border text-muted-foreground flex items-center gap-4 border-t px-3.5 py-1.5 text-meta whitespace-nowrap {nav.view !== 'list'
-      ? 'hidden'
-      : ''}"
-  >
-    {#if limits.length}
-      <span class="tabular-nums" title={t("Nutzungslimits des Claude-Kontos")}>
-        Limits {limits.map(([name, l]) => `${name} ${Date.parse(l.resetsAt ?? "") <= Date.now() ? 0 : Math.round(l.percentUsed)} %`).join(" · ")}
-      </span>
-    {/if}
-    <span class="flex-1"></span>
-    <span class="tabular-nums">
-      {flat.length === projects.repos.length ? t("{n} Projekte", { n: projects.repos.length }) : t("{n} von {total}", { n: flat.length, total: projects.repos.length })}
-    </span>
-    <TextButton
-      class="max-w-44 gap-1 font-mono"
-      onclick={pickRoot}
-      title={projects.root ? t("Dev-Ordner wechseln ({mod}+O): {root}", { mod, root: projects.root }) : t("Dev-Ordner wählen ({mod}+O)", { mod })}
-      ><FolderIcon class="size-3 shrink-0" /><span class="truncate">{short}</span></TextButton
-    >
-    <span class="flex items-center gap-1 opacity-70">
-      {#if projects.scanning}{t("Lese ein …")}{:else if projects.fromCache}{t("Stand gespeichert")}{:else if projects.scannedAt}{t("aktualisiert {time}", {
-          time: new Date(projects.scannedAt).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }),
-        })}{/if}
-    </span>
-    <TextButton tone="plain" class="gap-1.5" onclick={() => (help = true)}>
-      {@render kbd("F1")} {t("Hilfe")}
-    </TextButton>
-  </footer>
 </div>
 
-{#snippet repoItem(label: string, key: string, onSelect: () => void, destructive = false)}
-  <ContextMenu.Item
-    class={cn(menuItem, "py-1.5", destructive && "text-destructive")}
-    {onSelect}
-  >
-    <span class="flex-1">{label}</span>
-    {#if key}<kbd class={menuShortcut}>{key}</kbd>{/if}
-  </ContextMenu.Item>
-{/snippet}
-
-{#snippet kbd(key: string)}
-  <kbd class="bg-secondary text-foreground/80 border-border rounded border px-1.5 py-px font-mono text-[10px]">{key}</kbd>
-{/snippet}
-
 <RootDialog open={setup || rootOpen} first={setup} root={projects.root} onchoose={chooseRoot} onclose={() => (rootOpen = false)} />
-
-<Dialog.Root open={doomed !== null} onOpenChange={(o) => !o && !trashing && (doomed = null)}>
-  <Dialog.Content class="sm:max-w-md">
-    <Dialog.Header>
-      <Dialog.Title>{t("„{name}“ vom Gerät löschen?", { name: doomed ? split(doomed.repo.rel)[1] : "" })}</Dialog.Title>
-      <Dialog.Description>
-        {t("Der Ordner wandert in den Papierkorb, auf dem Server bleibt alles. Eine laufende Claude-Sitzung wird beendet.")}
-      </Dialog.Description>
-    </Dialog.Header>
-    <p class="text-muted-foreground truncate font-mono text-meta" title={doomed?.repo.path}>{doomed?.repo.path}</p>
-    {#if doomed?.risks.length}
-      <ul class="bg-destructive/10 text-destructive list-disc rounded-md py-2 pr-3 pl-7 text-ui">
-        {#each doomed.risks as r (r)}<li>{r}</li>{/each}
-      </ul>
-    {/if}
-    <div class="flex justify-end gap-2">
-      <Button variant="ghost" size="sm" disabled={trashing} onclick={() => (doomed = null)}>{t("Abbrechen")}</Button>
-      <Button variant="destructive" size="sm" disabled={trashing} onclick={trashRepo}>
-        {trashing ? t("Lösche …") : t("In den Papierkorb")}
-      </Button>
-    </div>
-  </Dialog.Content>
-</Dialog.Root>
 
 <ThemeEditor />
 
@@ -1503,13 +821,6 @@
 <ClaudeAccountsDialog bind:open={claudeAccountsOpen} running={sessions.list.length} />
 {#if activeSession && !activeSession.guest}<ShareDialog bind:open={shareOpen} id={activeSession.id} cwd={activeSession.repo.path} />{/if}
 <JoinDialog bind:open={joinOpen} onjoin={join} />
-<GroupDialog
-  group={groupEdit?.g ?? null}
-  repos={projects.repos}
-  taken={projects.repoGroups.map((g) => g.name).filter((n) => n !== groupEdit?.orig)}
-  onsave={(g) => saveGroup(groupEdit?.orig ?? null, g)}
-  oncancel={() => (groupEdit = null)}
-/>
 
 {#if activeSession && !activeSession.group && !activeSession.guest && !isFree(activeSession.repo)}
   {@const r = activeSession.repo}
@@ -1522,9 +833,7 @@
     onproject={(ps) => setProjectSkills(r.path, ps)}
   />
 {/if}
-<ProfilesDialog bind:open={profilesOpen} store={skillState.store} repos={projects.repos} repo={current?.repo.path} onsave={saveProfiles} />
-
-<UnityCloseDialog bind:path={unityClosePath} onclosed={(p) => loadUnityInfo(p, true)} />
+<ProfilesDialog bind:open={profilesOpen} store={skillState.store} repos={projects.repos} repo={list?.selectedRepo()?.path} onsave={saveProfiles} />
 
 {#if store}
   <AccountsDialog bind:open={accountsOpen} {store} bind:accounts />
@@ -1534,14 +843,14 @@
   {accounts}
   root={projects.root || home}
   existing={projects.repos.map((r) => r.path)}
-  onclone={cloned}
+  onclone={(path: string) => list!.cloned(path)}
   onaccounts={() => openSub("accounts", "clone")}
 />
 <CreateDialog
   bind:open={createOpen}
   {accounts}
   root={projects.root || home}
-  oncreate={cloned}
+  oncreate={(path: string) => list!.cloned(path)}
   onaccounts={() => openSub("accounts", "create")}
 />
 
