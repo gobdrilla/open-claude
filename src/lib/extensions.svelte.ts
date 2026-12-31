@@ -155,14 +155,14 @@ export function setEnabled(id: string, on: boolean) {
   listChanged();
 }
 
-/** Plugin aus einem Ordner installieren (Rust fragt nativ, prueft und kopiert); neu installierte sind aus. Liefert die id, null bei Abbruch. */
+/** Plugin aus einem Ordner installieren (Rust fragt, prueft und kopiert); neu installierte sind aus. Liefert die id, null bei Abbruch. */
 export async function installPlugin(src: string): Promise<string | null> {
   const id = await invoke<string | null>("app_plugin_install", { src });
   if (id) await rescan();
   return id;
 }
 
-/** Aus Git installieren (Rust klont, fragt nativ, pinnt die SHA); sha optional. Liefert die id, null bei Abbruch. */
+/** Aus Git installieren (Rust klont, fragt, pinnt die SHA); sha optional. Liefert die id, null bei Abbruch. */
 export async function installGit(url: string, ref: string, sha = ""): Promise<string | null> {
   const id = await invoke<string | null>("app_plugin_install_git", { url: url.trim(), gitRef: ref.trim(), sha });
   if (id) await rescan();

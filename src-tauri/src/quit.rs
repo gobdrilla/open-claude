@@ -3,7 +3,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{Emitter, Manager};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 /// Der Editor hat ungespeicherte Aenderungen; das Frontend haelt es aktuell.
 static DIRTY: AtomicBool = AtomicBool::new(false);
@@ -14,7 +13,7 @@ pub fn editor_dirty(dirty: bool) {
 }
 
 /// Quit without asking again: the frontend already asked in its own dialog where Cancel has the focus
-/// (Esc on the start page, +page.svelte closeWindow; "quit-ask" from quit). The native one preselects Quit.
+/// (Esc on the start page, +page.svelte closeWindow; "quit-ask" from quit).
 #[tauri::command]
 pub fn quit_now(app: tauri::AppHandle) {
     app.exit(0);
@@ -44,21 +43,16 @@ pub fn quit(app: &tauri::AppHandle) {
     }
     // Aus dem Tray heraus ist das Fenster versteckt: zeigen, worum es geht.
     crate::reopen(app);
-    // The app's own dialog (+page.svelte, "quit-ask"), it answers with quit_now; native only without a window.
+    // The app's own dialog (+page.svelte, "quit-ask"), it answers with quit_now; its own window (ask.rs) only without it.
     if let Some(w) = app.get_webview_window("main") {
         if w.emit("quit-ask", &lost).is_ok() {
             return;
         }
     }
-    let dialog = app
-        .dialog()
-        .message(lost)
-        .title(tr!("L'Atelier de Claude beenden?", "Quit L'Atelier de Claude?"))
-        .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom(tr!("Beenden", "Quit"), tr!("Abbrechen", "Cancel")));
     let app = app.clone();
-    dialog.show(move |ok| {
-        if ok {
+    let q = crate::ask::Question { title: tr!("L'Atelier de Claude beenden?", "Quit L'Atelier de Claude?"), text: lost, expanded: None, full: None, yes: tr!("Beenden", "Quit"), no: tr!("Abbrechen", "Cancel") };
+    std::thread::spawn(move || {
+        if crate::ask::ask(&app, q) == Ok(true) {
             app.exit(0);
         }
     });

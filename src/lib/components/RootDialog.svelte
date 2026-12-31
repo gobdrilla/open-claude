@@ -1,6 +1,5 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
-  import { open as pickFolder } from "@tauri-apps/plugin-dialog";
   import FolderSearchIcon from "@lucide/svelte/icons/folder-search";
   import FolderInputIcon from "@lucide/svelte/icons/folder-input";
   import { Button, Dialog, FolderField, Row } from "$lib/atelier-ui";
@@ -47,7 +46,7 @@
   });
 
   async function browse() {
-    const picked = await pickFolder({ directory: true, title: t("Ordner wählen"), defaultPath: path || undefined });
+    const picked = await invoke<string | null>("pick_path", { directory: true, title: t("Ordner wählen"), defaultPath: path || undefined });
     if (typeof picked === "string") (path = picked), (mode = "dev");
   }
 

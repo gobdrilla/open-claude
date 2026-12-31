@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
-  import { open as pickFolder } from "@tauri-apps/plugin-dialog";
   import { forge, accountId, type Account, type RepoLang } from "$lib/git";
   import { Button, Checkbox, Dialog, FolderField, Input, Segmented } from "$lib/atelier-ui";
   import LoaderCircleIcon from "@lucide/svelte/icons/loader-circle";
@@ -54,7 +54,7 @@
   });
 
   async function browseDest() {
-    const picked = await pickFolder({ directory: true, title: t("Zielordner wählen"), defaultPath: dest || root });
+    const picked = await invoke<string | null>("pick_path", { directory: true, title: t("Zielordner wählen"), defaultPath: dest || root });
     if (typeof picked !== "string") return;
     dest = picked;
     destTouched = true;

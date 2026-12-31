@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
   import { t } from "$lib/i18n";
   import { age } from "$lib/utils";
   import { Badge, Button, Dialog, FolderField, Input, Row, Segmented, TextButton } from "$lib/atelier-ui";
   import { untrack } from "svelte";
-  import { open as pickFolder } from "@tauri-apps/plugin-dialog";
   import { listen } from "@tauri-apps/api/event";
   import { forge, accountId, type Account, type RemoteRepo, type CloneProgress } from "$lib/git";
   import { fuzzy } from "$lib/fuzzy";
@@ -162,7 +162,7 @@
   }
 
   async function browseDest() {
-    const picked = await pickFolder({ directory: true, title: t("Zielordner wählen"), defaultPath: dest || root });
+    const picked = await invoke<string | null>("pick_path", { directory: true, title: t("Zielordner wählen"), defaultPath: dest || root });
     if (typeof picked !== "string") return;
     dest = picked;
     destTouched = true;

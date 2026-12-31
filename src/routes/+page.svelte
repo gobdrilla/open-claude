@@ -3,10 +3,9 @@
   import { onMount, tick, untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { getVersion } from "@tauri-apps/api/app";
-  import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { homeDir } from "@tauri-apps/api/path";
-  import { open } from "@tauri-apps/plugin-dialog";
   import { load, type Store } from "@tauri-apps/plugin-store";
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { check, type Update } from "@tauri-apps/plugin-updater";
@@ -404,7 +403,16 @@
   // Im macOS-Vollbild sind die Ampeln weg, dann kein Platz dafuer freihalten.
   let fullscreen = $state(false);
   const lights = $derived(mac && !fullscreen);
+  // Eigene Commands statt core:window-Rechte: die naehmen jedes Label, auch das der Sicherheitsfrage (src-tauri/src/ask.rs).
+  const windowOp = (op: string) => invoke("window_op", { op }).catch(() => {});
   onMount(() => {
+    // data-drag: Fenster ziehen, Doppelklick maximiert (Ersatz fuer data-tauri-drag-region).
+    const drag = (e: MouseEvent) => {
+      if (e.button !== 0 || !(e.target as Element).hasAttribute("data-drag")) return;
+      e.preventDefault();
+      windowOp(e.detail === 2 ? "maximize" : "drag");
+    };
+    window.addEventListener("mousedown", drag);
     // Rust messages (errors, tray) in the UI language.
     invoke("set_lang", { lang: LANG }).catch(() => {});
     const win = getCurrentWindow();
@@ -414,14 +422,14 @@
     };
     sync();
     const off = win.onResized(sync);
-    return () => off.then((f) => f());
+    return () => (window.removeEventListener("mousedown", drag), off.then((f) => f()));
   });
 
   // Zoom in Prozent ueber den nativen Webview-Zoom: skaliert alle Ansichten und Dialoge gleich.
   let zoom = $state(100);
   function applyZoom(pct: number) {
     zoom = pct;
-    getCurrentWebview().setZoom(pct / 100).catch(() => {});
+    invoke("window_zoom", { factor: pct / 100 }).catch(() => {});
   }
   function setZoom(dir: number) {
     applyZoom(zoomStep(zoom, dir));
@@ -566,7 +574,7 @@
   async function closeWindow(byKey = false) {
     // Mit Tray nur verstecken; window.close() ginge durch CloseRequested und beendete wie Alt+F4.
     if (tray) return void invoke("hide_window");
-    if (!byKey) return void getCurrentWindow().close();
+    if (!byKey) return void windowOp("close");
     const lost = [sessions.length ? sessionsLost() : "", isDirty() ? t("Ungespeicherte Änderungen im Editor gehen dabei verloren.") : ""].filter(Boolean);
     const message = [t("Esc schließt das Fenster und beendet die App."), ...lost].join(" ");
     if (await confirm(message, t("Beenden"), t("L'Atelier de Claude beenden?"))) await invoke("quit_now");
@@ -822,9 +830,9 @@
         alert ||= (fresh && !seen) || (next === "done" && prev !== "done");
         if (next !== prev) tabs[s.id] = next;
       }
-      if (alert && !focused) win.requestUserAttention(UserAttentionType.Informational).catch(() => {});
+      if (alert && !focused) windowOp("attention");
       const n = sessions.filter((s) => tabs[s.id] === "ask" || tabs[s.id] === "done").length;
-      if (n !== badge) win.setBadgeCount((badge = n) || undefined).catch(() => {});
+      if (n !== badge) invoke("window_badge", { count: (badge = n) || null }).catch(() => {});
     };
     const timer = setInterval(tick, 1500);
     return () => (clearInterval(timer), window.removeEventListener("focus", onFocus));
@@ -1075,7 +1083,7 @@
   }
 
   async function addProject() {
-    const picked = await open({ directory: true, title: t("Projektordner hinzufügen"), defaultPath: root || home });
+    const picked = await invoke<string | null>("pick_path", { directory: true, title: t("Projektordner hinzufügen"), defaultPath: root || home });
     if (typeof picked === "string") await cloned(picked);
   }
 
@@ -1388,12 +1396,12 @@
   data-theme-area="chrome"
   class="bg-chrome border-border flex h-9 items-center border-b {lights ? '' : 'pl-3.5'}"
   style:padding-left={lights ? `${8000 / zoom}px` : undefined}
-  data-tauri-drag-region
+  data-drag
 >
   {#if viewRepo}
     <!-- Global only: navigation, project context, view switcher. View actions live in each view's header. -->
     <!-- Switcher follows right after project and branch; the rest of the bar stays a drag region. -->
-    <div class="flex min-w-0 items-center" data-tauri-drag-region>
+    <div class="flex min-w-0 items-center" data-drag>
     <Button
       variant="quiet"
       size="xs"
@@ -1403,7 +1411,7 @@
       title={t("Zurück zu den Projekten ({mod}+Umschalt+W)", { mod })}><ArrowLeftIcon class="size-3.5" /> <span class={safeMode ? "max-lg:hidden" : "max-sm:hidden"}>{t("Projekte")}</span></Button
     >
     <!-- Bei wenig Platz kuerzt sich zuerst der Pfad, dann der Branch, zuletzt der Name (shrink-Gewichte; kleinere Abstaende lassen Bruchteile eines Pixels uebrig, das zeigt schon „…“). -->
-    <div class="flex min-w-0 items-center gap-2 overflow-hidden" title={viewRepo.path} data-tauri-drag-region>
+    <div class="flex min-w-0 items-center gap-2 overflow-hidden" title={viewRepo.path} data-drag>
       {#if groupRepos.length > 1}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
@@ -1426,22 +1434,22 @@
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       {:else}
-        <span class="text-ui truncate font-semibold" data-tauri-drag-region>
+        <span class="text-ui truncate font-semibold" data-drag>
           {split(viewRepo.rel)[1]}
         </span>
       {/if}
       {#if split(viewRepo.rel)[0]}
         <span
           class="text-muted-foreground text-meta hidden shrink-1000000000000 truncate font-mono sm:block"
-          data-tauri-drag-region
+          data-drag
         >
           {split(viewRepo.rel)[0]}
         </span>
       {/if}
       {#if viewRepo.branch}
-        <Badge variant="outline" class="text-muted-foreground text-meta min-w-0 shrink-1000000 gap-1 font-mono" data-tauri-drag-region>
+        <Badge variant="outline" class="text-muted-foreground text-meta min-w-0 shrink-1000000 gap-1 font-mono" data-drag>
           <GitBranchIcon class="size-3 shrink-0" />
-          <span class="truncate" title={viewRepo.branch} data-tauri-drag-region>{viewRepo.branch}</span>
+          <span class="truncate" title={viewRepo.branch} data-drag>{viewRepo.branch}</span>
         </Badge>
       {/if}
     </div>
@@ -1454,15 +1462,15 @@
       options={views}
       onchange={(v) => v !== view && VIEW_OPEN[v](viewRepo)}
     />
-    <div class="min-w-2 flex-1 self-stretch" data-tauri-drag-region></div>
+    <div class="min-w-2 flex-1 self-stretch" data-drag></div>
   {:else}
     <img
       src="/logo.png"
       alt=""
       class="mr-2 size-4 [image-rendering:pixelated]"
-      data-tauri-drag-region
+      data-drag
     />
-    <span class="text-muted-foreground flex-1 text-ui font-semibold" data-tauri-drag-region>
+    <span class="text-muted-foreground flex-1 text-ui font-semibold" data-drag>
       L'Atelier de Claude
     </span>
   {/if}
@@ -1509,7 +1517,7 @@
       size="window"
       tabindex={-1}
       onmousedown={(e) => e.preventDefault()}
-      onclick={() => getCurrentWindow().minimize()}
+      onclick={() => windowOp("minimize")}
       label={t("Minimieren")}
       title={undefined}><MinusIcon class="size-3.5" /></IconButton
     >
@@ -1517,7 +1525,7 @@
       size="window"
       tabindex={-1}
       onmousedown={(e) => e.preventDefault()}
-      onclick={() => getCurrentWindow().toggleMaximize()}
+      onclick={() => windowOp("maximize")}
       label={maximized ? t("Wiederherstellen") : t("Maximieren")}
       title={undefined}
     >

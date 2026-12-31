@@ -53,6 +53,8 @@ mod share;
 mod extensions;
 // Plugins API v2: Ordner, Installieren, Schema plugin://.
 mod plugins;
+// Sicherheitsfragen im eigenen Fenster (Schema ask://) und Fensterbefehle, die nur das eigene Fenster treffen.
+mod ask;
 // Plugins API v2: Programme starten (ctx.process), Projektfreigaben, Protokoll je Plugin.
 mod plugin_proc;
 // Erweiterungen pruefen und aus einem Ordner entwickeln.
@@ -548,6 +550,10 @@ async fn trash_repo(app: tauri::AppHandle, path: String, root: String) -> Result
 // ponytail: externe Seiten in der Vorschau oeffnen damit im Browser; Frame-Unterscheidung erst wenn noetig
 /// Some(true) = erlauben, Some(false) = verwerfen, None = im System-Browser oeffnen.
 fn nav(url: &tauri::Url, dev: Option<&tauri::Url>) -> Option<bool> {
+    // Nur das Fragefenster selbst laedt ask://.
+    if ask::own(url) {
+        return Some(false);
+    }
     if url.scheme() == "ipc" || url.host_str() == Some("ipc.localhost") {
         return Some(true);
     }
@@ -603,6 +609,7 @@ fn reopen(app: &tauri::AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
     }
+    ask::raise(app);
 }
 
 /// Standardmenue, aber "Beenden" (Cmd+Q) laeuft ueber quit::quit und fragt bei ungespeicherten Aenderungen.
@@ -649,7 +656,10 @@ fn hide(window: &tauri::Window) {
 /// Eigener Schliessen-Knopf und Esc bei Tray an: nur verstecken. Natives Schliessen (Alt+F4) beendet, siehe on_window_event.
 #[tauri::command]
 fn hide_window(window: tauri::Window) {
-    hide(&window);
+    // Eine offene Sicherheitsfrage darf nicht allein auf dem Schirm bleiben.
+    if !ask::is_open() {
+        hide(&window);
+    }
 }
 
 /// Tray-Icon mit Menue. Mit Tray an der einzige Weg, die App wirklich zu beenden.
@@ -816,7 +826,7 @@ pub fn run() {
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
                 webview.state::<plugin_proc::Procs>().reset();
-                plugin_mcp::reset(webview.app_handle());
+                plugin_mcp::reset();
                 ide::drop_asks();
             }
         })
@@ -825,6 +835,9 @@ pub fn run() {
         })
         .register_asynchronous_uri_scheme_protocol("preview", |ctx, req, responder| {
             preview::serve(ctx.app_handle(), req, responder)
+        })
+        .register_asynchronous_uri_scheme_protocol("ask", |ctx, req, responder| {
+            ask::serve(ctx.webview_label(), req, responder)
         })
         .invoke_handler(tauri::generate_handler![
             default_root,
@@ -838,6 +851,11 @@ pub fn run() {
             trash_check,
             set_tray,
             hide_window,
+            ask::pick_path,
+            ask::window_op,
+            ask::window_theme,
+            ask::window_badge,
+            ask::window_zoom,
             deps::deps_missing,
             deps::deps_install,
             pty::pty_open,
@@ -1024,6 +1042,9 @@ pub fn run() {
                 // Laeuft vor den Skripten der Seite (app.html): abgesicherter Modus schon beim ersten Bild.
                 .js_init_script(format!("window.__ATELIER_SAFE__ = {};", safemode::on()))
                 .on_navigation(|w, url| {
+                    if w.label() != "main" {
+                        return ask::own(url);
+                    }
                     nav(url, w.app_handle().config().build.dev_url.as_ref()).unwrap_or_else(|| {
                         let _ = open_link(url.as_str());
                         false
@@ -1061,17 +1082,24 @@ pub fn run() {
                     }
                 });
             }
-            // Windows: WebView2's browser keys off (Ctrl+R/Ctrl+Shift+R/F5 reload, Ctrl+P print, Ctrl+F find, F12 DevTools,
-            // Back/Forward): a desktop app, not a browser. The page still gets the keydown, so the app's own shortcuts work.
-            // Dev builds keep them for reload and DevTools.
-            #[cfg(all(windows, not(debug_assertions)))]
+            // Windows: WebView2's own script dialogs off (dev too): alert/confirm/prompt, reachable through an about:blank iframe,
+            // would open over the security question. Release also turns the browser keys off (Ctrl+R/Ctrl+Shift+R/F5 reload,
+            // Ctrl+P print, Ctrl+F find, F12 DevTools, Back/Forward): a desktop app, not a browser. The page still gets the
+            // keydown, so the app's own shortcuts work. Dev builds keep them for reload and DevTools.
+            #[cfg(windows)]
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.with_webview(|wv| unsafe {
-                    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
-                    use windows::core::Interface;
-                    let settings = wv.controller().CoreWebView2().and_then(|c| c.Settings()).and_then(|s| s.cast::<ICoreWebView2Settings3>());
-                    if let Err(e) = settings.and_then(|s| s.SetAreBrowserAcceleratorKeysEnabled(false)) {
-                        eprintln!("WebView2 browser keys: {e}");
+                    let settings = wv.controller().CoreWebView2().and_then(|c| c.Settings());
+                    if let Err(e) = settings.as_ref().map_err(Clone::clone).and_then(|s| s.SetAreDefaultScriptDialogsEnabled(false)) {
+                        eprintln!("WebView2 script dialogs: {e}");
+                    }
+                    #[cfg(not(debug_assertions))]
+                    {
+                        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+                        use windows::core::Interface;
+                        if let Err(e) = settings.and_then(|s| s.cast::<ICoreWebView2Settings3>()).and_then(|s| s.SetAreBrowserAcceleratorKeysEnabled(false)) {
+                            eprintln!("WebView2 browser keys: {e}");
+                        }
                     }
                 });
             }
@@ -1085,6 +1113,9 @@ pub fn run() {
         // ungespeicherten Aenderungen erst fragen); ins Tray legen dort nur der eigene Knopf und Esc (hide_window).
         // macOS: roter Knopf versteckt bei Tray an, wie dort ueblich; Beenden ueber Cmd+Q oder das Tray-Menue.
         .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return ask::window_event(window, event);
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if cfg!(target_os = "macos") && TRAY.load(Ordering::Relaxed) {

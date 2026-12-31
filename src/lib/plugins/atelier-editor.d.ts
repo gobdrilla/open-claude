@@ -10,9 +10,9 @@
  * - Grenze ehrlich: Plugin-Code teilt sich den JS-Realm mit der App, die pluginId ist nur eine Behauptung. Ein installiertes
  *   Plugin mit `main` kann alles, was die App kann: Dateien schreiben, in Claudes Terminal tippen (also auch Rueckfragen
  *   bestaetigen), Diffs fuer Claude annehmen, die pluginId eines anderen Plugins benutzen. Freigaben und Protokoll schuetzen vor
- *   Versehen und machen sichtbar, wer was startet; die Grenze gegen fremden Code ist die Installation (nativ bestaetigt).
- * - Sicherheitsdialoge (Install, Update, Projektfreigabe, MCP-Freigabe, Theme-CSS) zeigt Rust als nativen OS-Dialog oder in
- *   einem eigenen Fenster ohne Plugins. Die Antwort kommt nie per `invoke` aus dem Haupt-WebView, sonst koennte ein Plugin sie geben.
+ *   Versehen und machen sichtbar, wer was startet; die Grenze gegen fremden Code ist die Installation (in Rust bestaetigt).
+ * - Sicherheitsdialoge (Install, Update, Projektfreigabe, MCP-Freigabe, Theme-CSS) zeigt Rust in einem eigenen Fenster
+ *   ohne Plugins. Die Antwort kommt nie per `invoke` aus dem Haupt-WebView, sonst koennte ein Plugin sie geben.
  * - Alles, was ein Plugin ueber `ctx` anmeldet, liefert ein Disposable und wird beim Ausschalten automatisch entfernt.
  * - Pfade: relativ zum Projekt, mit "/" getrennt, "" ist der Projektordner. `..`, absolute Pfade und `.git` lehnt Rust ab.
  *   Ausnahme: `ctx.plugin.dataDir` und Pfade aus `which` sind absolut.
@@ -193,7 +193,7 @@ export type ActivationEvent = "onStartup" | `onLanguage:${string}`;
 
 /**
  * Manifest v2 (`manifest.json` im Plugin-Ordner). Ohne `main` ist das Plugin rein deklarativ. Jede Installation bestaetigt der User
- * in einem nativen Dialog (Name, ID, Version, Quelle, Code ja/nein, Programme, Werkzeuge fuer Claude).
+ * in einem eigenen Fenster der App (Name, ID, Version, Quelle, Code ja/nein, Programme, Werkzeuge fuer Claude).
  */
 export interface Manifest {
   $schema?: string;

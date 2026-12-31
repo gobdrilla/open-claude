@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Button, ConfirmDialog, Input, SettingRow } from "$lib/atelier-ui";
   import { invoke } from "@tauri-apps/api/core";
-  import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { exts, isOn, rescan, setEnabled } from "$lib/extensions.svelte";
   import { safeMode } from "$lib/safemode";
   import { t } from "$lib/i18n";
@@ -41,7 +40,7 @@
     }
   }
   async function choose() {
-    const file = await pickFile({ title: t("VSIX-Datei wählen"), filters: [{ name: "VSIX", extensions: ["vsix"] }] });
+    const file = await invoke<string | null>("pick_path", { title: t("VSIX-Datei wählen"), filters: [{ name: "VSIX", extensions: ["vsix"] }] });
     if (typeof file === "string") await inspect(file);
   }
   const added = (name: string) => t("„{name}“ importiert. Neue Erweiterungen sind erst aus: oben einschalten.", { name });

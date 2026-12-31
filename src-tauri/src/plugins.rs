@@ -235,7 +235,7 @@ pub(crate) fn installed_manifest<R: Runtime>(app: &AppHandle<R>, id: &str) -> Re
 static SEMVER: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$").unwrap());
 pub(crate) static TOOL: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^[a-z0-9_]{1,16}$").unwrap());
 
-/// Felder, die ein nativer Dialog zeigt, wie manifest.ts begrenzen: Zeilenumbrueche oder Ueberlaenge taeuschten sonst einen
+/// Felder, die die Sicherheitsfrage zeigt, wie manifest.ts begrenzen: Zeilenumbrueche oder Ueberlaenge taeuschten sonst einen
 /// anderen Dialogtext vor. Gilt fuer Installation und Freigabefrage (das Manifest auf der Platte koennte inzwischen anders sein).
 pub(crate) fn check_manifest(m: &Value) -> Result<(), String> {
     let name = m["name"].as_str().unwrap_or_default();
@@ -416,7 +416,7 @@ pub(crate) fn walk(src: &Path, skip_modules: bool, f: &mut Visit) -> Result<(), 
     go(src, Path::new(""), 0, skip_modules, &mut (MAX_BYTES, MAX_FILES), f)
 }
 
-/// Plugin aus einem Ordner installieren (oder aktualisieren): prueft das Manifest, fragt nativ, kopiert nach `plugins/<id>/`.
+/// Plugin aus einem Ordner installieren (oder aktualisieren): prueft das Manifest, fragt nach, kopiert nach `plugins/<id>/`.
 /// Liefert die id, None bei Abbruch. Die Frage stellt der Command selbst: auch ein direkter invoke kommt nicht daran vorbei.
 #[tauri::command]
 pub async fn app_plugin_install(app: AppHandle, src: String) -> Result<Option<String>, String> {
@@ -426,7 +426,7 @@ pub async fn app_plugin_install(app: AppHandle, src: String) -> Result<Option<St
 /// Eine Installation zur Zeit: zwei offene Fragen teilten sich sonst den Staging-Ordner (und der User sieht zwei Dialoge uebereinander).
 pub(crate) static BUSY: Mutex<()> = Mutex::new(());
 
-/// Kern der Installation (blockiert, nie auf dem Haupt-Thread): Ordner `src` pruefen, nativ fragen, kopieren.
+/// Kern der Installation (blockiert, nie auf dem Haupt-Thread): Ordner `src` pruefen, fragen, kopieren.
 pub(crate) fn install_dir(app: &AppHandle, src: &str, origin: Origin) -> Result<Option<String>, String> {
     let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     install_held(app, src, origin)
@@ -472,7 +472,7 @@ pub(crate) fn install_held(app: &AppHandle, src: &str, origin: Origin) -> Result
             && !origin.dev
             && origin.extra.is_empty()
             && (!dst.exists() || (!fresh && moved.is_none() && installed_manifest(app, &id).is_ok_and(|o| declarative(&o))));
-        if !silent && !crate::plugin_proc::confirm_ex(app, title, ask, origin.expanded.clone(), None, yes, tr!("Abbrechen", "Cancel")) {
+        if !silent && !crate::ask::ask(app, crate::ask::Question { title, text: ask, expanded: origin.expanded.clone(), full: None, yes, no: tr!("Abbrechen", "Cancel") })? {
             crate::plugin_proc::log(app, &id, "install-cancel", "", &detail);
             return Ok(None);
         }

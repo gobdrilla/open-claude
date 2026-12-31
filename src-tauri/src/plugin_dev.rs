@@ -1,8 +1,8 @@
 //! Erweiterungen entwickeln: einen Ordner pruefen (dieselben Regeln wie beim Installieren) und "Aus Ordner entwickeln":
-//! einmal nativ bestaetigen, installieren, dann den Ordner beobachten und jede Aenderung ohne weitere Frage uebernehmen.
+//! einmal bestaetigen, installieren, dann den Ordner beobachten und jede Aenderung ohne weitere Frage uebernehmen.
 //!
 //! Ablauf je Aenderung: der Beobachter merkt sich das neue Manifest (`pending`) und meldet "plugin-dev"; die Seite prueft es mit
-//! parsePluginManifest (dieselben Feldregeln wie beim Laden) und ruft app_plugin_dev_apply. Neue Rechte fragt Rust nativ nach.
+//! parsePluginManifest (dieselben Feldregeln wie beim Laden) und ruft app_plugin_dev_apply. Neue Rechte fragt Rust nach.
 //! Die Verbindung lebt nur im Speicher: App-Ende, "Beenden", Entfernen oder eine Installation von woanders loesen sie.
 
 use std::collections::HashMap;
@@ -23,7 +23,7 @@ use crate::plugins::{self, Origin};
 
 struct Link {
     src: PathBuf,
-    /// Manifest, dessen Rechte nativ bestaetigt sind.
+    /// Manifest, dessen Rechte bestaetigt sind.
     confirmed: Value,
     /// Neuer Stand, den die Seite noch pruefen und uebernehmen muss (Manifesttext).
     pending: Option<String>,
@@ -204,7 +204,7 @@ fn watch(app: AppHandle, id: String, src: PathBuf, start: u64, alive: Arc<Atomic
     }
 }
 
-/// "Aus Ordner entwickeln": fragt nativ (mit dem Hinweis auf spaetere Uebernahme), installiert und beobachtet. Liefert die id.
+/// "Aus Ordner entwickeln": fragt (mit dem Hinweis auf spaetere Uebernahme), installiert und beobachtet. Liefert die id.
 #[tauri::command]
 pub async fn app_plugin_dev(app: AppHandle, src: String) -> Result<Option<String>, String> {
     if crate::safemode::on() {
@@ -337,7 +337,7 @@ fn reload(app: &AppHandle, id: &str, text: &str, src: &Path, confirmed: &Value) 
             "Die Erweiterung „{name}“ ({id}), die du gerade entwickelst, verlangt neue Rechte:\n\n{list}\n\nOhne Erlaubnis bleibt der laufende Stand.",
             "The extension “{name}” ({id}) you are developing asks for new permissions:\n\n{list}\n\nWithout permission the running version stays."
         );
-        if !crate::plugin_proc::confirm(app, tr!("Neue Rechte erlauben?", "Allow new permissions?"), ask, tr!("Erlauben", "Allow"), tr!("Nicht erlauben", "Don't allow")) {
+        if !crate::plugin_proc::confirm(app, tr!("Neue Rechte erlauben?", "Allow new permissions?"), ask, tr!("Erlauben", "Allow"), tr!("Nicht erlauben", "Don't allow"))? {
             crate::plugin_proc::log(app, id, "dev-deny", "", "");
             return Err(tr!("Neue Rechte abgelehnt, der bisherige Stand läuft weiter", "New permissions declined, the previous version keeps running"));
         }

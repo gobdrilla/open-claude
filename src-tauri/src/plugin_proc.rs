@@ -3,9 +3,9 @@
 //! Grenze (Modell A): Plugin-Code teilt sich den JS-Realm mit der App, die pluginId eines Aufrufs ist also nur eine Behauptung.
 //! Rust prueft darum nur, was nicht aus JS kommt: das Manifest auf der Platte (`permissions.process`), die Freigabe in den
 //! App-Daten (`plugin-grants.json`) und ob das Projekt einen offenen Editor hat (PreviewRoots). Fehlt die Freigabe, fragt Rust
-//! nativ (der Dialog gehoert nicht zum WebView, seine Antwort kommt nicht per invoke). Das schuetzt vor versehentlicher Nutzung
+//! in einem eigenen Fenster (ask.rs; seine Antwort kommt nicht per invoke). Das schuetzt vor versehentlicher Nutzung
 //! und macht sichtbar, wer was startet (Protokoll); gegen ein boesartiges installiertes Plugin schuetzt es nicht, die Grenze
-//! gegen fremden Code ist die Installation selbst (plugins::app_plugin_install fragt ebenfalls nativ).
+//! gegen fremden Code ist die Installation selbst (plugins::app_plugin_install fragt ebenso).
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
@@ -348,118 +348,16 @@ fn state(grants: &Grants, denials: &Grants, plugin: &str, root: &Path) -> &'stat
     }
 }
 
-/// Nativer Ja/Nein-Dialog, modal zum Hauptfenster. Blockiert: nie auf dem Haupt-Thread aufrufen.
-/// Enter, Leertaste (Fokus startet auf dem Standardknopf), Esc und Schliessen ergeben Nein.
-pub(crate) fn confirm(app: &AppHandle, title: String, text: String, yes: String, no: String) -> bool {
-    confirm_ex(app, title, text, None, None, yes, no)
-}
-
-/// Wie `confirm`, mit aufklappbarem Bereich (Windows: "Details" im TaskDialog) fuer lange Listen. `full`: Textdatei, die ein dritter
-/// Knopf im Texteditor oeffnet, die Frage bleibt dabei offen. Fuer Text beliebiger Laenge: ein aufgeklappter Bereich, der nicht auf
-/// den Bildschirm passt, laesst den TaskDialog auf Hoehe 0 schrumpfen.
-/// Zustimmen geht erst nach LOCK_MS: der Dialog holt sich den Fokus, wer gerade tippt oder klickt, soll nichts freigeben.
-#[cfg(windows)]
-pub(crate) fn confirm_ex<R: Runtime>(app: &AppHandle<R>, title: String, text: String, expanded: Option<String>, full: Option<&Path>, yes: String, no: String) -> bool {
-    use windows::core::{HRESULT, PCWSTR};
-    use windows::Win32::Foundation::{HWND, LPARAM, S_FALSE, S_OK, WPARAM};
-    use windows::Win32::UI::Controls::{
-        TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TASKDIALOG_NOTIFICATIONS, TDF_ALLOW_DIALOG_CANCELLATION, TDF_CALLBACK_TIMER, TDF_EXPAND_FOOTER_AREA,
-        TDF_POSITION_RELATIVE_TO_WINDOW, TDF_SIZE_TO_CONTENT, TDM_ENABLE_BUTTON, TDN_BUTTON_CLICKED, TDN_CREATED, TDN_TIMER, TD_WARNING_ICON,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
-    // Eigener TaskDialog statt rfd: rfd setzt immer den ersten Knopf als Standard, vertauschte Knoepfe machten Esc zum Ja.
-    const YES: i32 = 1000;
-    const NO: i32 = 1001;
-    const FULL: i32 = 1002;
-    const LOCK_MS: usize = 1000;
-    /// `param`: bei TDN_TIMER die Millisekunden seit dem Oeffnen, bei TDN_BUTTON_CLICKED der Knopf. `data` ist der Zeiger auf `full`.
-    unsafe extern "system" fn notify(dlg: HWND, msg: TASKDIALOG_NOTIFICATIONS, param: WPARAM, _: LPARAM, data: isize) -> HRESULT {
-        // SAFETY: `dlg` ist der offene Dialog, der diese Funktion gerade aufruft.
-        let enable = |on: isize| unsafe { SendMessageW(dlg, TDM_ENABLE_BUTTON.0 as u32, Some(WPARAM(YES as usize)), Some(LPARAM(on))) };
-        match msg {
-            TDN_CREATED => _ = enable(0),
-            TDN_TIMER if param.0 >= LOCK_MS => _ = enable(1),
-            TDN_BUTTON_CLICKED if param.0 == FULL as usize => {
-                // SAFETY: zeigt auf `full` in confirm_ex, das bis nach TaskDialogIndirect lebt.
-                if let Some(f) = unsafe { &*(data as *const Option<&Path>) } {
-                    let _ = crate::open_system(f);
-                }
-                // Der Dialog bleibt offen.
-                return S_FALSE;
-            }
-            _ => {}
-        }
-        S_OK
-    }
-    let w = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    let (title, text, yes, no) = (w(&title), w(&text), w(&yes), w(&no));
-    let (more, less) = (w(&tr!("Details", "Details")), w(&tr!("Weniger", "Less")));
-    let expanded = expanded.map(|e| w(&e));
-    let show = w(&show_all());
-    let mut buttons = vec![TASKDIALOG_BUTTON { nButtonID: YES, pszButtonText: PCWSTR(yes.as_ptr()) }, TASKDIALOG_BUTTON { nButtonID: NO, pszButtonText: PCWSTR(no.as_ptr()) }];
-    if full.is_some() {
-        buttons.insert(0, TASKDIALOG_BUTTON { nButtonID: FULL, pszButtonText: PCWSTR(show.as_ptr()) });
-    }
-    let parent = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).unwrap_or(HWND::default());
-    let cfg = TASKDIALOGCONFIG {
-        cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
-        hwndParent: parent,
-        // Aufgeklappter Bereich im Fussbereich (kleinere Schrift): der Dialog wird weniger hoch.
-        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_CALLBACK_TIMER | if expanded.is_some() { TDF_EXPAND_FOOTER_AREA } else { TASKDIALOG_FLAGS(0) },
-        pszWindowTitle: PCWSTR(title.as_ptr()),
-        pszContent: PCWSTR(text.as_ptr()),
-        Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: TD_WARNING_ICON },
-        pszExpandedInformation: expanded.as_ref().map_or(PCWSTR::null(), |e| PCWSTR(e.as_ptr())),
-        pszCollapsedControlText: if expanded.is_some() { PCWSTR(more.as_ptr()) } else { PCWSTR::null() },
-        pszExpandedControlText: if expanded.is_some() { PCWSTR(less.as_ptr()) } else { PCWSTR::null() },
-        pButtons: buttons.as_ptr(),
-        cButtons: buttons.len() as u32,
-        nDefaultButton: NO,
-        pfCallback: Some(notify),
-        lpCallbackData: &raw const full as isize,
-        ..Default::default()
-    };
-    let mut pressed = 0;
-    // SAFETY: alle Zeiger zeigen auf Puffer, die bis nach dem Aufruf leben.
-    unsafe { TaskDialogIndirect(&cfg, Some(&mut pressed), None, None) }.is_ok() && pressed == YES
-}
-
-/// Nativer Ja/Nein-Dialog ueber das Dialog-Plugin (rfd). Esc und Schliessen ergeben Nein.
-// shortcut: macOS/Linux ungeprueft; der Standardknopf (Enter) ist dort der erste, also "yes". Vertauschen geht nicht
-// (das Dialog-Plugin macht aus Esc den Text des zweiten Knopfs). Mit den ersten macOS/Linux-Builds nativ wie unter Windows loesen.
-#[cfg(not(windows))]
-pub(crate) fn confirm_ex<R: Runtime>(app: &AppHandle<R>, title: String, text: String, expanded: Option<String>, full: Option<&Path>, yes: String, no: String) -> bool {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
-    // Ohne aufklappbaren Bereich: die Liste steht unter dem Text.
-    let text = match expanded {
-        Some(e) => format!("{text}\n\n{e}"),
-        None => text,
-    };
-    loop {
-        let buttons = if full.is_some() { MessageDialogButtons::YesNoCancelCustom(yes.clone(), show_all(), no.clone()) } else { MessageDialogButtons::OkCancelCustom(yes.clone(), no.clone()) };
-        let mut d = app.dialog().message(&text).title(&title).kind(MessageDialogKind::Warning).buttons(buttons);
-        if let Some(w) = app.get_webview_window("main") {
-            d = d.parent(&w);
-        }
-        match (d.blocking_show_with_result(), full) {
-            // Oeffnen und dieselbe Frage noch einmal stellen.
-            (MessageDialogResult::Custom(s), Some(f)) if s == show_all() => {
-                let _ = crate::open_system(f);
-            }
-            (r, _) => return matches!(r, MessageDialogResult::Custom(s) if s == yes),
-        }
-    }
-}
-
-fn show_all() -> String {
-    tr!("Alles anzeigen", "Show all")
+/// Ja/Nein-Frage im eigenen Fenster (ask.rs). Ok(false) ist Nein, Err: nicht gezeigt. Blockiert: nie auf dem Haupt-Thread aufrufen.
+pub(crate) fn confirm<R: Runtime>(app: &AppHandle<R>, title: String, text: String, yes: String, no: String) -> Result<bool, String> {
+    crate::ask::ask(app, crate::ask::Question { title, text, expanded: None, full: None, yes, no })
 }
 
 fn cancelled() -> String {
     tr!("Abgebrochen: Editor geschlossen, Erweiterung entfernt oder App neu geladen", "Cancelled: editor closed, extension removed or app reloaded")
 }
 
-/// Freigabe pruefen, sonst nativ fragen; Antwort und Ablehnung landen im Protokoll. `id`: Vorbehalt in Procs; fehlt er nach
+/// Freigabe pruefen, sonst fragen; Antwort und Ablehnung landen im Protokoll. `id`: Vorbehalt in Procs; fehlt er nach
 /// der Frage, wurde waehrenddessen abgebrochen und es gibt keine Freigabe. `again`: trotz frueherer Ablehnung fragen.
 fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &str, id: u64, again: bool) -> Result<(), String> {
     let (name, version) = (m["name"].as_str().unwrap_or(plugin), m["version"].as_str().unwrap_or("?"));
@@ -517,7 +415,7 @@ fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &st
         )
     };
     let forgot = FORGOT.load(Ordering::SeqCst);
-    let ok = confirm(app, title, text, tr!("Erlauben", "Allow"), tr!("Nicht erlauben", "Don't allow"));
+    let ok = confirm(app, title, text, tr!("Erlauben", "Allow"), tr!("Nicht erlauben", "Don't allow"))?;
     if !ok {
         log(app, plugin, "deny", &project, line);
         NOS.fetch_add(1, Ordering::SeqCst);

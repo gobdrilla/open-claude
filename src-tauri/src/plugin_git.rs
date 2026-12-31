@@ -1,5 +1,5 @@
 //! Erweiterungen aus Git (3.4): klonen, auf eine volle Commit-SHA aufloesen, pruefen und ueber den normalen Installationsweg
-//! (plugins::install_dir, nativer Dialog) installieren. Dazu die SHA-Lockdatei `plugins.lock.json`, die Suche nach Updates
+//! (plugins::install_dir, mit Sicherheitsfrage) installieren. Dazu die SHA-Lockdatei `plugins.lock.json`, die Suche nach Updates
 //! (`git ls-remote`), die Aenderungsuebersicht eines Updates, der Unicode-Scan und `.atelier/plugins.json` der Projekte.
 //!
 //! Vertrauensgrenze: URL, Ref, Repo-Inhalt und Commit-Texte sind fremde Daten. Geklont wird nur ueber https, ssh und lokale
@@ -579,7 +579,7 @@ fn delta(co: &Co, old: &str, new: &str) -> Delta {
 }
 
 /// Hauptteil (Version, Rechte, Zahlen, Unicode) und aufklappbarer Bereich (Commit-Titel, Dateien) des Update-Dialogs. Die Listen
-/// sind kurz: der TaskDialog scrollt nicht, ein langer Bereich schoebe die Knoepfe aus dem Bild.
+/// sind kurz: die Frage soll sich auf einen Blick lesen lassen.
 fn update_texts(old: &str, new: &str, perms: &[String], d: &Delta, scan: &str) -> (String, String) {
     const SHOW: usize = 3;
     let count = |c: char| d.files.as_ref().map_or(0, |f| f.iter().filter(|(s, _)| *s == c).count());
@@ -633,7 +633,7 @@ fn source_of(url: &str) -> String {
 }
 
 /// Aus Git installieren. `sha` (optional, 7–40 Hex) pinnt genau diesen Commit; sonst gilt der Ref (leer = Standardzweig).
-/// Liefert die id, None bei Abbruch im nativen Dialog.
+/// Liefert die id, None bei Abbruch der Frage.
 #[tauri::command]
 pub async fn app_plugin_install_git(app: AppHandle, url: String, git_ref: String, sha: String) -> Result<Option<String>, String> {
     blocking(move || {
@@ -654,7 +654,7 @@ pub async fn app_plugin_install_git(app: AppHandle, url: String, git_ref: String
     .await
 }
 
-/// Update eines Git-Plugins auf den aktuellen Stand seines Refs, mit Aenderungsuebersicht im nativen Dialog.
+/// Update eines Git-Plugins auf den aktuellen Stand seines Refs, mit Aenderungsuebersicht in der Frage.
 #[tauri::command]
 pub async fn app_plugin_update_git(app: AppHandle, id: String) -> Result<Option<String>, String> {
     if !valid_id(&id) {

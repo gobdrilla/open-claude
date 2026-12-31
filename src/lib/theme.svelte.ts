@@ -1,4 +1,5 @@
 // Hell/Dunkel/System. Wahl in localStorage, weil app.html sie vor dem ersten Paint braucht.
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, type Theme } from "@tauri-apps/api/window";
 
 export type Mode = "system" | "light" | "dark";
@@ -30,16 +31,19 @@ function apply() {
 // Solange wir selbst umschalten, meldet matchMedia Zwischenstaende (setTheme(null) = hell).
 let syncing = 0;
 
+// Eigener Command statt core:window:allow-set-theme (ask.rs).
+const setTheme = (theme: Theme | null) => invoke("window_theme", { theme });
+
 async function syncWindow(m: Mode) {
   const win = getCurrentWindow();
-  if (m !== "system") return win.setTheme(m);
-  if (!linux) return win.setTheme(null);
+  if (m !== "system") return setTheme(m);
+  if (!linux) return setTheme(null);
   syncing++;
   try {
-    await win.setTheme(null); // Vorgabe loeschen, damit theme() das Portal fragt
+    await setTheme(null); // Vorgabe loeschen, damit theme() das Portal fragt
     const sys: Theme = await win.theme().then((t) => t ?? "light", () => "light");
     systemDark = sys === "dark";
-    await win.setTheme(sys);
+    await setTheme(sys);
   } finally {
     syncing--;
   }

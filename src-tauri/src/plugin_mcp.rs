@@ -1,7 +1,7 @@
 //! Werkzeuge der Plugins fuer Claude (`contributes.mcpTools`, Vertrag src/lib/plugins/atelier-editor.d.ts), eingehaengt in ide.rs.
 //! Name bei Claude: `<pluginId>__<name>`. Die Definition liest Rust selbst von der Platte, die Seite meldet nur, welche Plugins an sind.
 //!
-//! Freigabe immer nativ (Grenze wie in plugin_proc.rs): lesende Werkzeuge einmal je Definition (SHA-256 in `plugin-mcp-grants.json`),
+//! Freigabe immer im eigenen Fenster (ask.rs): lesende Werkzeuge einmal je Definition (SHA-256 in `plugin-mcp-grants.json`),
 //! schreibende bei jedem Aufruf mit allen Parametern. Den Handler ruft die Seite auf (ide::ask, host.svelte.ts callTool).
 
 use std::collections::{BTreeMap, HashMap};
@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, Runtime};
 
 use crate::lsp::guard;
-use crate::plugin_proc::{confirm_ex, hidden, load, log, save, shown, ASK};
+use crate::plugin_proc::{hidden, load, log, save, shown, ASK};
 
 /// Laden des Plugins und Handler zusammen; die Zeit im Freigabedialog zaehlt nicht mit. Fuer Claude zaehlt sie: darum `timeout` in
 /// mods/atelier/.claude-plugin/plugin.json (Standard waeren 60 s bis zur ersten Antwort).
@@ -42,22 +42,8 @@ pub fn plugin_mcp_on(ids: Vec<String>) {
 }
 
 /// WebView neu geladen: nichts ist an, bis die neue Seite sich meldet; offene Fragen gelten nicht mehr.
-pub fn reset<R: Runtime>(app: &AppHandle<R>) {
+pub fn reset() {
     *guard(&ON) = None;
-    // Volltexte (Parameter), die ein Beenden bei offener Frage liegen liess.
-    let Ok(dir) = logs(app) else { return };
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        if e.file_name().to_string_lossy().starts_with(QUESTION) {
-            let _ = std::fs::remove_file(e.path());
-        }
-    }
-}
-
-/// Anfang der Volltext-Dateien, im gesperrten Protokollordner: Plugins sollen den gezeigten Text nicht austauschen.
-const QUESTION: &str = ".frage-";
-
-fn logs<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("plugin-logs"))
 }
 
 fn on(plugin: &str) -> Option<u64> {
@@ -217,7 +203,7 @@ fn pretty(v: &Value) -> String {
     visible(&serde_json::to_string_pretty(v).unwrap_or_default())
 }
 
-/// Freigabe pruefen, sonst nativ fragen. Blockiert.
+/// Freigabe pruefen, sonst fragen. Blockiert.
 fn allow<R: Runtime>(app: &AppHandle<R>, plugin: &str, run: u64, tool: &str, repo: &str, args: &Value, alive: &Weak<()>) -> Result<(), String> {
     let read = || -> Result<(Value, Tool), String> {
         let m = manifest(app, plugin)?;
@@ -243,12 +229,7 @@ fn allow<R: Runtime>(app: &AppHandle<R>, plugin: &str, run: u64, tool: &str, rep
     let (text, details) = question(&m, plugin, &t, repo, args);
     let title = if t.read_only { tr!("Claude darf Werkzeug nutzen?", "Allow Claude to use tool?") } else { tr!("Werkzeug ausführen?", "Run tool?") };
     let yes = if t.read_only { tr!("Erlauben", "Allow") } else { tr!("Einmal ausführen", "Run once") };
-    // Je Frage eine eigene Datei: haelt ein Editor die vorige fest, geht es trotzdem weiter.
-    let full = logs(app)?.join(format!("{QUESTION}{}.txt", NEXT.fetch_add(1, Ordering::Relaxed)));
-    std::fs::create_dir_all(full.with_file_name("")).and_then(|()| std::fs::write(&full, details)).map_err(|e| e.to_string())?;
-    let ok = confirm_ex(app, title, text, None, Some(&full), yes, tr!("Nicht erlauben", "Don't allow"));
-    // Parameter nicht liegen lassen.
-    let _ = std::fs::remove_file(&full);
+    let ok = crate::ask::ask(app, crate::ask::Question { title, text, expanded: None, full: Some(details), yes, no: tr!("Nicht erlauben", "Don't allow") })?;
     if !ok {
         log(app, plugin, "mcp-deny", repo, tool);
         return Err(tr!("Vom Nutzer abgelehnt: {plugin}__{tool}", "Declined by the user: {plugin}__{tool}"));
@@ -270,7 +251,7 @@ fn allow<R: Runtime>(app: &AppHandle<R>, plugin: &str, run: u64, tool: &str, rep
     Ok(())
 }
 
-/// Dialogtext und Volltext fuer "Alles anzeigen" (Definition, bei schreibenden Werkzeugen zuerst alle Parameter).
+/// Dialogtext und Volltext fuer den Kasten darunter (Definition, bei schreibenden Werkzeugen zuerst alle Parameter).
 fn question(m: &Value, plugin: &str, t: &Tool, repo: &str, args: &Value) -> (String, String) {
     const INLINE: usize = 400;
     let (name, version) = (m["name"].as_str().unwrap_or(plugin), m["version"].as_str().unwrap_or("?"));
@@ -292,7 +273,7 @@ fn question(m: &Value, plugin: &str, t: &Tool, repo: &str, args: &Value) -> (Str
     let short = if all.chars().count() <= INLINE && all.lines().count() <= 12 {
         all.clone()
     } else {
-        shown(&args.to_string(), INLINE) + "\n" + &tr!("Vollständig mit „Alles anzeigen“.", "In full with “Show all”.")
+        shown(&args.to_string(), INLINE) + "\n" + &tr!("Vollständig im Kasten darunter.", "In full in the box below.")
     };
     let text = tr!(
         "{head}\n\nParameter:\n{short}\n\nDas Werkzeug kann etwas verändern, darum fragt L'Atelier bei jedem Aufruf.",
@@ -334,7 +315,7 @@ mod tests {
         t.read_only = false;
         let args = json!({ "text": format!("{}ENDE\u{202E}", "x".repeat(100_000)) });
         let (text, details) = question(&m, "test", &t, "C:\\p", &args);
-        assert!(text.chars().count() < 1500 && text.contains("„Alles anzeigen“"), "{text}");
+        assert!(text.chars().count() < 1500 && text.contains("im Kasten darunter"), "{text}");
         assert!(details.contains("ENDE\\u{202e}") && !details.contains('\u{202E}'));
         let (text, _) = question(&m, "test", &t, "C:\\p", &json!({ "a": 1 }));
         assert!(text.contains("\"a\": 1") && !text.contains("Vollständig"));

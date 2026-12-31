@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Button, ConfirmDialog, Input, RefreshButton, SettingRow, SettingsSection, Switch } from "$lib/atelier-ui";
   import { invoke } from "@tauri-apps/api/core";
-  import { open as pickFolder } from "@tauri-apps/plugin-dialog";
   import { linkerProblems, resolve, type Manifest } from "$lib/extensions.logic";
   import { checkUpdates, exts, ignoreRecs, installGit, installPlugin, isOn, pendingRecs, removePlugin, rescan, setEnabled, updatePlugin, type Entry, type Rec } from "$lib/extensions.svelte";
   import { plugins } from "$lib/plugins/host.svelte";
@@ -55,7 +54,7 @@
   async function withFolder(f: (dir: string) => Promise<unknown>) {
     error = "";
     try {
-      const dir = await pickFolder({ directory: true, title: t("Ordner der Erweiterung wählen") });
+      const dir = await invoke<string | null>("pick_path", { directory: true, title: t("Ordner der Erweiterung wählen") });
       if (typeof dir === "string") await f(dir);
     } catch (e) {
       error = String(e);
@@ -68,7 +67,7 @@
     return withFolder(async (dir) => (checked = { dir, ...(await checkFolder(dir)) }));
   };
   const devOf = (e: Entry) => dev.list.find((d) => d.id === e.folder);
-  // Aus Git installieren: Rust klont und fragt nativ; waehrenddessen sind die Knoepfe gesperrt.
+  // Aus Git installieren: Rust klont und fragt; waehrenddessen sind die Knoepfe gesperrt.
   let gitUrl = $state("");
   let gitRef = $state("");
   let busy = $state(false);
