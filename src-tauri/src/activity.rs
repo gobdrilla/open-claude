@@ -243,7 +243,17 @@ const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/w
 const IMAGE_EXTS: [&str; 5] = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
 
 pub(crate) fn config_dir() -> PathBuf {
-    std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| crate::skills::home().join(".claude"))
+    config_env().unwrap_or_else(|| crate::skills::home().join(".claude"))
+}
+
+/// CLAUDE_CONFIG_DIR, if set. Empty counts as unset, else every path would be relative to the app's cwd.
+fn config_env() -> Option<PathBuf> {
+    std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// Folder of .claude.json: home, but inside CLAUDE_CONFIG_DIR if that is set.
+pub(crate) fn global_dir() -> PathBuf {
+    config_env().unwrap_or_else(crate::skills::home)
 }
 
 /// Pfad, wie claude ihn sieht: realpath mit echter Schreibweise (Dev -> dev, /tmp -> /private/tmp), Windows ohne "\\?\".

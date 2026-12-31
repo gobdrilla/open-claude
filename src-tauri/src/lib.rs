@@ -1078,7 +1078,7 @@ pub fn run() {
             // Release only: dev builds share both with an installed older release that still uses the old name.
             #[cfg(not(debug_assertions))]
             {
-                skills::migrate_theme(&skills::home());
+                skills::migrate_theme(&activity::config_dir());
                 if let Ok(d) = app.path().app_data_dir() {
                     let _ = std::fs::remove_dir_all(d.join("mods/open-claude"));
                 }

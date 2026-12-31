@@ -83,7 +83,7 @@ impl Paths {
     fn real(app: &tauri::AppHandle) -> Result<Self, String> {
         use tauri::Manager;
         let claude = crate::activity::config_dir();
-        let json = if std::env::var_os("CLAUDE_CONFIG_DIR").is_some() { claude.join(".claude.json") } else { crate::skills::home().join(".claude.json") };
+        let json = crate::activity::global_dir().join(".claude.json");
         Ok(Paths { claude, json, own: app.path().app_data_dir().map_err(|e| e.to_string())?.join("claude-accounts") })
     }
     fn dir(&self, id: &str) -> PathBuf {

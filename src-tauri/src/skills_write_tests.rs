@@ -26,13 +26,13 @@ fn git(dir: &Path, args: &[&str]) {
 #[test]
 fn user_settings_schreiben_nur_wenn_unveraendert() {
     let home = tmp("user");
-    assert_eq!(user_read(&home).unwrap(), "");
-    assert!(user_write(&home, "[1]", "").is_err());
-    user_write(&home, r#"{"model":"opus"}"#, "").unwrap();
-    assert_eq!(user_read(&home).unwrap(), r#"{"model":"opus"}"#);
+    assert_eq!(user_read(&home.join(".claude")).unwrap(), "");
+    assert!(user_write(&home.join(".claude"), "[1]", "").is_err());
+    user_write(&home.join(".claude"), r#"{"model":"opus"}"#, "").unwrap();
+    assert_eq!(user_read(&home.join(".claude")).unwrap(), r#"{"model":"opus"}"#);
     // veralteter Stand wird abgelehnt, Datei bleibt
-    assert!(user_write(&home, "{}", "").is_err());
-    assert_eq!(user_read(&home).unwrap(), r#"{"model":"opus"}"#);
+    assert!(user_write(&home.join(".claude"), "{}", "").is_err());
+    assert_eq!(user_read(&home.join(".claude")).unwrap(), r#"{"model":"opus"}"#);
 }
 
 #[test]
@@ -242,19 +242,19 @@ fn globale_config_nur_erlaubte_keys() {
 #[test]
 fn theme_key_von_vor_der_umbenennung_wird_migriert() {
     let h = tmp("theme");
-    migrate_theme(&h); // missing file: no-op
+    migrate_theme(&h.join(".claude")); // missing file: no-op
     assert!(!h.join(".claude").exists());
     let f = h.join(".claude/settings.json");
     std::fs::create_dir_all(f.parent().unwrap()).unwrap();
     let old = "{\n  \"model\": \"opus\",\n  \"theme\": \"custom:open-claude:open-claude-light\",\n  \"x\": [1, 2]\n}\n";
     std::fs::write(&f, old).unwrap();
-    migrate_theme(&h);
+    migrate_theme(&h.join(".claude"));
     assert_eq!(std::fs::read_to_string(&f).unwrap(), old.replace("custom:open-claude:open-claude-light", "custom:atelier:atelier-light"));
     // Without the old key the file is not rewritten
     let past = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
     std::fs::File::options().write(true).open(&f).unwrap().set_modified(past).unwrap();
     let before = std::fs::read_to_string(&f).unwrap();
-    migrate_theme(&h);
+    migrate_theme(&h.join(".claude"));
     assert_eq!(std::fs::read_to_string(&f).unwrap(), before);
     assert_eq!(std::fs::metadata(&f).unwrap().modified().unwrap(), past);
 }

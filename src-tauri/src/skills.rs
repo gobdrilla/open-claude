@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::activity::{config_dir, global_dir};
 use crate::git::blocking;
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -138,8 +139,7 @@ fn read_settings(path: &Path) -> Settings {
     }
 }
 
-pub(crate) fn list(home: &Path, repo: &Path) -> SkillsInfo {
-    let claude = home.join(".claude");
+pub(crate) fn list(claude: &Path, repo: &Path) -> SkillsInfo {
     let user = read_settings(&claude.join("settings.json"));
     let team = read_settings(&repo.join(".claude").join("settings.json"));
     let mut skills = scan(&claude.join("skills"), "user", None);
@@ -211,9 +211,9 @@ pub(crate) fn atomic_write(file: &Path, text: &str) -> Result<(), String> {
     })
 }
 
-/// ~/.claude/settings.json roh; fehlend = "".
-pub(crate) fn user_read(home: &Path) -> Result<String, String> {
-    match std::fs::read_to_string(home.join(".claude").join("settings.json")) {
+/// <config>/settings.json roh; fehlend = "".
+pub(crate) fn user_read(claude: &Path) -> Result<String, String> {
+    match std::fs::read_to_string(claude.join("settings.json")) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         Err(e) => Err(e.to_string()),
@@ -224,23 +224,23 @@ pub(crate) fn user_read(home: &Path) -> Result<String, String> {
 /// A text replace keeps Claude Code's formatting and key order.
 // shortcut: one-time migration, remove a few releases after 1.6
 #[cfg_attr(debug_assertions, allow(dead_code))]
-pub(crate) fn migrate_theme(home: &Path) {
-    let Ok(text) = user_read(home) else { return };
+pub(crate) fn migrate_theme(claude: &Path) {
+    let Ok(text) = user_read(claude) else { return };
     let new = text.replace("\"custom:open-claude:open-claude", "\"custom:atelier:atelier");
     if new != text {
-        let _ = atomic_write(&home.join(".claude").join("settings.json"), &new);
+        let _ = atomic_write(&claude.join("settings.json"), &new);
     }
 }
 
 /// Schreibt nur, wenn die Datei seit dem Lesen unveraendert ist (expected), sonst gingen Aenderungen von Claude Code verloren.
-pub(crate) fn user_write(home: &Path, text: &str, expected: &str) -> Result<(), String> {
+pub(crate) fn user_write(claude: &Path, text: &str, expected: &str) -> Result<(), String> {
     if !matches!(serde_json::from_str::<Value>(text), Ok(Value::Object(_))) {
         return Err(tr!("Kein gültiges JSON-Objekt", "Not a valid JSON object"));
     }
-    if user_read(home)? != expected {
+    if user_read(claude)? != expected {
         return Err(tr!("settings.json wurde inzwischen geändert, bitte neu laden", "settings.json has changed in the meantime, please reload"));
     }
-    atomic_write(&home.join(".claude").join("settings.json"), text)
+    atomic_write(&claude.join("settings.json"), text)
 }
 
 /// Schalter aus /config, die Claude Code in ~/.claude.json statt settings.json ablegt. Nur diese Keys sind schreibbar:
@@ -260,30 +260,31 @@ pub(crate) const GLOBAL_KEYS: [&str; 12] = [
     "preferredNotifChannel",
 ];
 
-fn global_file(home: &Path) -> PathBuf {
-    home.join(".claude.json")
+fn global_file(dir: &Path) -> PathBuf {
+    dir.join(".claude.json")
 }
 
-pub(crate) fn global_read(home: &Path) -> Result<Map<String, Value>, String> {
-    let text = match std::fs::read_to_string(global_file(home)) {
+pub(crate) fn global_read(dir: &Path) -> Result<Map<String, Value>, String> {
+    let file = global_file(dir);
+    let text = match std::fs::read_to_string(&file) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
         Err(e) => return Err(e.to_string()),
     };
-    let Ok(Value::Object(all)) = serde_json::from_str(&text) else { return Err(tr!("~/.claude.json ist kein JSON-Objekt", "~/.claude.json is not a JSON object")) };
+    let Ok(Value::Object(all)) = serde_json::from_str(&text) else { return Err(tr!("{} ist kein JSON-Objekt", "{} is not a JSON object", file.display())) };
     Ok(all.into_iter().filter(|(k, _)| GLOBAL_KEYS.contains(&k.as_str())).collect())
 }
 
 /// Liest frisch und setzt nur die uebergebenen Keys (null = entfernen), der Rest der Datei bleibt, wie Claude Code ihn schrieb.
-pub(crate) fn global_write(home: &Path, values: Map<String, Value>) -> Result<(), String> {
+pub(crate) fn global_write(dir: &Path, values: Map<String, Value>) -> Result<(), String> {
     if let Some(k) = values.keys().find(|k| !GLOBAL_KEYS.contains(&k.as_str())) {
         return Err(tr!("Unbekannte Einstellung: {k}", "Unknown setting: {k}"));
     }
-    let file = global_file(home);
+    let file = global_file(dir);
     let mut all = match std::fs::read_to_string(&file) {
         Ok(t) => match serde_json::from_str(&t) {
             Ok(Value::Object(m)) => m,
-            _ => return Err(tr!("~/.claude.json ist kein JSON-Objekt", "~/.claude.json is not a JSON object")),
+            _ => return Err(tr!("{} ist kein JSON-Objekt", "{} is not a JSON object", file.display())),
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
         Err(e) => return Err(e.to_string()),
@@ -300,22 +301,22 @@ pub(crate) fn global_write(home: &Path, values: Map<String, Value>) -> Result<()
 
 #[tauri::command]
 pub async fn claude_global_read() -> Result<Map<String, Value>, String> {
-    blocking(|| global_read(&home())).await
+    blocking(|| global_read(&global_dir())).await
 }
 
 #[tauri::command]
 pub async fn claude_global_write(values: Map<String, Value>) -> Result<(), String> {
-    blocking(move || global_write(&home(), values)).await
+    blocking(move || global_write(&global_dir(), values)).await
 }
 
 #[tauri::command]
 pub async fn claude_settings_read() -> Result<String, String> {
-    blocking(|| user_read(&home())).await
+    blocking(|| user_read(&config_dir())).await
 }
 
 #[tauri::command]
 pub async fn claude_settings_write(text: String, expected: String) -> Result<(), String> {
-    blocking(move || user_write(&home(), &text, &expected)).await
+    blocking(move || user_write(&config_dir(), &text, &expected)).await
 }
 
 /// Getrackte settings.local.json nie anfassen: sonst landen die privaten Plugins des Users im Commit.
@@ -351,7 +352,7 @@ fn exclude(repo: &Path) {
 #[tauri::command]
 pub async fn skills_list(app: tauri::AppHandle, path: String) -> Result<SkillsInfo, String> {
     blocking(move || {
-        let mut info = list(&home(), Path::new(&path));
+        let mut info = list(&config_dir(), Path::new(&path));
         // Skills der eingebauten Mod (kein installiertes Plugin): wie eigene Skills pro Projekt schaltbar,
         // Key mit Namensraum wie in Claude Code (atelier:smart-tests).
         if let Some(dir) = crate::pty::builtin_mod(&app) {
@@ -371,6 +372,7 @@ pub async fn skills_write_local(
     blocking(move || write_local(Path::new(&path), skill_overrides, enabled_plugins)).await
 }
 
+// Stays in ~/.claude on purpose: the app's own folder, not Claude Code's; following CLAUDE_CONFIG_DIR would hide existing mods.
 /// Eigene Mods (Claude-Code-Plugins mit Function-Hooks); das Terminal reicht sie per CLAUDE_CODE_PLUGIN_DIRS an claude.
 pub fn mods_dir() -> PathBuf {
     home().join(".claude").join("open-claude-mods")
@@ -537,7 +539,7 @@ pub(crate) fn last_json(stdout: &str) -> Option<Value> {
 }
 
 fn plugins_dir() -> PathBuf {
-    home().join(".claude").join("plugins")
+    config_dir().join("plugins")
 }
 
 fn keys(v: Option<&Value>) -> Vec<String> {

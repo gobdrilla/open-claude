@@ -67,7 +67,7 @@ fn listet_user_projekt_plugin() {
     );
     put(&repo.join(".claude/settings.json"), r#"{"enabledPlugins":{"aus@x":false}}"#);
 
-    let info = list(&home, &repo);
+    let info = list(&home.join(".claude"), &repo);
     let keys: Vec<_> = info.skills.iter().map(|s| (s.key.as_str(), s.source)).collect();
     assert_eq!(keys, [("eins", "user"), ("ordner", "user"), ("proj", "project"), ("cav:tool", "plugin")]);
     let tool = &info.skills[3];
@@ -83,7 +83,7 @@ fn fehlendes_und_kaputtes_ist_leer() {
     let root = tmp("empty");
     put(&root.join(".claude/settings.json"), "{kaputt");
     put(&root.join(".claude/plugins/installed_plugins.json"), "[]");
-    let info = list(&root, &root.join("gibtsnicht"));
+    let info = list(&root.join(".claude"), &root.join("gibtsnicht"));
     assert!(info.skills.is_empty() && info.plugins.is_empty());
     assert_eq!(info.user, Settings::default());
     // Serialisiert exakt nach Vertrag (camelCase, plugin nur bei Plugin-Skills).
@@ -110,7 +110,7 @@ fn scan_symlink_dateien_und_fehlende_ordner() {
         std::os::unix::fs::symlink(root.join("extern/linked"), skills.join("link")).unwrap();
         std::os::unix::fs::symlink(root.join("weg"), skills.join("kaputt")).unwrap();
     }
-    let info = list(&root.join("home"), &root.join("repo-fehlt"));
+    let info = list(&root.join("home/.claude"), &root.join("repo-fehlt"));
     let keys: Vec<_> = info.skills.iter().map(|s| s.key.as_str()).collect();
     #[cfg(unix)]
     // Key = Ordnername (Symlink "link"), name bleibt "linked"
@@ -118,7 +118,7 @@ fn scan_symlink_dateien_und_fehlende_ordner() {
     #[cfg(not(unix))]
     assert_eq!(keys, ["echt"]);
     // Ganz ohne .claude: leer, kein Panic.
-    assert!(list(&root.join("nix"), &root.join("nix")).skills.is_empty());
+    assert!(list(&root.join("nix/.claude"), &root.join("nix")).skills.is_empty());
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn nicht_utf8_crasht_nicht_und_bleibt_sichtbar() {
     std::fs::create_dir_all(root.join(".claude/plugins")).unwrap();
     std::fs::write(root.join(".claude/plugins/installed_plugins.json"), b"\xff\xfe{").unwrap();
     std::fs::write(root.join(".claude/settings.json"), b"\xff\xfe{").unwrap();
-    let info = list(&root, &root.join("repo"));
+    let info = list(&root.join(".claude"), &root.join("repo"));
     assert!(info.plugins.is_empty());
     // Claude Code liest die Datei trotzdem; in der App darf der Skill nicht verschwinden.
     let keys: Vec<_> = info.skills.iter().map(|s| s.key.as_str()).collect();
@@ -157,7 +157,7 @@ fn installed_plugins_varianten() {
     }});
     put(&home.join(".claude/plugins/installed_plugins.json"), &installed.to_string());
     put(&home.join(".claude/settings.json"), r#"{"enabledPlugins":{"multi@m":true,"ohneskills@m":"ja"}}"#);
-    let info = list(&home, &root.join("repo"));
+    let info = list(&home.join(".claude"), &root.join("repo"));
     let keys: Vec<_> = info.skills.iter().map(|s| (s.key.as_str(), s.plugin.as_deref().unwrap())).collect();
     // Mehrere Installationen: nur die erste; ohne @ ist der ganze Key der Namensraum.
     assert_eq!(keys, [("multi:s1", "multi@m"), ("ohneat:s2", "ohneat")]);
@@ -174,7 +174,7 @@ fn installed_plugins_fehlt_oder_kaputt() {
         if let Some(t) = text {
             put(&root.join(".claude/plugins/installed_plugins.json"), t);
         }
-        let info = list(&root, &root.join("repo"));
+        let info = list(&root.join(".claude"), &root.join("repo"));
         assert!(info.plugins.is_empty(), "{text:?}");
         assert_eq!(info.skills.len(), 1, "{text:?}");
     }
@@ -189,7 +189,7 @@ fn settings_schichten_lesen() {
     put(&home.join(".claude/settings.json"), r#"{"enabledPlugins":{"p@m":false,"q@m":true},"skillOverrides":{"a":"name-only","b":"user-invocable-only","c":"on","d":1}}"#);
     // Team: kaputte Typen ignoriert, gueltige gewinnen gegenueber User.
     put(&repo.join(".claude/settings.json"), r#"{"enabledPlugins":{"p@m":true},"skillOverrides":["x"]}"#);
-    let info = list(&home, &repo);
+    let info = list(&home.join(".claude"), &repo);
     assert_eq!(info.plugins, ["p@m", "q@m"]);
     assert_eq!(info.team.enabled_plugins, BTreeMap::from([("p@m".into(), true)]));
     assert_eq!(info.user.skill_overrides.len(), 3);
@@ -197,7 +197,7 @@ fn settings_schichten_lesen() {
     assert!(info.team.skill_overrides.is_empty());
     // settings.json ist ein Array: leer statt Panic.
     put(&repo.join(".claude/settings.json"), "[]");
-    assert_eq!(list(&home, &repo).team, Settings::default());
+    assert_eq!(list(&home.join(".claude"), &repo).team, Settings::default());
 }
 
 #[test]
