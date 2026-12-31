@@ -8,7 +8,7 @@ Eine Erweiterung ist ein Git-Repo. Andere installieren es mit seiner Adresse.
 - Die Datei aus `main` ist eingecheckt, **fertig gebaut**. Die App führt kein `npm install`
   und keinen Build aus.
 - Keine Symlinks. Submodule werden nicht mitgeholt.
-- Höchstens 5000 Dateien und 50 MB.
+- Höchstens 5000 Dateien und 50 MiB.
 
 ## Neu veröffentlichen
 

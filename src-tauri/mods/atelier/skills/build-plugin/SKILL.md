@@ -23,8 +23,8 @@ There is no function for rendering foreign HTML or Markdown safely. Show foreign
 
 ## 3. Write it
 
-- Start from the two template files: write `manifest.json` and `main.js` into the target yourself, without `$schema`.
-- Only if the user wants type hints in their editor: copy `jsconfig.json` and `atelier-editor.d.ts` from `ref/docs/plugins/template/` with a shell command (Claude Code asks for permission).
+- Start from the two template files: write `manifest.json` and `main.js` into the target yourself. Leave out `$schema`: it points to a `manifest.schema.json` that is not in the target.
+- Only if the user wants type hints in their editor or will keep developing the code: copy `jsconfig.json` and `atelier-editor.d.ts` (for `$schema` also `manifest.schema.json`) from `ref/docs/plugins/template/` with a shell command (Claude Code asks for permission).
 - Smallest solution that does the job. Delete unused parts in the manifest **and** in `main.js`. No `package.json`, no `npm install`, no build.
 - Set your own `id` (at most 16 characters, `a-z 0-9 -`, starts with a letter) and `name` (at most 32).
 - Everything is declared in `contributes` **and** registered in `activate`. A panel needs a command that calls `ctx.panels.reveal`.
@@ -34,7 +34,7 @@ There is no function for rendering foreign HTML or Markdown safely. Show foreign
 
 ## 4. Check
 
-1. Call the `extension_check` tool with the folder's absolute path. Fix every finding, warnings too.
+1. Call the `extension_check` tool with the folder's absolute path. Fix every finding, warnings too. If the tool is not available, say that the folder was not checked against the app's rules and ask the user to run *Ordner prüfen …* (Check folder) under *Einstellungen* > *Erweiterungen*.
 2. `node --check main.js`.
 3. Non-trivial pure logic: one small `node --test` file, if Node is there.
 

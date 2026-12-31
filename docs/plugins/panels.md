@@ -55,6 +55,8 @@ Die [Vorlage](template/main.js) macht genau das.
 ## Aussehen
 
 - Abstände setzt du selbst, das Panel hat keine.
+- `ctx.ui.classes.button` bricht nicht um. Für Listen mit langen Zeilen setzt du am Button
+  `overflow: hidden` und `text-overflow: ellipsis`, dazu `title` mit dem ganzen Text.
 - Fertige Klassen gibt es nur drei: `ctx.ui.classes.button(…)`, `ctx.ui.classes.input` und
   `ctx.ui.classes.paneBar` (Kopfleiste). Eigene Tailwind-Klassen wirken nicht zuverlässig.
 - Farben nimmst du aus dem Theme: `var(--foreground)`, `var(--muted-foreground)`,

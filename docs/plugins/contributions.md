@@ -80,6 +80,10 @@ Speicher je Projekt (`ctx.storage`), CodeMirror (`ctx.cm`), URLs für Projektbil
 `ctx.editor.active()` gibt es nur, während man den Editor sieht. Werkzeuge für Claude nehmen
 deshalb `ctx.editor.documents()`: während du mit Claude sprichst, ist kein Editor zu sehen.
 
+`documents()`, `onDidOpen`, `onDidClose` und `onDidChange` betreffen die Dokumente aller
+Projekte. Filtere mit `doc.project === project`: beide sind derselbe Pfad in derselben
+Schreibweise. Zurück zur Projektliste schließt die Dokumente.
+
 ## Wann der Code startet
 
 Die App lädt `main` erst, wenn er gebraucht wird: Befehl ausgeführt, Panel sichtbar, Datei mit

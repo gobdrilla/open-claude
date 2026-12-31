@@ -40,4 +40,6 @@ klein geschrieben mit `-` (`show-info`). Nur Namen von Werkzeugen für Claude ne
 `_` statt `-` (`open_files`).
 
 Die Datei darf höchstens 256 KiB groß sein. Unbekannte Felder werden mit einer Warnung ignoriert.
-Ein Ordner zum Installieren darf höchstens 64 MiB und 10000 Dateien haben.
+Ein Ordner zum Installieren oder Entwickeln darf höchstens 64 MiB und 10000 Dateien haben, ein
+Git-Repo höchstens 50 MiB und 5000 Dateien. Tests und andere zusätzliche Dateien dürfen darin
+liegen, sie werden aber mitkopiert.
