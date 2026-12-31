@@ -20,7 +20,8 @@ export function startScan() {
   handle = ctx.editor.registerProjectCheck(check);
   client.onState((project, _, state) => {
     if (!client.isOpen(project)) return stopScan(project);
-    if (state?.phase !== "running" && state?.phase !== "failed") return;
+    // "installing" kommt erst nach der Freigabe: nicht bis zum Ende der Installation "aus" behaupten.
+    if (state?.phase !== "installing" && state?.phase !== "running" && state?.phase !== "failed") return;
     // Inzwischen erlaubt: die Meldung im Panel ersetzen.
     if (waiting.delete(project)) handle.refresh();
     // Ein neu gestarteter Server kennt die Hintergrund-Dateien nicht.

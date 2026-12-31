@@ -4,9 +4,9 @@
 </script>
 
 <button
-  class="relative h-3.5 w-6 shrink-0 rounded-full transition-colors disabled:opacity-50 dark:disabled:ring-muted-foreground {on
+  class="relative h-3.5 w-6 shrink-0 rounded-full transition-colors disabled:opacity-50 {on
     ? 'bg-primary'
-    : 'bg-secondary ring-border ring-1 focus-visible:ring-0'}"
+    : 'bg-secondary ring-muted-foreground/70 ring-1 focus-visible:ring-0'}"
   role="switch"
   aria-checked={on}
   aria-label={label}

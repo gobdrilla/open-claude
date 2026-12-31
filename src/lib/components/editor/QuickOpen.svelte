@@ -119,7 +119,8 @@
   }
 </script>
 
-<Command.Dialog bind:open shouldFilter={false} title={t("Datei öffnen")} description={t("Datei im Projekt suchen")}>
+<!-- Breiter als der Dialog sonst: ein Befehl und seine Kategorie passen nebeneinander. -->
+<Command.Dialog class="sm:max-w-md" bind:open shouldFilter={false} title={t("Datei öffnen")} description={t("Datei im Projekt suchen")}>
   <Command.Input bind:value={query} placeholder={t("Datei suchen (> Befehl, @ Symbol, # im Projekt, : Zeile)")} />
   <Command.List>
     <Command.Empty>
@@ -143,8 +144,8 @@
     {/if}
     {#each cmdHits as c (c.pluginId + "." + c.id)}
       <Command.Item value={`cmd:${c.pluginId}.${c.id}`} onSelect={() => pickCmd(c)}>
-        <span class="truncate">{c.title}</span>
-        <span class="text-muted-foreground min-w-0 flex-1 truncate text-ui">{c.plugin}</span>
+        <span class="min-w-0 truncate">{c.title}</span>
+        <span class="text-muted-foreground max-w-2/5 shrink-0 truncate text-ui">{c.plugin}</span>
       </Command.Item>
     {/each}
     {#each symHits as s, i (i)}

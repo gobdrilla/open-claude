@@ -15,6 +15,7 @@ const HEIGHT = 240;
 
 class PeekWidget extends WidgetType {
   inner: EditorView | null = null;
+  private resize: ResizeObserver | null = null;
   constructor(readonly peek: Peek) {
     super();
   }
@@ -30,7 +31,17 @@ class PeekWidget extends WidgetType {
     dom.className = "cm-peek";
     // As wide as the visible text area: long lines scroll inside the peek, the buttons stay in view.
     const gutters = view.dom.querySelector<HTMLElement>(".cm-gutters");
-    dom.style.width = `${Math.max(240, view.scrollDOM.clientWidth - (gutters?.offsetWidth ?? 0) - 24)}px`;
+    const fit = () => (dom.style.width = `${Math.max(240, view.scrollDOM.clientWidth - (gutters?.offsetWidth ?? 0) - 24)}px`);
+    fit();
+    this.resize = new ResizeObserver(fit);
+    this.resize.observe(view.scrollDOM);
+    // CM sieht Tasten im Widget nicht (ignoreEvent): Escape hier, fuer Knoepfe und Vorschau.
+    dom.onkeydown = (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      close(view);
+    };
     const head = dom.appendChild(document.createElement("div"));
     head.className = "cm-peek-head";
     head.appendChild(document.createElement("span")).textContent = `${path}:${loc.range.start.line + 1}`;
@@ -69,6 +80,7 @@ class PeekWidget extends WidgetType {
     return dom;
   }
   destroy() {
+    this.resize?.disconnect();
     this.inner?.destroy();
     this.inner = null;
   }

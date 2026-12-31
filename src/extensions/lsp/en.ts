@@ -7,6 +7,8 @@ export const en: Record<string, string> = {
   "Kein Datenordner für die Erweiterung": "No data folder for the extension",
   "Xcode Command Line Tools, LLVM oder Paketmanager (clangd)": "Xcode Command Line Tools, LLVM or package manager (clangd)",
   "Xcode bzw. Swift-Toolchain": "Xcode or Swift toolchain",
+  "Paket clangd (Debian/Ubuntu), clang-tools-extra (Fedora) oder clang (Arch)": "package clangd (Debian/Ubuntu), clang-tools-extra (Fedora) or clang (Arch)",
+  "Swift-Toolchain von swift.org/install": "Swift toolchain from swift.org/install",
   "{command} beendet (Code {code}). {tail}\nPrüfen/Installieren: {hint}": "{command} exited (code {code}). {tail}\nCheck/install: {hint}",
   "{command} antwortet nicht (nach {s} s beendet).": "{command} does not respond (stopped after {s} s).",
   "Language-Server sind in diesem Projekt schon erlaubt.": "Language servers are already allowed in this project.",

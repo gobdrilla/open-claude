@@ -19,6 +19,8 @@ type Server = {
 /** Ohne es liest tsserver jeden .svelte-Import in .ts-Dateien als reinen Default-Export und meldet falsche Fehler. */
 const SVELTE_PLUGIN = "typescript-svelte-plugin";
 
+const byOs = (mac: string, windows: string, linux: string) => (navigator.userAgent.includes("Mac") ? mac : navigator.userAgent.includes("Windows") ? windows : linux);
+
 /**
  * npm-Server teilen sich ein Prefix (dataDir): svelte-language-server will typescript als Peer in ^5.9/^6, ein freies "typescript"
  * zieht 7 und laesst die Svelte-Installation an ERESOLVE scheitern. Darum beide auf 6.
@@ -31,9 +33,12 @@ export const SERVERS: Record<string, Server> = {
   python: { command: "pyright-langserver", args: ["--stdio"], npm: ["pyright"] },
   go: { command: "gopls", install: ["go", "install", "golang.org/x/tools/gopls@latest"] },
   // Ohne --background-index: sonst legt clangd .cache/ ins Projekt.
-  clangd: { command: "clangd", manual: "Xcode Command Line Tools, LLVM oder Paketmanager (clangd)" },
+  clangd: {
+    command: "clangd",
+    manual: byOs("Xcode Command Line Tools, LLVM oder Paketmanager (clangd)", "winget install LLVM.LLVM", "Paket clangd (Debian/Ubuntu), clang-tools-extra (Fedora) oder clang (Arch)"),
+  },
   csharp: { command: "csharp-ls", install: ["dotnet", "tool", "install", "-g", "csharp-ls"] },
-  swift: { command: "sourcekit-lsp", manual: "Xcode bzw. Swift-Toolchain" },
+  swift: { command: "sourcekit-lsp", manual: byOs("Xcode bzw. Swift-Toolchain", "winget install Swift.Toolchain", "Swift-Toolchain von swift.org/install") },
   json: { command: "vscode-json-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
   css: { command: "vscode-css-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },
   html: { command: "vscode-html-language-server", args: ["--stdio"], npm: ["vscode-langservers-extracted"] },

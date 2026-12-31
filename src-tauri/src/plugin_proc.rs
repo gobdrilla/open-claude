@@ -404,10 +404,11 @@ fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, server: Option<&crate:
     let grant = server.map_or_else(|| plugin.to_string(), |s| server_key(plugin, s));
     let (name, version) = (m["name"].as_str().unwrap_or(plugin), m["version"].as_str().unwrap_or("?"));
     let project = key(root);
+    // Der Pfad zuletzt: die Fehlerleiste zeigt nur 3 Zeilen, der Weg zurueck muss darin stehen.
     let no = || {
         tr!(
-            "„{name}“ darf in {project} keine Programme starten (abgelehnt). Zurücknehmen: Einstellungen › Erweiterungen › Details.",
-            "“{name}” may not start programs in {project} (denied). To undo: Settings › Extensions › Details."
+            "„{name}“ darf keine Programme starten (abgelehnt). Zurücknehmen: Einstellungen › Erweiterungen › Details.\nProjekt: {project}",
+            "“{name}” may not start programs (denied). To undo: Settings › Extensions › Details.\nProject: {project}"
         )
     };
     let (file, refused) = (grants_file(app)?, denials_file(app)?);

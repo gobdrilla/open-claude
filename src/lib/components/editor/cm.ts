@@ -83,6 +83,8 @@ const chrome = EditorView.theme(
       border: "1px solid var(--border)",
       borderRadius: "6px",
     },
+    // CM rechnet 70 % der 80 % eines Panels, im Umbenennen-Feld sind das 7 px: wie die Projektsuche (text-meta).
+    ".cm-panel .cm-textfield, .cm-panel .cm-button, .cm-panel.cm-search label, .cm-panel.cm-dialog label": { fontSize: "var(--text-meta)" },
     ".cm-tooltip": {
       backgroundColor: "var(--popover)",
       color: "var(--popover-foreground)",
