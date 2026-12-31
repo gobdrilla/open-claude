@@ -42,7 +42,7 @@
 {:else}
   <!-- Zu schmal: Tabs scrollen in ihrer Leiste (ohne Balken). Sonst schob der Fokus eines verdeckten Tabs das ganze Panel zur Seite. -->
   <div class="flex items-center gap-1 {dense ? 'px-1' : 'px-2'} shadow-[inset_0_-1px_0_var(--border)]">
-    <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
+    <div class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
     {#each tabs as t (t.id)}
       <button
         role="tab"

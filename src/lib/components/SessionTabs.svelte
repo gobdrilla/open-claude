@@ -163,13 +163,13 @@
           class="-my-1 -mr-1 -ml-2 block py-1 pr-1 pl-2 -outline-offset-1"
           role="tab"
           aria-selected={on}
-          title={grouped ? `${it.title ?? NEW}${it.rename ? ` · ${t("Doppelklick: umbenennen")}` : ""}` : undefined}
+          title={grouped ? `${it.title ?? NEW}${it.rename ? ` · ${t("Doppelklick: umbenennen")}` : ""}` : label.length > 32 ? label : undefined}
           onclick={() => onopen(it.id)}
           ondblclick={() => grouped && startRename(it)}
         >
           {@render status(it.state, "mr-1")}{#if !grouped && groups.find((g) => g.key === unit)?.layers}<LayersIcon
               class="text-primary mr-1 inline size-3"
-            />{/if}<span class="inline-block truncate align-bottom {grouped ? (on ? 'max-w-[24ch]' : 'max-w-[14ch]') : ''}">{label}</span>{#if it.banner}<span
+            />{/if}<span class="inline-block truncate align-bottom {grouped ? (on ? 'max-w-[24ch]' : 'max-w-[14ch]') : 'max-w-[32ch]'}">{label}</span>{#if it.banner}<span
               class="text-warning ml-1.5 inline-block max-w-80 truncate align-bottom"
               title={it.banner}>{it.banner}</span
             >{/if}

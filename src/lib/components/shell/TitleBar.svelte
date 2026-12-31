@@ -110,7 +110,7 @@
         </span>
       {/if}
       {#if nav.viewRepo.branch}
-        <Badge variant="outline" class="text-muted-foreground text-meta min-w-0 shrink-1000000 gap-1 font-mono" data-drag>
+        <Badge variant="outline" class="text-muted-foreground text-meta min-w-14 shrink-1000000 gap-1 font-mono" data-drag>
           <GitBranchIcon class="size-3 shrink-0" />
           <span class="truncate" title={nav.viewRepo.branch} data-drag>{nav.viewRepo.branch}</span>
         </Badge>

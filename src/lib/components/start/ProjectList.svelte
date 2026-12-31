@@ -509,7 +509,8 @@
                       <StarIcon class="size-4 {pinned ? 'fill-current' : ''}" />
                     </IconButton>
 
-                    <div class="min-w-0 flex-1">
+                    <!-- Der Name behaelt immer Platz, ein langer Branch kuerzt sich zuerst. -->
+                    <div class="min-w-1/4 flex-1 group-data-selected/command-item:min-w-0 sm:min-w-2/5 sm:group-data-selected/command-item:min-w-0">
                       <div class="truncate text-body font-semibold" use:clipTitle={item.name}>
                         {#each item.name.split("") as ch, i}<span
                             class={item.marks.includes(i) ? "text-primary" : ""}>{ch}</span
@@ -542,7 +543,7 @@
 
                     {@const prof = profileName(item.repo)}
                     <!-- Meta gives way to the view actions on hover/keyboard selection -->
-                    <span class="row-meta flex items-center gap-3 group-data-selected/command-item:hidden">
+                    <span class="row-meta flex min-w-0 items-center gap-3 group-data-selected/command-item:hidden">
                       {#if prof}
                         <Badge variant="outline" class="text-muted-foreground gap-1 text-meta" title={t("Skill-Profil")}>
                           <SparklesIcon class="size-3" />
@@ -553,7 +554,7 @@
                       {#each tags(item.repo) as lang (lang)}
                         {#if lang === "Unity"}
                           {@const uinfo = unityInfo[item.repo.path]}
-                          <span use:onVisible={() => loadUnityInfo(item.repo.path)}>
+                          <span class="max-sm:hidden" use:onVisible={() => loadUnityInfo(item.repo.path)}>
                             <Badge variant="outline" class="text-muted-foreground gap-1.5 text-meta">
                               <span
                                 class="size-2 rounded-full {uinfo?.editorOpen ? 'bg-success' : ''}"
@@ -564,7 +565,7 @@
                             </Badge>
                           </span>
                         {:else}
-                          <Badge variant="outline" class="text-muted-foreground gap-1.5 text-meta">
+                          <Badge variant="outline" class="text-muted-foreground gap-1.5 text-meta max-sm:hidden">
                             <span
                               class="size-2 rounded-full"
                               style="background:{LANG_COLOR[lang] ?? 'var(--muted-foreground)'}"
@@ -575,18 +576,18 @@
                       {/each}
 
                       {#if item.repo.branch}
-                        <Badge variant="outline" class="text-muted-foreground gap-1 font-mono text-meta">
-                          <GitBranchIcon class="size-3" />
-                          {item.repo.branch}
+                        <Badge variant="outline" class="text-muted-foreground min-w-14 shrink gap-1 font-mono text-meta">
+                          <GitBranchIcon class="size-3 shrink-0" />
+                          <span class="truncate" use:clipTitle={item.repo.branch}>{item.repo.branch}</span>
                         </Badge>
                       {/if}
                       <!-- Alt+1..9 hint replaces the age only while Alt is held -->
                       {#if altHeld && nr <= 9}
-                        <kbd class="text-muted-foreground border-border text-meta w-12 rounded border text-center font-mono"
+                        <kbd class="text-muted-foreground border-border text-meta w-12 shrink-0 rounded border text-center font-mono"
                           >{mac ? `⌥${nr}` : `Alt+${nr}`}</kbd
                         >
                       {:else}
-                        <span class="text-muted-foreground w-12 text-right font-mono text-meta tabular-nums">
+                        <span class="text-muted-foreground w-12 shrink-0 text-right font-mono text-meta tabular-nums">
                           {age(item.repo.last_commit)}
                         </span>
                       {/if}
