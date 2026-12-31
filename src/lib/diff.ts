@@ -29,7 +29,7 @@ export type DiffFile = {
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 /** Pfad aus git-Ausgabe: C-Quoting aufloesen (Umlaute kommen als \303\244) und a/ b/ abschneiden. */
-function path(raw: string): string {
+function path(raw: string, prefixed = true): string {
   let s = raw.trim();
   if (s.startsWith('"') && s.endsWith('"')) {
     const bytes: number[] = [];
@@ -48,7 +48,7 @@ function path(raw: string): string {
     }
     s = new TextDecoder().decode(new Uint8Array(bytes));
   }
-  return s === "/dev/null" ? s : s.replace(/^[ab]\//, "");
+  return s === "/dev/null" || !prefixed ? s : s.replace(/^[ab]\//, "");
 }
 
 export function parseDiff(text: string): DiffFile[] {
@@ -69,10 +69,10 @@ export function parseDiff(text: string): DiffFile[] {
       const l = lines[i];
       if (l.startsWith("new file mode")) f.status = "added";
       else if (l.startsWith("deleted file mode")) f.status = "deleted";
-      else if (l.startsWith("rename from ")) [f.status, f.oldPath] = ["renamed", path(l.slice(12))];
-      else if (l.startsWith("rename to ")) f.newPath = path(l.slice(10));
-      else if (l.startsWith("copy from ")) [f.status, f.oldPath] = ["copied", path(l.slice(10))];
-      else if (l.startsWith("copy to ")) f.newPath = path(l.slice(8));
+      else if (l.startsWith("rename from ")) [f.status, f.oldPath] = ["renamed", path(l.slice(12), false)];
+      else if (l.startsWith("rename to ")) f.newPath = path(l.slice(10), false);
+      else if (l.startsWith("copy from ")) [f.status, f.oldPath] = ["copied", path(l.slice(10), false)];
+      else if (l.startsWith("copy to ")) f.newPath = path(l.slice(8), false);
       else if (l.startsWith("--- ")) f.oldPath = path(l.slice(4));
       else if (l.startsWith("+++ ")) f.newPath = path(l.slice(4));
       else if (l.startsWith("Binary files ") || l === "GIT binary patch") f.binary = true;
@@ -138,7 +138,18 @@ function emit(head: string[], hunk: Hunk, lines: DiffLine[]): string {
 
 /** Patch nur fuer diesen Hunk (fuer `git apply [--cached] [--reverse]`). */
 export function hunkPatch(file: DiffFile, hunk: Hunk): string {
-  return emit(file.head, hunk, hunk.lines);
+  return emit(patchHead(file), hunk, hunk.lines);
+}
+
+/** Kopf eines Teil-Patches. Umbenennung/Kopie: nur Inhalt am neuen Pfad, sonst naehme --reverse die ganze Umbenennung zurueck. */
+function patchHead(file: DiffFile): string[] {
+  // Auch eine Modus-Aenderung gehoert zur Datei, nicht zum einzelnen Hunk.
+  if (file.status !== "renamed" && file.status !== "copied") return file.head.filter((l) => !/^(old|new) mode /.test(l));
+  // git haengt bei Pfaden mit Leerzeichen einen Tab an die ---/+++ Zeile
+  const plus = file.head.find((l) => l.startsWith("+++ "))!;
+  const minus = plus.replace(/^\+\+\+ ("?)b\//, "--- $1a/");
+  const name = (l: string) => l.slice(4).replace(/\t$/, "");
+  return [`diff --git ${name(minus)} ${name(plus)}`, minus, plus];
 }
 
 /** Kopf einer neuen/geloeschten Datei zur normalen Aenderung machen (Datei bleibt auf beiden Seiten). */
@@ -204,7 +215,7 @@ export function linesPatch(file: DiffFile, hunk: Hunk, selected: Set<number>, re
   const lines = reverse ? out.map(flip) : out;
   // Teilweise Loeschung (vorwaerts) bzw. teilweise zurueckgenommene Neuanlage: Datei bleibt bestehen
   const keep = partial && file.status === (reverse ? "added" : "deleted");
-  return emit(keep ? asModify(file.head) : file.head, hunk, lines);
+  return emit(keep ? asModify(file.head) : patchHead(file), hunk, lines);
 }
 
 export type ReviewNote = { text: string; lines: string[] };

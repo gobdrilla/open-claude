@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDiff, linesPatch, fileDiff, stat, reviewPrompt } from "./diff.ts";
+import { parseDiff, hunkPatch, linesPatch, fileDiff, stat, reviewPrompt } from "./diff.ts";
 
 const sample = `diff --git a/src/x.ts b/src/x.ts
 index 1111111..2222222 100644
@@ -101,6 +101,40 @@ Binary files a/bild.png and b/bild.png differ
   for (const f of files) assert.deepEqual(parseDiff(fileDiff(f)), [f]);
   assert.deepEqual(stat(files[0]), { a: 3, d: 2 });
   assert.deepEqual(stat(files[3]), { a: 0, d: 0 });
+});
+
+test("Teil-Patch einer Umbenennung aendert nur den neuen Pfad", () => {
+  // Tab hinter ---/+++ (Leerzeichen), C-Quoting, Ordner "b/", Modus-Aenderung
+  const renamed = `diff --git a/b/alt ü.txt b/b/neu ü.txt
+old mode 100644
+new mode 100755
+similarity index 80%
+rename from b/alt ü.txt
+rename to b/neu ü.txt
+index 1111111..2222222
+--- a/b/alt ü.txt\t
++++ b/b/neu ü.txt\t
+@@ -1 +1 @@
+-x
++y
+diff --git "a/q\\"alt" "b/q\\"neu"
+similarity index 80%
+copy from "q\\"alt"
+copy to "q\\"neu"
+--- "a/q\\"alt"
++++ "b/q\\"neu"
+@@ -1 +1 @@
+-x
++y
+`;
+  const [ren, copy] = parseDiff(renamed);
+  assert.deepEqual([ren.oldPath, ren.newPath], ["b/alt ü.txt", "b/neu ü.txt"]);
+  const want = "diff --git a/b/neu ü.txt b/b/neu ü.txt\n--- a/b/neu ü.txt\t\n+++ b/b/neu ü.txt\t\n@@ -1,1 +1,1 @@\n-x\n+y\n";
+  assert.equal(hunkPatch(ren, ren.hunks[0]), want);
+  assert.equal(linesPatch(ren, ren.hunks[0], new Set([0, 1]), true), want);
+  const [mode] = parseDiff("diff --git a/x b/x\nold mode 100644\nnew mode 100755\nindex 1111111..2222222\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-x\n+y\n");
+  assert.ok(!hunkPatch(mode, mode.hunks[0]).includes("mode"));
+  assert.ok(hunkPatch(copy, copy.hunks[0]).startsWith('diff --git "a/q\\"neu" "b/q\\"neu"\n--- "a/q\\"neu"\n+++ "b/q\\"neu"\n@@'));
 });
 
 test("reviewPrompt: sortiert nach Datei, dann Zeile numerisch", () => {

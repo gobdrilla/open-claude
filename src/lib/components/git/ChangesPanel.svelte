@@ -238,13 +238,11 @@
     confirm = {
       title: t("Unstagen und verwerfen?"),
       message:
-        f.index === "A"
+        f.index === "A" || f.index === "C"
           ? t("{path} ist neu und wird gelöscht.", { path: f.path })
           : t("Alle Änderungen in {path} (gestaget und nicht gestaget) gehen verloren.", { path: f.path }),
-      run: async () => {
-        await git.unstage(repo, [f.path]);
-        await git.discard(repo, f.orig ? [f.path, f.orig] : [f.path]);
-      },
+      // a copy's source keeps its own changes
+      run: () => git.discardStaged(repo, f.path, f.index === "C" ? null : f.orig),
     };
   }
 

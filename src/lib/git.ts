@@ -89,6 +89,7 @@ export const git = {
   unstage: (repo: string, paths: string[]) => call<void>("git_unstage", { repo, paths }),
   /** Aenderungen verwerfen; untracked Dateien werden geloescht. */
   discard: (repo: string, paths: string[]) => call<void>("git_discard", { repo, paths }),
+  discardStaged: (repo: string, path: string, orig: string | null) => call<void>("git_discard_staged", { repo, path, orig }),
   /** Patch anwenden (Hunk stagen: cached; unstagen: cached+reverse; verwerfen: reverse). */
   apply: (repo: string, patch: string, cached: boolean, reverse: boolean) =>
     call<void>("git_apply", { repo, patch, cached, reverse }),

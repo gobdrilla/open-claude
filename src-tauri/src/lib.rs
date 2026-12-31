@@ -923,6 +923,7 @@ pub fn run() {
             git::git_stage,
             git::git_unstage,
             git::git_discard,
+            git::git_discard_staged,
             git::git_apply,
             git::git_commit,
             git::git_branches,

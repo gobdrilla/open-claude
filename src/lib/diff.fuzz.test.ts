@@ -126,7 +126,9 @@ function fuzz(autocrlf: "false" | "true", rounds: number) {
       run(files, "stage");
       run(files, "discard");
       git(["add", "-A"]);
-      run(parseDiff(git(["diff", "--no-color", "--no-ext-diff", "--cached"])), "unstage");
+      // Umbenennungen mit Aenderung: der Teil-Patch darf die Umbenennung nicht zuruecknehmen
+      for (const [from, to] of [["ä ö.txt", "d/ü neu.txt"], ["m1.txt", "m2.txt"]]) git(["mv", from, to]);
+      run(parseDiff(git(["diff", "--no-color", "--no-ext-diff", "--cached", "-M"])), "unstage");
     }
     assert.ok(patches > 20, `nur ${patches} Patches`);
   } finally {

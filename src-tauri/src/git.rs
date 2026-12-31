@@ -608,7 +608,12 @@ fn diff(repo: &str, path: Option<&str>, staged: bool) -> Result<String, String> 
     if staged {
         cmd.arg("--cached");
     }
-    cmd.arg("--").args(path);
+    match path {
+        // Nur mit dem alten Pfad dazu sieht git die Umbenennung, sonst ist die Datei "neu". -M trotz diff.renames=false.
+        // Nicht bei Submodulen (Ordner): --submodule=log beschreibt deren Umbenennung falsch.
+        Some(p) if staged && !Path::new(repo).join(p).is_dir() => cmd.args(["-M", "--"]).args(with_origs(repo, &[p.to_string()])?),
+        _ => cmd.arg("--").args(path),
+    };
     out(&mut cmd)
 }
 
@@ -660,8 +665,12 @@ fn stage(repo: &str, paths: &[String]) -> Result<(), String> {
 /// Bei Umbenennungen gehoert der alte Pfad mit dazu, sonst bleibt dessen Loeschung gestaged.
 fn with_origs(repo: &str, paths: &[String]) -> Result<Vec<String>, String> {
     let mut all = paths.to_vec();
-    for f in status(repo)?.files {
-        if let Some(orig) = f.orig {
+    // Untracked sind nie Umbenennungen: deren Suche spart sich der Aufruf.
+    let raw = out(git(repo).args(["status", "--porcelain=v2", "-z", "--untracked-files=no"]))?;
+    for f in parse_status(&raw).files {
+        // Die Quelle einer Kopie ist eine eigene Aenderung, die bleibt unberuehrt.
+        let copy = f.index == "C" || f.worktree == "C";
+        if let Some(orig) = f.orig.filter(|_| !copy) {
             if paths.contains(&f.path) && !all.contains(&orig) {
                 all.push(orig);
             }
@@ -695,6 +704,24 @@ fn discard(repo: &str, paths: &[String]) -> Result<(), String> {
             .args(tracked))?;
     }
     Ok(())
+}
+
+/// Eine gestagte Datei zurueck auf HEAD. `orig`: alter Pfad einer Umbenennung; er kommt nur zurueck, wenn dort nichts liegt
+/// (eine inzwischen neu angelegte Datei ginge sonst verloren).
+fn discard_staged(repo: &str, path: &str, orig: Option<&str>) -> Result<(), String> {
+    unstage(repo, &[path.to_string()])?;
+    let at = |p: &str| Path::new(repo).join(p);
+    if let Some(o) = orig {
+        // Nur Gross/klein geaendert auf einem Dateisystem ohne Unterschied: dieselbe Datei, git kennt nur noch den alten Namen.
+        let same = at(o).canonicalize().is_ok_and(|a| at(path).canonicalize().is_ok_and(|b| a == b));
+        if same || at(o).symlink_metadata().is_err() {
+            out(lit(repo).args(["restore", "--worktree", "--", o]))?;
+        }
+        if same {
+            return Ok(());
+        }
+    }
+    discard(repo, &[path.to_string()])
 }
 
 /// `git apply` schreibt auch ohne Repository, und ein Patch nennt beliebige Ziele: jedes wie bei den fs-Commands pruefen.
@@ -1435,6 +1462,11 @@ pub async fn git_discard(repo: String, paths: Vec<String>) -> Result<(), String>
         return Ok(());
     }
     blocking(move || discard(&repo, &paths)).await
+}
+
+#[tauri::command]
+pub async fn git_discard_staged(repo: String, path: String, orig: Option<String>) -> Result<(), String> {
+    blocking(move || discard_staged(&repo, &path, orig.as_deref())).await
 }
 
 #[tauri::command]
@@ -2892,6 +2924,54 @@ refs/remotes/origin/feature/x\x1f \x1f\x1f\x1fs3\x1fd\x1fsub: mit doppelpunkt\n"
         let res = stash_apply(&r, 0, true);
         // Tracked-Teil kam mit Konflikt, neu.txt aus dem Stash fehlt: das ist kein Erfolg.
         assert!(res.is_err(), "{res:?}");
+    }
+
+    #[test]
+    fn m_rename_gestagt_und_kopie() {
+        let (_t, r) = fresh("rendiff");
+        let base: String = (1..=20).map(|i| format!("z{i}\n")).collect();
+        ci(&r, "alt ä.txt", &base, "start");
+        out(git(&r).args(["mv", "alt ä.txt", "neu ö.txt"])).unwrap();
+        put(&r, "neu ö.txt", base.replace("z2\n", "Z2\n"));
+        stage(&r, &v(&["neu ö.txt"])).unwrap();
+        // Auch wenn der Diff selbst keine Umbenennungen suchen soll, die Liste aber schon
+        out(git(&r).args(["config", "diff.renames", "false"])).unwrap();
+        out(git(&r).args(["config", "status.renames", "true"])).unwrap();
+        let d = diff(&r, Some("neu ö.txt"), true).unwrap();
+        assert!(d.contains("rename from alt ä.txt") && !d.contains("new file"), "{d}");
+        commit(&r, "umbenannt", false).unwrap();
+        // Kopie: die Quelle gehoert weder in den Diff noch wird sie mit unstaged
+        out(git(&r).args(["config", "status.renames", "copies"])).unwrap();
+        put(&r, "kopie.txt", base.replace("z2\n", "Z2\n"));
+        put(&r, "neu ö.txt", base.replace("z2\n", "Z2\n") + "quelle\n");
+        stage(&r, &v(&["kopie.txt", "neu ö.txt"])).unwrap();
+        assert_eq!(file(&status(&r).unwrap(), "kopie.txt").unwrap().index, "C");
+        assert!(!diff(&r, Some("kopie.txt"), true).unwrap().contains("quelle"));
+        unstage(&r, &v(&["kopie.txt"])).unwrap();
+        assert_eq!(file(&status(&r).unwrap(), "neu ö.txt").unwrap().index, "M");
+    }
+
+    #[test]
+    fn m_umbenennung_verwerfen() {
+        let (_t, r) = fresh("rendis");
+        ci(&r, "alt.txt", "inhalt\n", "start");
+        let mv = |a: &str, b: &str| out(git(&r).args(["mv", a, b])).unwrap();
+        let read = |p: &str| std::fs::read_to_string(Path::new(&r).join(p)).ok();
+        mv("alt.txt", "neu.txt");
+        discard_staged(&r, "neu.txt", Some("alt.txt")).unwrap();
+        assert!(read("neu.txt").is_none() && status(&r).unwrap().files.is_empty());
+        // Am alten Pfad liegt inzwischen eine neue Datei: sie bleibt.
+        mv("alt.txt", "neu.txt");
+        put(&r, "alt.txt", "wichtig\n");
+        discard_staged(&r, "neu.txt", Some("alt.txt")).unwrap();
+        assert_eq!((read("alt.txt").as_deref(), read("neu.txt")), (Some("wichtig\n"), None));
+        discard(&r, &v(&["alt.txt"])).unwrap();
+        // Nur Gross/klein
+        mv("alt.txt", "ALT.txt");
+        put(&r, "ALT.txt", "anders\n");
+        discard_staged(&r, "ALT.txt", Some("alt.txt")).unwrap();
+        assert_eq!(read("alt.txt").as_deref(), Some("inhalt\n"));
+        assert!(status(&r).unwrap().files.is_empty());
     }
 
     #[test]
