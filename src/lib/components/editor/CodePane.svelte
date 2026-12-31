@@ -61,8 +61,9 @@
   };
   const revertActions: HunkAction[] = [{ label: t("Zurücksetzen"), lineLabel: t("Zeilen zurücksetzen"), run: revert }];
 
-  // Die Callbacks greifen nur auf den Store zu, nie auf die Komponente: der EditorState ueberlebt sie.
-  const fresh = (doc: string) =>
+  // Die Callbacks greifen nur auf den Store zu, nie auf die Komponente: der EditorState ueberlebt sie. repo und path darum als
+  // Werte, die Props sind nach dem Abbau nicht mehr lesbar.
+  const fresh = (doc: string, repo: string, path: string) =>
     EditorState.create({
       doc,
       extensions: [
@@ -140,7 +141,7 @@
     const [r, p] = [repo, path];
     const snap = untrack(() => snapshots.get(key));
     const v = untrack(() => {
-      const state = snap?.state ?? fresh(f!.text);
+      const state = snap?.state ?? fresh(f!.text, repo, path);
       // Waehrend das Panel abgebaut war, kann die Datei nachgeladen worden sein.
       return new EditorView({ parent, state: sync(state, f!.text)?.state ?? state, scrollTo: snap?.scroll });
     });
@@ -160,7 +161,7 @@
         (e) => console.error("Grammatik", path, e), // Nicht ladbar: bleibt reiner Text.
       );
     return () => {
-      flush(repo, path);
+      flush(r, p);
       snapshots.set(key, { state: v.state, scroll: v.dom.isConnected ? v.scrollSnapshot() : (scroll ?? v.scrollSnapshot()) });
       // Geschlossene/umbenannte Dateien hinterlassen nichts. Erst danach pruefen: im Abbau liefert Svelte noch die alten Werte. peek statt
       // editor: nach drop() darf nichts neu entstehen.
