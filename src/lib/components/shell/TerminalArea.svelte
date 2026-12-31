@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Terminal-Ansicht: ClaudeBar, alle Terminals und daneben das Aktivitaets-Panel. Immer gemountet (nur versteckt);
+  // Terminal-Ansicht: ClaudeBar, alle Terminals und dazu (Seite je nach Layout) das Aktivitaets-Panel. Immer gemountet (nur versteckt);
   // die Dialoge hinter den Knoepfen der ClaudeBar gehoeren der Seite.
   import { untrack } from "svelte";
   import ActivityPanel from "$lib/components/ActivityPanel.svelte";
@@ -7,6 +7,8 @@
   import Splitter, { stored } from "$lib/components/Splitter.svelte";
   import Terminal from "$lib/components/Terminal.svelte";
   import { open as openFile } from "$lib/editor.svelte";
+  import { activitySide } from "$lib/layout.logic";
+  import { effective } from "$lib/layouts.svelte";
   import { closeSession, launch, launchGroup, nav, openEdit, openSessionTab } from "$lib/nav.svelte";
   import { pasted } from "$lib/pasteimg.svelte";
   import { isFree, projects } from "$lib/projects.svelte";
@@ -16,8 +18,14 @@
   let { onshare, onskills, onsettings }: { onshare: () => void; onskills: () => void; onsettings: () => void } = $props();
 
   const activeSession = $derived(sessions.activeSession);
-  // Aktivitaets-Panel rechts neben dem Terminal: Breite und offen/zu ueberleben den Neustart.
+  // Aktivitaets-Panel: Breite (links/rechts), Hoehe (oben/unten) und offen/zu ueberleben den Neustart.
   let sideW = $state(stored("term.side", 360));
+  let sideH = $state(stored("term.side.h", 260));
+  // Das Layout des Projekts der aktiven Sitzung. Es aendert nur CSS: die Terminals duerfen nie neu mounten.
+  const place = $derived(activitySide(effective(activeSession?.repo.path ?? null).claude));
+  const vertical = $derived(place === "top" || place === "bottom");
+  const flip = $derived(place === "left" || place === "top");
+  const PAD = { right: "py-2 pr-2", left: "py-2 pl-2", top: "px-2 pt-2", bottom: "px-2 pb-2" };
   let side = $state(stored("term.side.open", 1) === 1);
   function toggleSide() {
     side = !side;
@@ -51,8 +59,11 @@
     />
   {/if}
   <!-- ClaudeBar spans the full width so the activity panel starts below its bottom border. -->
-  <div class="flex min-h-0 flex-1">
-    <div class="flex min-w-0 flex-1 flex-col">
+  <!-- reading-flow: Tab-Reihenfolge wie sichtbar, auch umgekehrt. -->
+  <div
+    class="flex min-h-0 flex-1 [reading-flow:flex-visual] {vertical ? (flip ? 'flex-col-reverse' : 'flex-col') : flip ? 'flex-row-reverse' : ''}"
+  >
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       <div class="min-h-0 flex-1">
         {#each sessions.list as s (s.id)}
           <Terminal
@@ -76,8 +87,19 @@
       </div>
     </div>
     {#if side && activeSession && nav.view === "term"}
-      <Splitter bind:size={sideW} invert min={260} max={720} key="term.side" />
-      <div class="min-h-0 shrink-0 py-2 pr-2" style="width:{sideW}px; max-width:max(260px, 40%)">
+      <Splitter
+        bind:size={() => (vertical ? sideH : sideW), (v) => (vertical ? (sideH = v) : (sideW = v))}
+        axis={vertical ? "y" : "x"}
+        invert
+        {flip}
+        min={vertical ? 160 : 260}
+        max={vertical ? Infinity : 720}
+        key={vertical ? "term.side.h" : "term.side"}
+      />
+      <div
+        class="min-h-0 shrink-0 {PAD[place]}"
+        style={vertical ? `height:${sideH}px; max-height:max(160px, 60%)` : `width:${sideW}px; max-width:max(260px, 40%)`}
+      >
         <!-- Verlauf: every tab in this folder counts as open, also those of a repo group starting here. -->
         <ActivityPanel
           cwd={activeSession.host ?? activeSession.repo.path}

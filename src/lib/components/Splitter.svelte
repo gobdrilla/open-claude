@@ -18,9 +18,12 @@
     min = 120,
     max = Infinity,
     invert = false,
+    flip = false,
     key,
-  }: { size: number; axis?: "x" | "y"; min?: number; max?: number; invert?: boolean; key?: string } =
+  }: { size: number; axis?: "x" | "y"; min?: number; max?: number; invert?: boolean; flip?: boolean; key?: string } =
     $props();
+  // flip: der Elternteil zeigt die Reihenfolge per CSS umgekehrt (*-reverse); invert meint weiter die im DOM.
+  const sign = $derived(invert === flip ? 1 : -1);
 
   let el: HTMLDivElement;
 
@@ -50,7 +53,7 @@
 
     const move = (m: PointerEvent) => {
       const d = pos(m) - start;
-      size = clamp(from + (invert ? -d : d), limit);
+      size = clamp(from + sign * d, limit);
     };
     const up = () => {
       el.removeEventListener("pointermove", move);
@@ -66,7 +69,7 @@
     if (!d) return;
     e.preventDefault();
     const { shown, limit } = bounds();
-    size = clamp(shown + (invert ? -d : d), limit);
+    size = clamp(shown + sign * d, limit);
     save();
   }
 </script>

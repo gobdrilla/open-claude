@@ -40,6 +40,7 @@
   import { projects, rescan, type Cache } from "$lib/projects.svelte";
   import { loadSkills } from "$lib/projectskills.svelte";
   import { baseName, installPoll, pollTitles, renameSession, sessionOf, sessions } from "$lib/sessions.svelte";
+  import { loadLayouts } from "$lib/layouts.svelte";
   import { keyCmd, keys, loadKeys, overlayOpen, setPluginKeys } from "$lib/keys.svelte";
   import type { Context } from "$lib/keys.logic";
   import { LANG, t } from "$lib/i18n";
@@ -81,6 +82,7 @@
     editorDirty(unsaved()).catch(() => {});
   });
   onMount(() => void loadKeys());
+  onMount(() => void loadLayouts());
   $effect(() => setPluginKeys(pluginKeys()));
   async function toggleAutostart() {
     try {

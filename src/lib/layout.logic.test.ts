@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { closePanel, defaultLayout, filePanel, groupOf, groups, mainGroup, openPanel, panels, splitAt, type Edge, type Node } from "./dock.ts";
 import {
+  activitySide,
+  openLayouts,
   apply,
   createLayout,
   deleteLayout,
@@ -176,4 +178,36 @@ test("Migration: nur Umgestelltes, gleiche Plaetze teilen ein Layout, Groessen z
   assert.deepEqual(Object.keys(l.named), ["Layout one"]);
   assert.deepEqual(l.projects, { "c:/p/one": "Layout one", "c:/p/two": "Layout one" });
   assert.ok(panels(l.named["Layout one"].editor).indexOf("files") > 0);
+});
+
+test("activitySide: vier Seiten, auch verschachtelt", () => {
+  assert.equal(activitySide(standardSet().claude), "right");
+  for (const edge of ["left", "right", "top", "bottom"] as const) {
+    const set = movePanel(standardSet(), "claude", "activity", null, edge);
+    assert.equal(activitySide(set.claude), edge);
+  }
+  const nested = parsed({ claude: x(g("a", ["plugin-los"]), { ...x(g("b", ["activity"]), g("c", ["term"], true)), axis: "y" }) });
+  assert.equal(activitySide(setOf(nested, "x").claude), "top");
+});
+
+test("openLayouts: Migration nur ohne Schluessel, neuere Version und Ladefehler schreiben nie", async () => {
+  const run = async (stored: unknown, fail = false) => {
+    const writes: unknown[] = [];
+    let migrated = 0;
+    const store = {
+      get: async <T>() => {
+        if (fail) throw new Error("kaputt");
+        return stored as T | undefined;
+      },
+      set: async (_: string, v: unknown) => void writes.push(v),
+    };
+    const { layouts, save } = await openLayouts(store, async () => (migrated++, []));
+    await save({ ...layouts, rev: 7 });
+    return [migrated, writes.length];
+  };
+  assert.deepEqual(await run(undefined), [1, 2]);
+  assert.deepEqual(await run(emptyLayouts()), [0, 1]);
+  assert.deepEqual(await run("Unsinn"), [0, 1]);
+  assert.deepEqual(await run({ v: 2 }), [0, 0]);
+  assert.deepEqual(await run(undefined, true), [0, 0]);
 });

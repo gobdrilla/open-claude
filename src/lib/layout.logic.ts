@@ -25,6 +25,7 @@ import {
 } from "./dock.ts";
 import { dirKey } from "./gitstore.logic.ts";
 import { t } from "./i18n.ts";
+import type { Store } from "./settings.ts";
 
 export type View = "claude" | "editor" | "git";
 /** hidden: ausgeblendete Git-Panels. Ein Panel, das weder im Baum noch hier steht, kommt an seinen Standardplatz. */
@@ -440,4 +441,37 @@ export function migrate(entries: [repo: string, stored: string | null][]): Layou
     out = setProject(out, repo, name);
   }
   return out;
+}
+
+/** Wo das Aktivitaets-Panel im Claude-Baum liegt, vom Terminal aus gesehen. */
+export function activitySide(tree: Node): "left" | "right" | "top" | "bottom" {
+  if (tree.kind !== "split") return "right";
+  const at = (p: PanelId) => tree.children.findIndex((c) => groupOf(c, p));
+  const [term, activity] = [at("term"), at("activity")];
+  if (term === activity) return activitySide(tree.children[term]);
+  return tree.axis === "x" ? (activity < term ? "left" : "right") : activity < term ? "top" : "bottom";
+}
+
+/**
+ * Laden aus den Einstellungen; fehlt der Schluessel, einmalig aus `entries` migrieren. `save` schreibt nicht, wenn
+ * der Wert aus einer neueren Version stammt oder das Laden scheiterte: dann gilt Standard, die Datei bleibt.
+ */
+export async function openLayouts(store: Store, entries: () => Promise<Parameters<typeof migrate>[0]>) {
+  let layouts = emptyLayouts();
+  let writable = false;
+  try {
+    const raw = await store.get("layouts");
+    if (raw === undefined) {
+      layouts = migrate(await entries());
+      await store.set("layouts", layouts);
+      writable = true;
+    } else {
+      const parsed = parseLayouts(raw);
+      layouts = parsed.layouts;
+      writable = !parsed.locked;
+    }
+  } catch (e) {
+    console.error("layouts", e);
+  }
+  return { layouts, save: async (l: Layouts) => void (writable && (await store.set("layouts", l))) };
 }
