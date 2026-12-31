@@ -10,7 +10,7 @@ export default {
   "Edits annehmen": "Accept edits",
   "Nicht fragen": "Don't ask",
   "Alles erlauben": "Allow everything",
-  "{projekt}: {tool} wartet": "{projekt}: {tool} is waiting",
+  "{tool} wartet": "{tool} is waiting",
   // confirm
   Fortfahren: "Continue",
   "Sicher?": "Are you sure?",

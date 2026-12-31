@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { typeCommand } from "./claudecmd.ts";
-import { bannerText, tabState, type TabState } from "./claudemode.ts";
+import { askText, tabState, type TabState } from "./claudemode.ts";
 import type { Past } from "./components/HistoryPanel.svelte";
 import type { Panel } from "./components/start/SessionOverview.svelte";
 import { gitOf, refresh } from "./gitstore.svelte.ts";
@@ -138,7 +138,7 @@ export function installPoll(nav: { readonly view: string; gitRepo: Repo | null; 
       const prev = sessions.tabs[s.id];
       const seen = focused && nav.view === "term" && s.id === sessions.active;
       const next = tabState(prev, p, seen);
-      const text = next === "ask" ? bannerText(label(s), p?.waitingFor) : undefined;
+      const text = next === "ask" ? askText(p?.waitingFor) : undefined;
       // Neue Rueckfrage auch ohne Statuswechsel (zweite direkt nach der ersten): Text vergleichen.
       const fresh = text !== undefined && (prev !== "ask" || text !== asks.get(s.id));
       if (text === undefined) asks.delete(s.id);
@@ -147,7 +147,7 @@ export function installPoll(nav: { readonly view: string; gitRepo: Repo | null; 
       else sessions.banners[s.id] = text;
       if (fresh && !seen && !focused) {
         pendingFocus = s.id;
-        notify(text).catch(() => {});
+        notify(`${label(s)}: ${text}`).catch(() => {});
       }
       alert ||= (fresh && !seen) || (next === "done" && prev !== "done");
       if (next !== prev) sessions.tabs[s.id] = next;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bannerText, effortOf, modeOf, tabState } from "./claudemode.ts";
+import { askText, effortOf, modeOf, tabState } from "./claudemode.ts";
 
 test("modeOf", () => {
   assert.equal(modeOf(["❯ ", "  ▸▸ auto mode on (shift+tab to cycle)"]), "auto");
@@ -34,9 +34,9 @@ test("tabState", () => {
   assert.equal(tabState(undefined, null, false), undefined);
 });
 
-test("bannerText", () => {
-  assert.equal(bannerText("projekt", { tool: "Bash", summary: "npm i" }), "projekt: Bash »npm i« wartet");
-  assert.equal(bannerText("p", { tool: "Rückfrage", summary: "" }), "p: Rückfrage wartet");
+test("askText", () => {
+  assert.equal(askText({ tool: "Bash", summary: "npm i" }), "Bash »npm i« wartet");
+  assert.equal(askText({ tool: "Rückfrage", summary: "" }), "Rückfrage wartet");
   // aeltere Mod ohne waitingFor
-  assert.equal(bannerText("p", undefined), "p: Claude wartet");
+  assert.equal(askText(undefined), "Claude wartet");
 });

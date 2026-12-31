@@ -46,7 +46,7 @@ export function tabState(prev: TabState, p: { busy?: boolean; waiting?: boolean 
   return !seen && (prev === "run" || prev === "done") ? "done" : undefined;
 }
 
-/** Banner im Tab-Kopf und Text der OS-Benachrichtigung, z. B. "atelier: Bash »npm i« wartet". */
-export function bannerText(projekt: string, w: { tool: string; summary: string } | null | undefined): string {
-  return t("{projekt}: {tool} wartet", { projekt, tool: `${w?.tool ?? "Claude"}${w?.summary ? ` »${w.summary}«` : ""}` });
+/** Banner im Tab-Kopf neben dem Projektnamen, z. B. "Bash »npm i« wartet". */
+export function askText(w: { tool: string; summary: string } | null | undefined): string {
+  return t("{tool} wartet", { tool: `${w?.tool ?? "Claude"}${w?.summary ? ` »${w.summary}«` : ""}` });
 }
