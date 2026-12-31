@@ -20,8 +20,19 @@ use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State};
 
-use crate::lsp::{guard, plain};
 use crate::plugins::valid_id;
+
+pub(crate) fn guard<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Windows: canonicalize() liefert "\\?\C:\..."; cmd.exe (.cmd-Shims) und dotnet koennen damit nichts anfangen.
+pub(crate) fn plain(p: PathBuf) -> PathBuf {
+    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => p,
+    }
+}
 
 /// Nachrichten an das Plugin: stdout (Text-Stueck), JSON-RPC-Nachrichten eines Reads, stderr (ganze Zeilen), Ende.
 #[derive(Serialize)]
@@ -358,7 +369,7 @@ fn cancelled() -> String {
 }
 
 /// Freigabe pruefen, sonst fragen; Antwort und Ablehnung landen im Protokoll. `id`: Vorbehalt in Procs; fehlt er nach
-/// der Frage, wurde waehrenddessen abgebrochen und es gibt keine Freigabe. `again`: trotz frueherer Ablehnung fragen.
+/// der Frage, wurde waehrenddessen abgebrochen und es startet nichts. `again`: trotz frueherer Ablehnung fragen.
 fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &str, id: u64, again: bool) -> Result<(), String> {
     let (name, version) = (m["name"].as_str().unwrap_or(plugin), m["version"].as_str().unwrap_or("?"));
     let project = key(root);
@@ -428,13 +439,61 @@ fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &st
     }
     // Unter FILE pruefen und eintragen: Entfernen (kill_plugin, dann forget unter FILE) kommt nicht dazwischen.
     let _file = guard(&FILE);
-    if !guard(&app.state::<Procs>().0).contains_key(&id) {
-        log(app, plugin, "grant-cancelled", &project, line);
-        return Err(cancelled());
+    let live = guard(&app.state::<Procs>().0).contains_key(&id);
+    // Wie beim Nein gilt die Antwort fuer die gezeigte Erweiterung und das gezeigte Projekt, auch wenn inzwischen neu geladen
+    // wurde (sonst kaeme dieselbe Frage gleich noch einmal); gestartet wird dann trotzdem nichts.
+    if live || FORGOT.load(Ordering::SeqCst) == forgot {
+        log(app, plugin, "grant", &project, line);
+        set_listed(&refused, plugin, &project, false)?;
+        set_listed(&file, plugin, &project, true)?;
     }
-    log(app, plugin, "grant", &project, line);
-    set_listed(&refused, plugin, &project, false)?;
-    set_listed(&file, plugin, &project, true)
+    if live {
+        Ok(())
+    } else {
+        Err(cancelled())
+    }
+}
+
+// ---------- Rahmen (mode "jsonrpc") ----------
+
+/// Obergrenzen eines Rahmens: Header und Nachricht. Begrenzen den Puffer auch gegen Server, die Unsinn schicken.
+const MAX_HEAD: usize = 8 * 1024;
+const MAX_BODY: usize = 64 << 20;
+
+/// Naechste vollstaendige Nachricht aus buf entnehmen. None = noch unvollstaendig.
+/// Err = kaputter Rahmen (kein Content-Length, zu gross, Header zu lang): der Puffer ist dann geleert und der
+/// Datenstrom nicht mehr synchron, der Aufrufer beendet die Verbindung.
+pub(crate) fn frame(buf: &mut Vec<u8>) -> Option<Result<String, String>> {
+    // Nur im moeglichen Header suchen: ohne Trenner waechst der Puffer sonst unbegrenzt und jede Suche wird laenger.
+    let Some(end) = buf[..buf.len().min(MAX_HEAD + 4)].windows(4).position(|w| w == b"\r\n\r\n") else {
+        if buf.len() <= MAX_HEAD + 4 {
+            return None;
+        }
+        buf.clear();
+        return Some(Err(tr!("Header ohne Ende (über 8 KiB)", "Header without end (over 8 KiB)")));
+    };
+    let head = String::from_utf8_lossy(&buf[..end]).to_string();
+    let len = head
+        .lines()
+        .filter_map(|l| l.split_once(':'))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, v)| v.trim().parse::<usize>().ok());
+    let Some(len) = len else {
+        buf.clear();
+        return Some(Err(tr!("Header ohne Content-Length: {head}", "Header without Content-Length: {head}")));
+    };
+    if len > MAX_BODY {
+        buf.clear();
+        return Some(Err(tr!("Nachricht zu groß ({len} Bytes, höchstens 64 MiB)", "Message too large ({len} bytes, at most 64 MiB)")));
+    }
+    // Kein Ueberlauf: end <= MAX_HEAD und len <= MAX_BODY.
+    let total = end + 4 + len;
+    if buf.len() < total {
+        return None;
+    }
+    let body = String::from_utf8_lossy(&buf[end + 4..total]).into_owned();
+    buf.drain(..total);
+    Some(Ok(body))
 }
 
 // ---------- Pfade ----------
@@ -494,13 +553,23 @@ fn expand(dir: &str, home: &Path, env: impl Fn(&str) -> Option<OsString>) -> Res
     Ok(base.filter(|b| b.is_absolute()).map(|b| b.join(rest.trim_start_matches(SEP))))
 }
 
+/// node_modules/.bin/<tool> ab cwd aufwaerts bis zum Projektordner (Windows: .cmd/.exe).
+pub(crate) fn local_bin(repo: &Path, cwd: &Path, tool: &str, windows: bool, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    // Windows: npm/pnpm legen .cmd-Shims an, bun .exe
+    let exes = crate::deps::exe_names(tool, windows);
+    cwd.ancestors()
+        .take_while(|d| d.starts_with(repo))
+        .flat_map(|d| exes.iter().map(move |e| d.join("node_modules").join(".bin").join(e)))
+        .find(|p| exists(p))
+}
+
 /// Programm suchen: node_modules/.bin des Projekts (nur mit Freigabe), dann `dirs` (absolut), dann PATH.
 fn find(root: &Path, name: &str, dirs: &[PathBuf], local: bool) -> Option<PathBuf> {
     if name.is_empty() || name.contains(['/', '\\']) || Path::new(name).is_absolute() {
         return None;
     }
     local
-        .then(|| crate::lsp::local_bin(root, root, name, cfg!(windows), Path::is_file))
+        .then(|| local_bin(root, root, name, cfg!(windows), Path::is_file))
         .flatten()
         .or_else(|| dirs.iter().filter(|d| d.is_absolute()).find_map(|d| crate::deps::exe_in(d, name)))
         .or_else(|| crate::deps::which(name))
@@ -661,7 +730,7 @@ fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, a
                 buf.extend_from_slice(&chunk[..n]);
                 let msg = if rpc {
                     let mut d = Vec::new();
-                    while let Some(m) = crate::lsp::frame(&mut buf) {
+                    while let Some(m) = frame(&mut buf) {
                         match m {
                             Ok(m) => d.push(m),
                             Err(e) => {
@@ -809,6 +878,56 @@ pub async fn plugin_which(app: AppHandle, plugin: String, repo: String, name: St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lokales_binary_nur_im_projekt() {
+        let repo = Path::new("/r");
+        let any = |_: &Path| true;
+        assert_eq!(local_bin(repo, Path::new("/r/a/b"), "jest", false, any).unwrap(), Path::new("/r/a/b/node_modules/.bin/jest"));
+        let only_home = |p: &Path| p == Path::new("/node_modules/.bin/jest");
+        assert_eq!(local_bin(repo, Path::new("/r/a"), "jest", false, only_home), None);
+    }
+
+    fn msg(body: &str) -> Vec<u8> {
+        format!("Content-Length: {}\r\n\r\n{body}", body.len()).into_bytes()
+    }
+
+    #[test]
+    fn frame_zerlegt_nachrichten() {
+        let mut b = [msg(r#"{"a":1}"#), msg(r#"{"b":"ä"}"#)].concat();
+        assert_eq!(frame(&mut b), Some(Ok(r#"{"a":1}"#.into())));
+        assert_eq!(frame(&mut b), Some(Ok(r#"{"b":"ä"}"#.into())));
+        assert_eq!(frame(&mut b), None);
+        assert!(b.is_empty());
+        // Ueber zwei Reads verteilt, mit weiterem Header.
+        let full = b"Content-Type: x\r\ncontent-length: 2\r\n\r\n{}".to_vec();
+        let mut b = full[..10].to_vec();
+        assert_eq!(frame(&mut b), None);
+        b.extend_from_slice(&full[10..]);
+        assert_eq!(frame(&mut b), Some(Ok("{}".into())));
+        let mut b = b"X: 1\r\n\r\n".to_vec();
+        assert!(matches!(frame(&mut b), Some(Err(_))));
+        assert!(b.is_empty());
+    }
+
+    #[test]
+    fn frame_ohne_ueberlauf_und_begrenzt() {
+        // usize::MAX lief frueher in `end + 4 + len` ueber (Panic, mit panic = "abort" das Ende der App).
+        for len in [u64::MAX.to_string(), (MAX_BODY + 1).to_string(), "99999999999999999999999".into()] {
+            let mut b = format!("Content-Length: {len}\r\n\r\n{{}}").into_bytes();
+            assert!(matches!(frame(&mut b), Some(Err(_))), "{len}");
+            assert!(b.is_empty());
+        }
+        // Ohne Header-Ende: bis 8 KiB warten, danach Fehler statt endlos puffern.
+        let mut b = vec![b'x'; MAX_HEAD];
+        assert_eq!(frame(&mut b), None);
+        b.extend_from_slice(&[b'x'; 5]);
+        assert!(matches!(frame(&mut b), Some(Err(_))));
+        assert!(b.is_empty());
+        // Groesste erlaubte Laenge: unvollstaendig, kein Fehler.
+        let mut b = format!("Content-Length: {MAX_BODY}\r\n\r\nab").into_bytes();
+        assert_eq!(frame(&mut b), None);
+    }
 
     #[test]
     fn utf8_bleibt_ganz() {

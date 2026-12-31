@@ -14,7 +14,7 @@ use tauri::http::{header, Method, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, Runtime, UriSchemeResponder, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::lsp::guard;
+use crate::plugin_proc::guard;
 use crate::preview::status;
 
 /// So lange nach dem Zeigen zaehlen weder Tasten noch "Erlauben": die Frage kann beim Tippen oder Klicken aufgehen.

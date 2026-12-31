@@ -1,4 +1,4 @@
-// Mitgelieferte Erweiterung "lsp": Language-Server ueber die Plugin-API, bis Schritt 6.8 standardmaessig aus.
+// Mitgelieferte Erweiterung "lsp": Language-Server ueber die Plugin-API.
 import type { Context } from "../../lib/plugins/atelier-editor";
 import { ctx, setCtx } from "./host.ts";
 

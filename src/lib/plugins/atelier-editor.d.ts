@@ -537,7 +537,7 @@ export interface TextProcess extends ProcessBase {
 }
 
 /**
- * stdio mit JSON-RPC und Content-Length-Rahmen (LSP); Rust rahmt, wie heute lsp.rs. Nachrichten sind JSON-Strings, hoechstens
+ * stdio mit JSON-RPC und Content-Length-Rahmen (LSP); Rust rahmt. Nachrichten sind JSON-Strings, hoechstens
  * 64 MiB. Ein kaputter Rahmen (kein Content-Length, zu gross) beendet den Prozess, der Grund kommt ueber onStderr.
  */
 export interface RpcProcess extends ProcessBase {

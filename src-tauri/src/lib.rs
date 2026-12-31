@@ -30,8 +30,6 @@ mod ide;
 // Debug builds: test bridge for scripts/ui.mjs (eval in the webview, no focus needed).
 #[cfg_attr(not(debug_assertions), allow(dead_code))]
 mod devbridge;
-// Language-Server fuer den Editor (stdio), Diagnostics auch fuer Claude.
-mod lsp;
 // Wach-Halt bei zugeklapptem Laptop, nur solange Claude arbeitet.
 mod awake;
 #[cfg(target_os = "macos")]
@@ -410,7 +408,6 @@ fn scan_blocking(root: String, extra: Vec<String>) -> Result<Vec<Repo>, String> 
 fn shutdown(app: &tauri::AppHandle) {
     app.state::<pty::Ptys>().close_all();
     app.state::<ide::Ides>().close_all();
-    app.state::<lsp::Lsps>().kill_all();
     app.state::<plugin_proc::Procs>().kill_all();
     awake::stop(app);
     unity::kill_all();
@@ -518,7 +515,7 @@ fn trashable(path: &str, root: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Vorab pruefen, ob trash_repo loeschen wuerde: vorher werden Sitzung, Run und LSP beendet.
+/// Vorab pruefen, ob trash_repo loeschen wuerde: vorher werden Sitzung und Run beendet.
 #[tauri::command]
 fn trash_check(path: String, root: String) -> Result<(), String> {
     trashable(&path, &root).map(|_| ())
@@ -837,7 +834,6 @@ pub fn run() {
         .manage(complete::Completer::default())
         .manage(preview::PreviewRoots::default())
         .manage(ide::Ides::<tauri::Wry>::default())
-        .manage(lsp::Lsps::default())
         .manage(plugins::PluginDiags::default())
         .manage(plugin_proc::Procs::default())
         // WebView neu geladen: die Plugins der alten Seite sind weg, ihre Programme haetten keinen Besitzer mehr.
@@ -1047,9 +1043,6 @@ pub fn run() {
             devbridge::dev_bridge_reply,
             ide::ide_editor_state,
             l10n::set_lang,
-            lsp::lsp_start,
-            lsp::lsp_send,
-            lsp::lsp_stop,
             awake::set_awake
         ])
         .plugin(

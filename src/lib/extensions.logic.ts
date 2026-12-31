@@ -53,6 +53,16 @@ export type Manifest = {
 export type Parsed = { manifest: Manifest; warnings: string[] } | { error: string };
 export type Values = Record<string, string | boolean>;
 
+/** Inlay-Hinweise, Code Vision und Formatieren standen in localStorage "editor:<key>"; dort Gesetztes geht vor. */
+export function lspPrefs(old: (key: string) => string | null, set: Values = {}): Values {
+  const out = { ...set };
+  for (const key of ["inlay", "lens", "format"]) {
+    const v = old(`editor:${key}`);
+    if (v !== null && !(key in out)) out[key] = v === "1";
+  }
+  return out;
+}
+
 // Git config variable names are case-insensitive and allow only alphanumerics and "-": lowercase kebab only.
 const IDENT = /^[a-z][a-z0-9-]*$/;
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;

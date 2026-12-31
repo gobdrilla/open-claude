@@ -41,6 +41,8 @@ const listeners = new Set<(project: string, server: string, state?: State) => vo
 const repaired = new Set<string>();
 /** Letzter Startfehler: ohne offenes Dokument vergisst die Verbindung ihn sofort, Claudes Werkzeug will ihn trotzdem nennen. */
 const failures = new Map<string, string>();
+/** Ausgeschaltet: der Abbau der Editoren fragt noch an, mit totem ctx. */
+let off = false;
 
 const k = (project: string, server: string) => `${project}\n${server}`;
 const message = (e: unknown) => (typeof e === "object" && e && "message" in e ? String(e.message) : String(e));
@@ -74,6 +76,7 @@ export async function request(project: string, path: string): Promise<LSPClient 
 
 /** after: Ende des Vorgaengers, damit nie zwei Prozesse desselben Servers laufen. */
 function open(project: string, server: string, ask = false, after?: Promise<unknown>): Promise<LSPClient | null> {
+  if (off) return Promise.resolve(null);
   const id = k(project, server);
   let conn = conns.get(id);
   if (!conn) {
@@ -307,6 +310,7 @@ async function allow(project?: string) {
 
 export function start() {
   clear();
+  off = false;
   ctx.commands.register("allow", (call) => allow(call.project));
   ctx.commands.register("restart", ({ project }) => {
     const mine = [...conns.values()].filter((c) => c.project === project);
@@ -319,6 +323,7 @@ export function start() {
 
 /** Erweiterung aus: Modulzustand leeren, die Prozesse beendet danach die App (Disposables von ctx.process). */
 export function clear() {
+  off = true;
   const old = [...conns.values()];
   conns.clear();
   states.clear();

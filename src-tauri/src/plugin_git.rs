@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
 use crate::git::blocking;
-use crate::lsp::guard;
+use crate::plugin_proc::guard;
 use crate::plugin_proc::{hidden, shown};
 use crate::plugins::{install_dir, installed_manifest, read_manifest, valid_id, Origin};
 

@@ -56,25 +56,42 @@ pub(crate) fn valid_id(id: &str) -> bool {
         && !device(id)
 }
 
+fn severity(n: Option<u64>) -> &'static str {
+    match n {
+        Some(2) => "Warning",
+        Some(3) => "Information",
+        Some(4) => "Hint",
+        _ => "Error",
+    }
+}
+
+/// file-URI -> Pfad, damit unterschiedliche Kodierungen (c%3A, Leerzeichen) gleich vergleichen.
+fn norm(uri: &str) -> Option<PathBuf> {
+    let p = tauri::Url::parse(uri).ok()?.to_file_path().ok()?;
+    // Windows: Server melden teils "c:/dev/x" statt "C:/Dev/x" — dieselbe Datei.
+    Some(if cfg!(windows) { p.to_string_lossy().to_lowercase().into() } else { p })
+}
+
 /// Befunde der Plugins (ctx.editor.setDiagnostics) fuer getDiagnostics im IDE-Protokoll: (Projekt, Plugin, Datei-URI) -> LSP-Diagnostics.
 #[derive(Default)]
 pub struct PluginDiags(Mutex<HashMap<(PathBuf, String, String), Vec<Value>>>);
 
 impl PluginDiags {
-    /// Wie Lsps::diagnostics: [{uri, diagnostics:[{message, severity, range, source}]}] fuer das Projekt, optional nur eine Datei.
+    /// Format wie getDiagnostics der VS-Code-Extension: [{uri, diagnostics:[{message, severity, range, source, code}]}] fuer das Projekt,
+    /// optional nur eine Datei.
     pub fn diagnostics(&self, repo: &str, uri: Option<&str>) -> Vec<Value> {
         let Ok(root) = Path::new(repo).canonicalize() else { return vec![] };
-        let want = uri.map(crate::lsp::norm);
+        let want = uri.map(norm);
         let map = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let mut by_uri: HashMap<&String, Vec<Value>> = HashMap::new();
         for ((r, _, u), list) in map.iter() {
-            if *r != root || want.as_ref().is_some_and(|w| *w != crate::lsp::norm(u)) {
+            if *r != root || want.as_ref().is_some_and(|w| *w != norm(u)) {
                 continue;
             }
             let items = by_uri.entry(u).or_default();
             for d in list {
                 let mut d = d.clone();
-                d["severity"] = crate::lsp::severity(d["severity"].as_u64()).into();
+                d["severity"] = severity(d["severity"].as_u64()).into();
                 items.push(d);
             }
         }
@@ -159,11 +176,37 @@ pub fn adopt_bundled(app: &AppHandle) {
             }
             Ok(())
         });
+        // Erst, wenn ein fremder Ordner unter der id beiseite ist: sonst gaelten die Server beim naechsten Start als dessen Daten.
+        if *id == "lsp" && r.is_ok() {
+            adopt_servers(&base);
+        }
         match r {
             Ok(None) => {}
             Ok(Some(to)) => crate::plugin_proc::log(app, id, "replaced", "", &to.to_string_lossy()),
             Err(e) => crate::plugin_proc::log(app, id, "replace-error", "", &e),
         }
+    }
+}
+
+/// Bis Schritt 6.8 lagen heruntergeladene Language-Server in `<app_data>/lsp`, jetzt im Datenordner der Erweiterung "lsp". Ein
+/// Umbenennen (ganz oder gar nicht); was nicht geht, bleibt liegen und die Server werden neu geladen.
+fn adopt_servers(base: &Path) {
+    let old = base.join("lsp");
+    let new = base.join("plugin-data").join("lsp");
+    // Nur ein echter Ordner: eine Verknuepfung zeigte mit den Rechten der Erweiterung aus den App-Daten heraus.
+    let folder = |p: &Path| p.symlink_metadata().is_ok_and(|m| m.is_dir());
+    if !folder(&old) {
+        return;
+    }
+    // Nur leer (spawn legt ihn an); ein befuelltes Ziel bleibt, wie es ist.
+    if folder(&new) {
+        let _ = std::fs::remove_dir(&new);
+    }
+    if new.symlink_metadata().is_ok() {
+        return;
+    }
+    if let Err(e) = std::fs::create_dir_all(base.join("plugin-data")).and_then(|()| rename_retry(&old, &new)) {
+        eprintln!("Language-Server nicht uebernommen: {e}");
     }
 }
 
@@ -455,13 +498,13 @@ pub(crate) fn install_held(app: &AppHandle, src: &str, origin: Origin) -> Result
             return Err(tr!("Quellpfad enthält Steuerzeichen", "Source path contains control characters"));
         }
         let old = installed_manifest(app, &id).ok().and_then(|o| o["version"].as_str().map(String::from));
-        let source = origin.source.clone().unwrap_or_else(|| crate::lsp::plain(src.clone()).to_string_lossy().into_owned());
+        let source = origin.source.clone().unwrap_or_else(|| crate::plugin_proc::plain(src.clone()).to_string_lossy().into_owned());
         // Update aus anderer Quelle: erteilte Projektfreigaben galten dem bisherigen Code.
         let before = std::fs::read_to_string(dst.join(SOURCE));
         // Ohne .source (Erstinstallation, Ordner von Hand angelegt oder geloescht) gibt es keine geerbten Freigaben.
         let fresh = before.is_err();
         let moved = before.ok().filter(|s| origin_of(s) != origin_of(&source));
-        let shown_src = origin.shown.clone().unwrap_or_else(|| crate::plugin_proc::shown(&crate::lsp::plain(src.clone()).display().to_string(), 500));
+        let shown_src = origin.shown.clone().unwrap_or_else(|| crate::plugin_proc::shown(&crate::plugin_proc::plain(src.clone()).display().to_string(), 500));
         let ask = install_text(&m, &id, &shown_src, old.as_deref(), moved.is_some(), origin.update) + &origin.extra;
         let detail = format!("{} {} ({})", m["name"].as_str().unwrap_or(&id), m["version"].as_str().unwrap_or("?"), shown_src);
         let (title, yes) = if origin.dev { (tr!("Aus Ordner entwickeln?", "Develop from folder?"), tr!("Entwickeln", "Develop")) } else if origin.update { (tr!("Erweiterung aktualisieren?", "Update extension?"), tr!("Aktualisieren", "Update")) } else { (tr!("Erweiterung installieren?", "Install extension?"), tr!("Installieren", "Install")) };
@@ -812,6 +855,57 @@ mod tests {
         put("4");
         assert!(adopt(&t, "lsp", 9, false, false, &|| panic!(), &|| panic!()).unwrap().is_some());
         assert!(!dir.exists() && data.is_dir());
+    }
+
+    #[test]
+    fn server_ordner_uebernehmen() {
+        let t = crate::test_util::Tmp::new("plugins-servers");
+        let (old, new) = (t.join("lsp"), t.join("plugin-data").join("lsp"));
+        let put = |d: &Path, s: &str| {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("x"), s).unwrap();
+        };
+        adopt_servers(&t);
+        assert!(!new.exists());
+        // Leeres Ziel weicht.
+        std::fs::create_dir_all(&new).unwrap();
+        put(&old, "alt");
+        adopt_servers(&t);
+        assert!(!old.exists() && std::fs::read_to_string(new.join("x")).unwrap() == "alt");
+        // Befuelltes Ziel bleibt, der alte Ordner auch.
+        put(&old, "zweit");
+        adopt_servers(&t);
+        assert!(old.join("x").is_file() && std::fs::read_to_string(new.join("x")).unwrap() == "alt");
+        // Eine Verknuepfung wandert nicht.
+        std::fs::remove_dir_all(&old).unwrap();
+        std::fs::remove_dir_all(&new).unwrap();
+        let out = t.join("draussen");
+        put(&out, "fremd");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&out, &old).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&old, &out]).output().unwrap().status.success());
+        adopt_servers(&t);
+        assert!(!new.exists() && old.join("x").is_file());
+    }
+
+    #[test]
+    fn befunde_im_vs_code_format() {
+        let t = crate::test_util::Tmp::new("plugins-diags");
+        let root = t.canonicalize().unwrap();
+        let file = tauri::Url::from_file_path(root.join("a b.rs")).unwrap().to_string();
+        let list = [Some(1), Some(2), Some(3), Some(4), None].map(|s| json!({ "message": "m", "severity": s, "code": 2304 })).to_vec();
+        let state = PluginDiags::default();
+        state.0.lock().unwrap().insert((root.clone(), "lsp".into(), file.clone()), list);
+        let repo = root.to_string_lossy();
+        let all = state.diagnostics(&repo, None);
+        let sev: Vec<_> = all[0]["diagnostics"].as_array().unwrap().iter().map(|d| d["severity"].clone()).collect();
+        assert_eq!(sev, ["Error", "Warning", "Information", "Hint", "Error"]);
+        assert_eq!(all[0]["diagnostics"][0]["code"], 2304);
+        // Andere Kodierung derselben Datei, fremde Datei, fremdes Projekt.
+        assert_eq!(state.diagnostics(&repo, Some(&file.replace("a%20b", "a b"))).len(), 1);
+        assert!(state.diagnostics(&repo, Some(&file.replace("a%20b", "x"))).is_empty());
+        assert!(state.diagnostics(&std::env::temp_dir().to_string_lossy(), None).is_empty());
     }
 
     fn tmp(name: &str) -> crate::test_util::Tmp {

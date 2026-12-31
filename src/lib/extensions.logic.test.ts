@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parsePluginManifest } from "./plugins/manifest.ts";
 import {
+  lspPrefs,
   MAX_LINKS,
   MAX_TEXT,
   REQUIRED,
@@ -226,4 +227,11 @@ test("serial: Schreibvorgänge nacheinander, Fehler blockiert nicht", async () =
   await assert.rejects(b, /fail/);
   assert.equal(await c, "unset");
   assert.deepEqual(log, ["start set", "end set", "start fail", "end fail", "start unset", "end unset"]);
+});
+
+test("lspPrefs: alte Editor-Schalter, ohne Gesetztes zu ueberschreiben", () => {
+  const old: Record<string, string> = { "editor:inlay": "0", "editor:format": "1", "editor:lens": "0" };
+  const get = (k: string) => old[k] ?? null;
+  assert.deepEqual(lspPrefs(get, { lens: true }), { inlay: false, format: true, lens: true });
+  assert.deepEqual(lspPrefs(() => null), {});
 });

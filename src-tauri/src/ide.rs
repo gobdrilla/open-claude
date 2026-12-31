@@ -1,7 +1,7 @@
 //! Je Claude-Session zwei lokale Server, beide nur auf 127.0.0.1 und mit Zufallstoken:
 //! - IDE-Protokoll von Claude Code (WebSocket-MCP, Lockfile ~/.claude/ide/<port>.lock, CLAUDE_CODE_SSE_PORT):
 //!   Edits als Diff zum Annehmen/Ablehnen in der App, Auswahl im Editor als Kontext, @-Erwaehnung,
-//!   Diagnostics der Language-Server (src/lsp.rs).
+//!   Befunde der Erweiterungen (plugins::PluginDiags).
 //! - MCP ueber HTTP fuer das Modell (eingebaute Mod, .claude-plugin/plugin.json): git und GitHub/GitLab-API
 //!   mit dem Konto aus der App, Datei im Editor zeigen, Language-Server des Editors
 //!   (lsp, ausgefuehrt im Frontend: agent.svelte.ts). Token bleiben im Schluesselbund.
@@ -465,23 +465,9 @@ async fn ide_call<R: Runtime>(ctx: &Ctx<R>, name: &str, a: &Value) -> Result<Vec
         }
         "getDiagnostics" => {
             let uri = a["uri"].as_str().filter(|u| !u.is_empty());
-            let mut d = ctx.app.try_state::<crate::lsp::Lsps>().map_or(json!([]), |l| l.diagnostics(&ctx.repo, uri));
-            // Befunde der Plugins (ctx.editor.setDiagnostics) kommen dazu, gleiche Form.
-            if let (Some(list), Some(p)) = (d.as_array_mut(), ctx.app.try_state::<crate::plugins::PluginDiags>()) {
-                for extra in p.diagnostics(&ctx.repo, uri) {
-                    // Dieselbe Datei (gleiche URI, auch bei anderer Kodierung) bekommt ein Objekt, nicht zwei.
-                    let same = |v: &Value| v["uri"].as_str().zip(extra["uri"].as_str()).is_some_and(|(a, b)| a == b || (crate::lsp::norm(a).is_some() && crate::lsp::norm(a) == crate::lsp::norm(b)));
-                    match list.iter_mut().find(|v| same(v)) {
-                        Some(v) => {
-                            if let (Some(to), Some(from)) = (v["diagnostics"].as_array_mut(), extra["diagnostics"].as_array()) {
-                                to.extend(from.iter().cloned());
-                            }
-                        }
-                        None => list.push(extra),
-                    }
-                }
-            }
-            Ok(vec![text(&d.to_string())])
+            // Befunde der Erweiterungen (ctx.editor.setDiagnostics), auch die der Language-Server.
+            let d = ctx.app.try_state::<crate::plugins::PluginDiags>().map_or_else(Vec::new, |p| p.diagnostics(&ctx.repo, uri));
+            Ok(vec![text(&json!(d).to_string())])
         }
         "closeAllDiffTabs" => {
             let n = close(ctx, |_| true);

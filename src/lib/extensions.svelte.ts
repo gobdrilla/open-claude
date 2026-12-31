@@ -4,7 +4,7 @@ import { t } from "./i18n.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import type { Store } from "./settings.ts";
-import { compileLinker, resolve, serial, type Linker, type Manifest, type Values } from "./extensions.logic.ts";
+import { compileLinker, lspPrefs, resolve, serial, type Linker, type Manifest, type Values } from "./extensions.logic.ts";
 import { parsePluginManifest } from "./plugins/manifest.ts";
 import { safeMode } from "./safemode.ts";
 
@@ -86,9 +86,24 @@ export async function initExtensions(s: Store) {
   } catch {
     // Kein oder kaputter Speicher: der naechste Check fuellt die Liste neu.
   }
+  await adoptLspPrefs();
   await rescan();
   // Einmal pro App-Start, hoechstens alle 24 h; Fehler (offline) sind hier still.
   void checkUpdates(false);
+}
+
+/** Einmalig (bis 6.8 Einstellungen des Editors): uebernehmen, erst nach dem Speichern die alten Schluessel entfernen. */
+async function adoptLspPrefs() {
+  const keys = ["inlay", "lens", "format"].map((k) => `editor:${k}`);
+  try {
+    if (keys.every((k) => localStorage.getItem(k) === null)) return;
+    exts.settings.lsp = lspPrefs((k) => localStorage.getItem(k), exts.settings.lsp);
+    await save();
+    for (const k of keys) localStorage.removeItem(k);
+  } catch (e) {
+    // Der naechste Start versucht es wieder.
+    console.error(e);
+  }
 }
 
 /** Built-ins first: on the same id the built-in wins, the user one shows "ID schon vergeben". */
@@ -141,7 +156,7 @@ const translated = (m: Manifest): Manifest => ({
   },
 });
 
-const OFF_BY_DEFAULT = new Set(["extras", "lsp"]);
+const OFF_BY_DEFAULT = new Set(["extras"]);
 /** Built-ins default to on (Jira stays inert without a URL) unless listed above; user extensions are off until switched on. */
 // Abgesichert ist keine an; die gespeicherten Schalter bleiben.
 export const isOn = (e: Entry) => !safeMode && !!e.manifest && !e.error && (exts.enabled[e.manifest.id] ?? (e.source === "builtin" && !OFF_BY_DEFAULT.has(e.manifest.id)));

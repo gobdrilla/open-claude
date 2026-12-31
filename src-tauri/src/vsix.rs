@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 use tauri::AppHandle;
 
 use crate::git::{blocking, device};
-use crate::lsp::guard;
+use crate::plugin_proc::guard;
 use crate::plugin_proc::hidden;
 use crate::plugins::{install_dir, Origin};
 

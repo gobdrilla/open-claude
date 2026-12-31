@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::lsp::guard;
+use crate::plugin_proc::guard;
 use crate::plugin_proc::{hidden, load, log, save, shown, ASK};
 
 /// Laden des Plugins und Handler zusammen; die Zeit im Freigabedialog zaehlt nicht mit. Fuer Claude zaehlt sie: darum `timeout` in

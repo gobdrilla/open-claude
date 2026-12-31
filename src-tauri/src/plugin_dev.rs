@@ -18,7 +18,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::files::{contained, local_disk};
 use crate::git::blocking;
-use crate::lsp::{guard, plain};
+use crate::plugin_proc::{guard, plain};
 use crate::plugins::{self, Origin};
 
 struct Link {
