@@ -303,6 +303,8 @@
 
   /** Tasten der Startseite; +page.svelte ruft das erst, wenn weder Dialog noch Menue dran sind. */
   export function handleKey(e: KeyboardEvent) {
+    // Offenes Menue (+ Projekt, Kontextmenue): die Kuerzel wirkten sonst darunter weiter.
+    if (document.querySelector('[role="menu"]')) return;
     // Ohne Alt: AltGr ist unter Windows Strg+Alt und loest sonst Kuerzel statt Zeichen aus.
     const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
     // Alt+1..9: n-th hit in its last view. By code: Option+digit on the Mac types a character.
@@ -327,6 +329,9 @@
       if (query) query = "";
       else onclose();
     } else {
+      // Tippen sucht immer, auch wenn der Fokus auf einem Knopf oder nirgends liegt; das Zeichen landet dann im Feld.
+      const typed = e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (typed && !(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]"))) input?.focus();
       return;
     }
     e.preventDefault();
