@@ -2,16 +2,16 @@
 import type { Context } from "../../lib/plugins/atelier-editor";
 import { ctx, setCtx } from "./host.ts";
 
-let client: typeof import("./client.ts") | undefined;
+let attach: typeof import("./attach.ts") | undefined;
 
 export async function activate(c: Context) {
   setCtx(c);
-  client = await import("./client.ts");
+  attach = await import("./attach.ts");
   // Waehrend des Imports aus und wieder an: dann laeuft schon die naechste Aktivierung.
-  if (ctx === c) client.start();
+  if (ctx === c) attach.start();
 }
 
 /** Mitgelieferter Code wird beim Wiedereinschalten nicht neu ausgewertet: aller Modulzustand muss hier weg. */
 export function deactivate(c: Context) {
-  if (ctx === c) client?.clear();
+  if (ctx === c) attach?.clear();
 }

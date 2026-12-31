@@ -12,4 +12,12 @@ export const en: Record<string, string> = {
   "Language-Server sind in diesem Projekt schon erlaubt.": "Language servers are already allowed in this project.",
   "Kein Language-Server für die Dateien dieses Projekts.": "No language server for the files of this project.",
   "In diesem Projekt läuft kein Language-Server.": "No language server is running in this project.",
+  "Erneut versuchen": "Try again",
+  "Ausblenden": "Hide",
+  "{command} wird installiert …": "Installing {command} …",
+  "Dateioperationen (anlegen, umbenennen, löschen) werden nicht unterstützt": "File operations (create, rename, delete) are not supported",
+  "Datei außerhalb des Projekts: {uri}": "File outside the project: {uri}",
+  "Ungespeicherte Änderungen in {path}: erst speichern": "Unsaved changes in {path}: save first",
+  "{path} ließ sich nicht ändern": "Could not change {path}",
+  "{reason} Schon geändert: {files}": "{reason} Already changed: {files}",
 };

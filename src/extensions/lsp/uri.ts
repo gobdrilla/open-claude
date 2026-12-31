@@ -9,3 +9,21 @@ export function fileUri(project: string, path: string): string {
     .join("/");
   return enc.startsWith("/") ? "file://" + enc : "file:///" + enc;
 }
+
+/** file-URI -> Repo-relativer Pfad mit "/"; null, wenn ausserhalb des Projekts oder keine file-URI. */
+export function uriPath(project: string, uri: string): string | null {
+  if (!uri.startsWith("file://")) return null;
+  let p: string;
+  try {
+    p = decodeURIComponent(uri.slice("file://".length).replace(/^localhost\//, "/"));
+  } catch {
+    return null;
+  }
+  if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
+  p = p.replace(/\\/g, "/");
+  const root = project.replace(/\\/g, "/").replace(/\/$/, "") + "/";
+  // Windows: Server schreiben Laufwerk und Ordner teils anders gross.
+  const inside = project.includes("\\") ? p.toLowerCase().startsWith(root.toLowerCase()) : p.startsWith(root);
+  const r = p.slice(root.length);
+  return !inside || r === "" || r.startsWith("../") ? null : r;
+}

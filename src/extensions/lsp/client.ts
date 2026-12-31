@@ -4,19 +4,26 @@
 //                               Der erste im Projekt oeffnet die Freigabefrage, darum nur aus einem sichtbaren Editor aufrufen; wer
 //                               nicht fragen darf (Claudes Werkzeug), prueft vorher ctx.process.access(). null: kein Server fuer die
 //                               Endung, abgelehnt (still), gescheitert oder abgestuerzt (kein stiller Neustart, erst retry).
+//   clientOf(project, server)   Der laufende Client, ohne zu starten.
 //   stateOf(project, server)    Stand, siehe State; undefined: nie gestartet oder zu Ende, ohne dass es jemanden kuemmert.
-//   onState(listener)           Jede Aenderung davon. Bei "running" neu request() aufrufen und anbinden, sonst den alten Client
-//                               abwerfen; "failed" traegt den Text fuer die Fehlerleiste. Bis clear(), also je Aktivierung neu anmelden.
+//   onState(listener)           Jede Aenderung davon. attach.ts bindet danach alle Editoren neu an clientOf() an; "failed" traegt den Text fuer die Fehlerleiste. Bis clear(), also je Aktivierung neu anmelden.
 //   retry(project, server)      "Erneut versuchen" der Fehlerleiste, startet auch einen laufenden Server neu.
 //   serverFor(path)             (servers.ts) Schluessel des Servers und languageId fuer client.plugin().
 //
-// Was der Client braucht (Workspace, Extensions, notificationHandlers, Server-Anfragen), gehoert nach connect().
+// Was der Client braucht, gehoert nach connect(): Dokumente (workspace.ts), Funktionen im Editor (features.ts), Befunde
+// (diagnostics.ts), Anfragen des Servers (REQUESTS).
+import DOMPurify from "dompurify";
 import type { RpcProcess } from "../../lib/plugins/atelier-editor";
-import { LSPClient, type Transport } from "./cm.ts";
+import type { LSPClient, Transport } from "./cm.ts";
+import { Client } from "./completion.ts";
+import { publish } from "./diagnostics.ts";
+import { serverEdit } from "./edits.ts";
+import { features } from "./features.ts";
 import { ctx } from "./host.ts";
 import { t } from "./i18n.ts";
 import { hint, initOptions, launch, Missing, resetServers, serverFor, SERVERS, SETTINGS } from "./servers.ts";
 import { fileUri } from "./uri.ts";
+import { StoreWorkspace } from "./workspace.ts";
 
 /** denied: im Projekt abgelehnt, nichts anzeigen. failed: Startfehler oder Absturz, bleibt bis retry oder bis im Projekt kein Dokument mehr offen ist. */
 export type State = { phase: "starting" | "installing" | "running" | "denied" } | { phase: "failed"; error: string };
@@ -31,6 +38,7 @@ const repaired = new Set<string>();
 const k = (project: string, server: string) => `${project}\n${server}`;
 const message = (e: unknown) => (typeof e === "object" && e && "message" in e ? String(e.message) : String(e));
 
+export const clientOf = (project: string, server: string): LSPClient | undefined => conns.get(k(project, server))?.client;
 export const stateOf = (project: string, server: string): State | undefined => states.get(k(project, server));
 
 export function onState(listener: (project: string, server: string, state?: State) => void): () => void {
@@ -121,6 +129,11 @@ const INIT = /^\{"jsonrpc":"2\.0","id":\d+,"method":"initialize",/;
 /** Frist je Anfrage: erste Antworten grosser Server (rust-analyzer beim Indexieren) dauern. */
 const TIMEOUT_MS = 15_000;
 
+/** Anfragen des Servers, die lsp-client mit MethodNotFound beantwortete. 6.6: hier auch codeLens/refresh und inlayHint/refresh. */
+const REQUESTS: Record<string, (client: LSPClient, params: never) => Promise<unknown>> = {
+  "workspace/applyEdit": (client, params: { edit: Parameters<typeof serverEdit>[1] }) => serverEdit(client, params.edit),
+};
+
 /** initialize/initialized ueber proc; wirft, wenn der Server vorher endet, ablehnt oder nicht antwortet (dann ist er beendet). */
 async function connect(conn: Conn, proc: RpcProcess, dataDir: string): Promise<LSPClient> {
   const { project, server } = conn;
@@ -140,6 +153,11 @@ async function connect(conn: Conn, proc: RpcProcess, dataDir: string): Promise<L
     unsubscribe: (h) => void handlers.delete(h),
   };
   proc.onMessage((m) => {
+    // Erst der Textvergleich: grosse Antworten sollen nicht zweimal durch JSON.parse.
+    const method = Object.keys(REQUESTS).find((name) => m.includes(`"${name}"`));
+    const r = method && JSON.parse(m);
+    if (r && r.method === method && "id" in r)
+      return void REQUESTS[r.method](client, r.params as never).then((result) => proc.send(JSON.stringify({ jsonrpc: "2.0", id: r.id, result })));
     for (const h of handlers) h(m);
   });
   // Letzte Zeilen von stderr fuer die Meldung, falls der Server abstuerzt.
@@ -149,7 +167,18 @@ async function connect(conn: Conn, proc: RpcProcess, dataDir: string): Promise<L
     tail.splice(0, tail.length - 20);
   });
   const ended = proc.exited.then((code) => new Error(t("{command} beendet (Code {code}). {tail}\nPrüfen/Installieren: {hint}", { command, code: code ?? "–", tail: tail.join("\n"), hint: hint(SERVERS[server]) })));
-  const client = new LSPClient({ rootUri: fileUri(project, ""), timeout: TIMEOUT_MS, initializationOptions: initOptions(server, dataDir) });
+  const client: LSPClient = new Client({
+    rootUri: fileUri(project, ""),
+    workspace: (c) => new StoreWorkspace(c, project),
+    timeout: TIMEOUT_MS,
+    initializationOptions: initOptions(server, dataDir),
+    // Hover-Markdown landet per innerHTML in der Webview.
+    sanitizeHTML: (h) => DOMPurify.sanitize(h),
+    notificationHandlers: {
+      "textDocument/publishDiagnostics": (c, params): boolean => (publish(server, c.workspace as StoreWorkspace, params), true),
+    },
+    extensions: features,
+  });
   client.connect(transport);
   try {
     await Promise.race([client.initializing, ended.then((e) => Promise.reject(e))]);
@@ -208,7 +237,7 @@ function renew(project: string, server: string, ask: boolean, after?: Promise<un
 }
 
 /** Hat das Projekt noch einen Editor? storage nimmt nur solche an (InProject). */
-function isOpen(project: string): boolean {
+export function isOpen(project: string): boolean {
   try {
     ctx.storage.project({ project });
     return true;

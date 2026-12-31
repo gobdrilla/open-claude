@@ -577,7 +577,7 @@ export type DesignToken =
   | "bracket-1" | "bracket-2" | "bracket-3";
 
 export type ButtonVariant = "default" | "outline" | "ghost" | "destructive";
-export type ButtonSize = "default" | "sm" | "icon-sm";
+export type ButtonSize = "default" | "sm" | "xs" | "icon-sm";
 
 export interface PickItem {
   label: string;

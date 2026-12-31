@@ -1,0 +1,105 @@
+// Bindet die Editoren an die Server. Je Dokument eine Extension: ein Waechter, der den Server startet, sobald ein Editor die Datei
+// zeigt, die Leiste und, solange der Server laeuft, die Anbindung des Clients. Aendert sich der Stand eines Servers, stellt refresh()
+// sie neu zusammen, auch in den Zustaenden nicht sichtbarer Tabs; Cursor, Undo-Verlauf und Faltungen gehoeren nicht dazu und bleiben.
+import type { Doc, ExtensionHandle } from "../../lib/plugins/atelier-editor";
+import { bar } from "./bar.ts";
+import * as client from "./client.ts";
+import { ViewPlugin, type EditorView, type Extension, type LSPClient, type ViewUpdate } from "./cm.ts";
+import { clearDiagnostics, moved, settle, unpublish, unpublishServer } from "./diagnostics.ts";
+import { ctx } from "./host.ts";
+import { serverFor } from "./servers.ts";
+import { fileUri } from "./uri.ts";
+import type { StoreWorkspace } from "./workspace.ts";
+
+type Slot = { server: string; languageId: string; watcher: Extension; client?: LSPClient; lsp: Extension };
+/** null: kein Server fuer die Datei. Immer dieselben Extensions, solange der Client derselbe ist: eine neue verloere Ungesendetes. */
+let slots = new WeakMap<Doc, Slot | null>();
+let handle: ExtensionHandle;
+
+/** Wie der Editor-Kern (huge in editor.logic.ts): ueber 1 MB oder eine Zeile ab 10 000 Zeichen bleibt ohne Server. */
+const huge = (text: string) => text.length > 1_000_000 || text.split("\n").some((l) => l.length >= 10_000);
+
+// Der Server startet erst aus dem Konstruktor, also mit einem sichtbaren Editor: extensionFor laeuft auch fuer gespeicherte
+// Zustaende, sonst fragten beim App-Start mehrere Projekte auf einmal nach der Freigabe.
+const watcher = ({ project, path }: Doc) =>
+  ViewPlugin.fromClass(
+    class {
+      constructor(readonly view: EditorView) {
+        void client.request(project, path);
+      }
+      update(u: ViewUpdate) {
+        if (u.docChanged) moved(project, path, u.startState.doc, u.changes.desc);
+      }
+      destroy() {
+        settle(project, path, this.view.state.doc);
+      }
+    },
+  );
+
+function extensionFor(doc: Doc): Extension | null {
+  const { project, path } = doc;
+  let s = slots.get(doc);
+  if (s === undefined) {
+    const sv = serverFor(path);
+    s = sv && !huge(doc.text()) ? { ...sv, watcher: watcher(doc), lsp: [] } : null;
+    slots.set(doc, s);
+  }
+  if (!s) return null;
+  const c = client.clientOf(project, s.server);
+  if (c !== s.client) {
+    s.client = c;
+    s.lsp = c?.plugin(fileUri(project, path), s.languageId) ?? [];
+  }
+  return [s.watcher, bar(project, s.server, () => handle.refresh()), s.lsp];
+}
+
+/** Workspace, in dem das Dokument beim Server offen ist. */
+function openAt({ project, path }: Doc) {
+  const sv = serverFor(path);
+  const ws = sv && (client.clientOf(project, sv.server)?.workspace as StoreWorkspace | undefined);
+  const file = ws?.byPath(path);
+  return ws && file ? { ws, file } : null;
+}
+
+/**
+ * Gespeichert oder von der Platte nachgeladen (z. B. nach einem Edit von Claude): Stand senden, didSave.
+ * Einen Takt spaeter: der Editor spielt nachgeladenen Text erst nach dem Ereignis ein, vorher kennt das Plugin die Aenderung nicht.
+ */
+const onDisk = (doc: Doc) =>
+  setTimeout(() => {
+    const at = openAt(doc);
+    if (!at) return;
+    if (!at.file.view) at.ws.setText(at.file, doc.text());
+    at.ws.client.sync();
+    at.ws.client.notification("textDocument/didSave", { textDocument: { uri: at.file.uri } });
+  });
+
+export function start() {
+  clear();
+  client.start();
+  handle = ctx.cm.registerExtension(extensionFor);
+  client.onState((project, server, state) => {
+    if (state?.phase !== "running") unpublishServer(project, server, !client.isOpen(project));
+    handle.refresh();
+  });
+  ctx.editor.onDidSave(onDisk);
+  ctx.editor.onDidChange(({ doc }) => {
+    // Beim Tippen ist dirty immer schon gesetzt: ohne kommt der Text von der Platte.
+    if (!doc.dirty) return void onDisk(doc);
+    const at = openAt(doc);
+    // Mit Editor sammelt dessen LSPPlugin die Aenderungen.
+    if (at && !at.file.view) at.ws.setText(at.file, doc.text());
+  });
+  // Tab zu, Datei umbenannt oder geloescht. 6.7: Dateien der projektweiten Pruefung (mtime gesetzt) bleiben beim Server offen.
+  ctx.editor.onDidClose((doc) => {
+    openAt(doc)?.ws.close(doc.path);
+    unpublish(doc.project, doc.path);
+  });
+}
+
+/** Erweiterung aus. Vor den Disposables: der Abbau der Editoren danach meldet so nichts mehr. */
+export function clear() {
+  client.clear();
+  clearDiagnostics();
+  slots = new WeakMap();
+}

@@ -25,8 +25,10 @@ export function setPluginDiagnostics(repo: string, path: string, plugin: string,
   else if (by.delete(plugin) && !by.size) mine.delete(file);
   if (by.size) pluginDiags[file] = { list: [...by.values()].flatMap((e) => e.list) };
   else delete pluginDiags[file];
-  invoke("plugin_diagnostics", { repo, plugin, path, list: list.map(({ fix: _, ...d }) => d) }).catch(() => {});
+  told = told.then(() => invoke("plugin_diagnostics", { repo, plugin, path, list: list.map(({ fix: _, ...d }) => d) })).catch(() => {});
 }
+/** Nacheinander: Tauri ordnet parallele invokes nicht, ein aelterer Stand ueberschriebe sonst den neueren. */
+let told: Promise<unknown> = Promise.resolve();
 
 /** Befunde entfernen, die diese Aktivierung des Plugins gesetzt hat (Ausschalten); die einer neueren bleiben. */
 export function clearPluginDiagnostics(plugin: string, inst: number): void {
