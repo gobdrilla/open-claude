@@ -1,4 +1,4 @@
-// Rueckfragen als Promise, ein Dialog (in +page.svelte) fuer alle Aufrufer.
+// Rueckfragen als Promise, ein Dialog (in AppDialogs.svelte) fuer alle Aufrufer.
 // window.confirm taugt in der Tauri-Webview nicht: es wird asynchron umgeleitet, ohne Dialog-Recht abgelehnt
 // und liefert ein Promise, das als "ja" zaehlt.
 import { t } from "./i18n.ts";

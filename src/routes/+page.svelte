@@ -1,77 +1,50 @@
 <script lang="ts">
-  import { cn } from "$lib/utils";
   import { onMount, untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { getVersion } from "@tauri-apps/api/app";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { homeDir } from "@tauri-apps/api/path";
   import { settings, type Store } from "$lib/settings";
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { relaunch } from "@tauri-apps/plugin-process";
 
-  import { Badge, Button, ConfirmDialog, Dialog, IconButton, Segmented, TextButton, menuContent, menuItem } from "$lib/atelier-ui";
-  import { answer, confirm, confirming } from "$lib/confirm.svelte";
-  import GitBranchIcon from "@lucide/svelte/icons/git-branch";
-  import MinusIcon from "@lucide/svelte/icons/minus";
-  import SquareIcon from "@lucide/svelte/icons/square";
-  import XIcon from "@lucide/svelte/icons/x";
+  import { TextButton } from "$lib/atelier-ui";
+  import { confirm } from "$lib/confirm.svelte";
   import type { RepoGroup } from "$lib/components/GroupDialog.svelte";
   import ProjectList, { ROW_VIEWS, isUnity, reveal } from "$lib/components/start/ProjectList.svelte";
-  import ClaudeAccountsDialog from "$lib/components/ClaudeAccountsDialog.svelte";
-  import ArrowLeftIcon from "@lucide/svelte/icons/arrow-left";
-  import ClaudeSettingsDialog from "$lib/components/ClaudeSettingsDialog.svelte";
   import SettingsDialog from "$lib/components/SettingsDialog.svelte";
   import ThemeEditor from "$lib/components/theme/ThemeEditor.svelte";
   import { themeEditor } from "$lib/themes.svelte";
   import { exts, ignoreRecs, initExtensions, loadRecs, pendingRecs } from "$lib/extensions.svelte";
   import { initPlugins, plugins } from "$lib/plugins/host.svelte";
-  import PluginDialogs from "$lib/components/editor/PluginDialogs.svelte";
-  import { DropdownMenu } from "bits-ui";
   import Notice from "$lib/components/Notice.svelte";
-  import TerminalIcon from "@lucide/svelte/icons/terminal";
   import { clampZoom, zoomKey, zoomStep } from "$lib/zoom";
-  import { installDrag, installLinkLock, installZoomGestures, windowOp } from "$lib/shell";
-  import { DEPS, checkUpdate, installDeps, installUpdateCheck, loadMissing, updates } from "$lib/updates.svelte";
-  import HelpDialog from "$lib/components/shell/HelpDialog.svelte";
+  import { installLinkLock, installZoomGestures, windowOp } from "$lib/shell";
+  import { checkUpdate, installUpdateCheck, loadMissing, updates } from "$lib/updates.svelte";
   import IdleAmongUs from "$lib/components/IdleAmongUs.svelte";
   import TerminalArea from "$lib/components/shell/TerminalArea.svelte";
   import SessionTabs, { type TabGroupView } from "$lib/components/SessionTabs.svelte";
   import GitView from "$lib/components/git/GitView.svelte";
   import EditorView from "$lib/components/editor/EditorView.svelte";
   import { isDirty, open as openFile } from "$lib/editor.svelte";
+  import AppDialogs, { dialogOpen, dialogs, gitAccounts, openSub } from "$lib/components/shell/AppDialogs.svelte";
+  import TitleBar from "$lib/components/shell/TitleBar.svelte";
   import { claudeTarget, ide, listenIde } from "$lib/ide.svelte";
   import { listenAgent } from "$lib/agent.svelte";
   import { restarter, safeMode } from "$lib/safemode";
   import { initDev } from "$lib/plugins/dev.svelte";
   import { listen } from "@tauri-apps/api/event";
-  import IdeDiff from "$lib/components/IdeDiff.svelte";
   import { editorDirty } from "$lib/files";
-  import FileCodeIcon from "@lucide/svelte/icons/file-code";
-  import RotateCcwIcon from "@lucide/svelte/icons/rotate-ccw";
-  import CloneDialog from "$lib/components/git/CloneDialog.svelte";
-  import CreateDialog from "$lib/components/git/CreateDialog.svelte";
-  import RootDialog from "$lib/components/RootDialog.svelte";
-  import AccountsDialog from "$lib/components/git/AccountsDialog.svelte";
   import type { Account } from "$lib/git";
-  import ProfilesDialog from "$lib/components/skills/ProfilesDialog.svelte";
-  import SkillsDialog from "$lib/components/skills/SkillsDialog.svelte";
-  import { VIEW_OPEN, back, endSession, join, nav, openEdit, openSessionTab, switchRepo } from "$lib/nav.svelte";
+  import { VIEW_OPEN, back, endSession, hasView, nav, openEdit, openSessionTab } from "$lib/nav.svelte";
   import { notices } from "$lib/notices.svelte";
-  import { isFree, projects, rescan, split, type Cache } from "$lib/projects.svelte";
-  import { loadSkills, saveProfiles, setProjectSkills, skillState } from "$lib/projectskills.svelte";
+  import { projects, rescan, type Cache } from "$lib/projects.svelte";
+  import { loadSkills } from "$lib/projectskills.svelte";
   import { baseName, installPoll, pollTitles, renameSession, sessionOf, sessions } from "$lib/sessions.svelte";
-  import DownloadIcon from "@lucide/svelte/icons/download";
-  import ChevronDownIcon from "@lucide/svelte/icons/chevron-down";
-  import PackageIcon from "@lucide/svelte/icons/package";
-  import ShareDialog from "$lib/components/ShareDialog.svelte";
-  import JoinDialog from "$lib/components/JoinDialog.svelte";
   import { LANG, t } from "$lib/i18n";
 
   // raw: die Store-Instanz nicht proxien; null bis onMount geladen hat.
   let store = $state.raw<Store>(null!);
   let home = $state("");
-  let help = $state(false);
   let autostart = $state(false);
   let tray = $state(true);
   // Zugeklappt wach, nur solange Claude arbeitet (src-tauri/src/awake.rs); Standard aus.
@@ -102,44 +75,6 @@
   // Rust fragt vor dem Beenden nach, solange irgendwo ungespeicherte Aenderungen liegen.
   $effect(() => {
     editorDirty(isDirty()).catch(() => {});
-  });
-  let cloneOpen = $state(false);
-  let createOpen = $state(false);
-  let accountsOpen = $state(false);
-  let shareOpen = $state(false);
-  let joinOpen = $state(false);
-  let accounts = $state<Account[]>([]);
-  let profilesOpen = $state(false);
-  let skillsOpen = $state(false);
-  let claudeOpen = $state(false);
-  let claudeAccountsOpen = $state(false);
-  let settingsOpen = $state(false);
-
-  // Nie ein Dialog ueber einem Dialog: ein Unterdialog (Konten, Profile, Hilfe …) ersetzt den aufrufenden und
-  // gibt beim Schliessen an ihn zurueck, wie eine Unterseite.
-  type Sub = "accounts" | "claudeAccounts" | "claude" | "profiles" | "help";
-  let returnTo = $state.raw<{ sub: Sub; reopen: () => void } | null>(null);
-  const subOpen = (s: Sub) =>
-    ({ accounts: accountsOpen, claudeAccounts: claudeAccountsOpen, claude: claudeOpen, profiles: profilesOpen, help })[s];
-  function openSub(sub: Sub, from: "settings" | "clone" | "create") {
-    if (from === "settings") settingsOpen = false;
-    else if (from === "clone") cloneOpen = false;
-    else createOpen = false;
-    if (sub === "accounts") accountsOpen = true;
-    else if (sub === "claudeAccounts") claudeAccountsOpen = true;
-    else if (sub === "claude") claudeOpen = true;
-    else if (sub === "profiles") profilesOpen = true;
-    else help = true;
-    returnTo = {
-      sub,
-      reopen: () => (from === "settings" ? (settingsOpen = true) : from === "clone" ? (cloneOpen = true) : (createOpen = true)),
-    };
-  }
-  $effect(() => {
-    if (!returnTo || subOpen(returnTo.sub)) return;
-    const { reopen } = returnTo;
-    returnTo = null;
-    reopen();
   });
   async function toggleAutostart() {
     try {
@@ -180,27 +115,11 @@
     store.set("amongUs", $state.snapshot(amongUs));
   }
 
-  // Maximiert-Zustand fuers Icon; aendert sich auch per Doppelklick auf die Titelleiste oder Win+Pfeil.
-  let maximized = $state(false);
   // macOS: native Ampeln im Overlay-Titelbalken (tauri.macos.conf.json) statt eigener Knoepfe.
   const mac = navigator.userAgent.includes("Mac");
   const mod = mac ? "⌘" : t("Strg");
-  // Im macOS-Vollbild sind die Ampeln weg, dann kein Platz dafuer freihalten.
-  let fullscreen = $state(false);
-  const lights = $derived(mac && !fullscreen);
-  onMount(() => {
-    const offDrag = installDrag();
-    // Rust messages (errors, tray) in the UI language.
-    invoke("set_lang", { lang: LANG }).catch(() => {});
-    const win = getCurrentWindow();
-    const sync = async () => {
-      maximized = await win.isMaximized();
-      fullscreen = await win.isFullscreen();
-    };
-    sync();
-    const off = win.onResized(sync);
-    return () => (offDrag(), off.then((f) => f()));
-  });
+  // Rust messages (errors, tray) in the UI language.
+  onMount(() => void invoke("set_lang", { lang: LANG }).catch(() => {}));
 
   // Zoom in Prozent ueber den nativen Webview-Zoom: skaliert alle Ansichten und Dialoge gleich.
   let zoom = $state(100);
@@ -273,7 +192,7 @@
     home = await homeDir();
     projects.pins = (await store.get<string[]>("pins")) ?? [];
     projects.repoGroups = (await store.get<RepoGroup[]>("repoGroups")) ?? [];
-    accounts = (await store.get<Account[]>("accounts")) ?? [];
+    gitAccounts.list = (await store.get<Account[]>("accounts")) ?? [];
     // Not awaited: the extension scan must not delay the start.
     // Abgesichert laeuft die Plugin-Laufzeit gar nicht an: so bleiben auch Tabs und Panels der Erweiterungen gespeichert.
     initExtensions(store).finally(() => {
@@ -294,7 +213,7 @@
 
     // Erster Start: Dev-Ordner erst bestaetigen lassen, dann einlesen.
     if (saved == null) {
-      setup = true;
+      dialogs.setup = true;
       projects.scanning = false;
       return;
     }
@@ -310,30 +229,8 @@
     await rescan();
   });
 
-  let setup = $state(false);
-  let rootOpen = $state(false);
-
-  async function chooseRoot(r: string) {
-    projects.root = r;
-    await store.set("root", projects.root);
-    setup = rootOpen = false;
-    projects.repos = [];
-    await rescan();
-  }
-
-
-  const pickRoot = () => (rootOpen = true);
-
   onMount(() => installPoll(nav, openSessionTab));
 
-  type ViewKey = keyof typeof VIEW_OPEN;
-  const views = $derived(
-    [
-      ["Claude", "term", `Claude (${mod}+1)`, TerminalIcon],
-      ...(isFree(nav.viewRepo) ? [] : [["Editor", "edit", `Editor (${mod}+2)`, FileCodeIcon] as const]),
-      ...(nav.viewRepo?.path ? [["Git", "git", `Git (${mod}+3)`, GitBranchIcon] as const] : []),
-    ] as const satisfies readonly (readonly [string, ViewKey, string, typeof TerminalIcon])[],
-  );
   const tabView = $derived<TabGroupView[]>(
     sessions.tabGroups.map((g) => ({
       key: g.key,
@@ -413,8 +310,8 @@
     if (e.key === "F1") {
       e.preventDefault();
       e.stopPropagation();
-      if (help) help = false;
-      else if (!anyDialog && !document.querySelector(OVERLAY)) help = true;
+      if (dialogs.help) dialogs.help = false;
+      else if (!anyDialog && !document.querySelector(OVERLAY)) dialogs.help = true;
       return;
     }
     // WebView2 wuerde neu laden: Sitzungen verwaisen. Im Terminal gehoert Strg+R/F5 der Shell (xterm verhindert selbst).
@@ -432,20 +329,17 @@
     const repo = nav.view === "list" ? list?.selectedRepo() : nav.viewRepo;
     if (files) return void (repo?.path && reveal(repo));
     const v = ROW_VIEWS[n][1];
-    if (v !== nav.view && (nav.view === "list" || views.some((o) => o[1] === v))) VIEW_OPEN[v](repo);
+    if (v !== nav.view && (nav.view === "list" || hasView(v))) VIEW_OPEN[v](repo);
   };
 
   // Alle Dialoge ausser der Hilfe (F1 schaltet sie um)
-  const anyDialog = $derived(
-    cloneOpen || createOpen || accountsOpen || shareOpen || joinOpen || claudeOpen || setup || rootOpen || profilesOpen || skillsOpen ||
-      claudeAccountsOpen || settingsOpen || !!confirming.q || !!list?.dialogOpen() || ide.diffs.length > 0,
-  );
+  const anyDialog = $derived(dialogOpen() || !!list?.dialogOpen());
 
   function onKey(e: KeyboardEvent) {
     // Strg+/ in jeder Ansicht; im Editor kommentiert CodeMirror damit aus (defaultPrevented), xterm behaelt sie.
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "/" && !e.defaultPrevented) {
-      if (help) help = false;
-      else if (!anyDialog && !document.querySelector(OVERLAY)) help = true;
+      if (dialogs.help) dialogs.help = false;
+      else if (!anyDialog && !document.querySelector(OVERLAY)) dialogs.help = true;
       e.preventDefault();
       return;
     }
@@ -469,7 +363,7 @@
     // Esc hat schon ein Dialog oder Menue geschlossen, nicht auch noch das Fenster.
     if (e.key === "Escape" && (overlayOnEsc || e.defaultPrevented)) return;
     // Offene Dialoge bekommen ihre Tasten selbst.
-    if (help || anyDialog) return;
+    if (dialogs.help || anyDialog) return;
     list?.handleKey(e);
   }
 </script>
@@ -478,165 +372,7 @@
 
 {#if amongUs.on}<IdleAmongUs rate={amongUs.rate} volume={amongUs.volume} />{/if}
 
-<div
-  data-ui="app.titlebar"
-  data-theme-area="chrome"
-  class="bg-chrome border-border flex h-9 items-center border-b {lights ? '' : 'pl-3.5'}"
-  style:padding-left={lights ? `${8000 / zoom}px` : undefined}
-  data-drag
->
-  {#if nav.viewRepo}
-    <!-- Global only: navigation, project context, view switcher. View actions live in each view's header. -->
-    <!-- Switcher follows right after project and branch; the rest of the bar stays a drag region. -->
-    <div class="flex min-w-0 items-center" data-drag>
-    <Button
-      variant="quiet"
-      size="xs"
-      class="{lights ? '' : '-ml-1.5'} mr-2 gap-1.5"
-      onclick={back}
-      aria-label={t("Projekte")}
-      title={t("Zurück zu den Projekten ({mod}+Umschalt+W)", { mod })}><ArrowLeftIcon class="size-3.5" /> <span class={safeMode ? "max-lg:hidden" : "max-sm:hidden"}>{t("Projekte")}</span></Button
-    >
-    <!-- Bei wenig Platz kuerzt sich zuerst der Pfad, dann der Branch, zuletzt der Name (shrink-Gewichte; kleinere Abstaende lassen Bruchteile eines Pixels uebrig, das zeigt schon „…“). -->
-    <div class="flex min-w-0 items-center gap-2 overflow-hidden" title={nav.viewRepo.path} data-drag>
-      {#if nav.groupRepos.length > 1}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button {...props} variant="quiet" size="xs" class="min-w-0 shrink gap-1 font-semibold" title={t("Anderes Projekt der Gruppe")}>
-                <span class="truncate">{split(nav.viewRepo!.rel)[1]}</span>
-                <ChevronDownIcon class="size-3 shrink-0" />
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content align="start" sideOffset={4} class={cn(menuContent, "max-w-[calc(100vw-1rem)] min-w-48 rounded-lg shadow-lg")}>
-              {#each nav.groupRepos as r (r.path)}
-                <DropdownMenu.Item class={cn(menuItem, "py-1.5", r.path === nav.viewRepo.path && "font-semibold")} onSelect={() => r.path !== nav.viewRepo?.path && switchRepo(r)}>
-                  <span class="min-w-0 flex-auto truncate">{split(r.rel)[1]}</span>
-                  {#if r.branch}<span class="text-muted-foreground text-meta min-w-0 shrink-1000000 truncate font-mono">{r.branch}</span>{/if}
-                </DropdownMenu.Item>
-              {/each}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
-      {:else}
-        <span class="text-ui truncate font-semibold" data-drag>
-          {split(nav.viewRepo.rel)[1]}
-        </span>
-      {/if}
-      {#if split(nav.viewRepo.rel)[0]}
-        <span
-          class="text-muted-foreground text-meta hidden shrink-1000000000000 truncate font-mono sm:block"
-          data-drag
-        >
-          {split(nav.viewRepo.rel)[0]}
-        </span>
-      {/if}
-      {#if nav.viewRepo.branch}
-        <Badge variant="outline" class="text-muted-foreground text-meta min-w-0 shrink-1000000 gap-1 font-mono" data-drag>
-          <GitBranchIcon class="size-3 shrink-0" />
-          <span class="truncate" title={nav.viewRepo.branch} data-drag>{nav.viewRepo.branch}</span>
-        </Badge>
-      {/if}
-    </div>
-    </div>
-    <span class="bg-border mx-3 h-4 w-px shrink-0"></span>
-    <Segmented
-      variant="nav"
-      label={t("Ansicht")}
-      value={nav.view as ViewKey}
-      options={views}
-      onchange={(v) => v !== nav.view && VIEW_OPEN[v](nav.viewRepo)}
-    />
-    <div class="min-w-2 flex-1 self-stretch" data-drag></div>
-  {:else}
-    <img
-      src="/logo.png"
-      alt=""
-      class="mr-2 size-4 [image-rendering:pixelated]"
-      data-drag
-    />
-    <span class="text-muted-foreground flex-1 text-ui font-semibold" data-drag>
-      L'Atelier de Claude
-    </span>
-  {/if}
-  {#if safeMode}
-    <span class="text-warning text-meta mr-1 shrink-0 font-semibold max-lg:hidden">{t("Abgesicherter Modus")}</span>
-    <Button
-      variant="ghost"
-      size="xs"
-      class="mr-1 shrink-0 max-lg:text-warning"
-      onclick={() => restarter.run(false)}
-      aria-label={t("Normal neu starten")}
-      title={`${t("Abgesicherter Modus")}: ${t("Mit Erweiterungen und eigenem Theme neu starten")}`}
-      ><RotateCcwIcon class="size-3.5 lg:hidden" /><span class="max-lg:hidden">{t("Normal neu starten")}</span></Button
-    >
-  {/if}
-  {#if updates.update}
-    <Button
-      variant="ghost"
-      size="xs"
-      class="text-primary mr-1 gap-1.5"
-      disabled={updates.updating}
-      onclick={() => installUpdate()}
-      aria-label={updates.updating ? t("Aktualisiere…") : `Update ${updates.update.version}`}
-      title={t("Update installieren und neu starten") + (updates.update.body ? `\n\n${updates.update.body}` : "")}
-      ><DownloadIcon class="size-3.5" /> <span class="max-lg:hidden">{updates.updating ? t("Aktualisiere…") : `Update ${updates.update.version}`}</span></Button
-    >
-  {/if}
-  {#if updates.missing.length}
-    <Button
-      variant="ghost"
-      size="xs"
-      class="mr-1 gap-1.5 text-warning"
-      disabled={updates.installingDeps}
-      onclick={installDeps}
-      aria-label={updates.installingDeps ? t("Installiere…") : t("{list} installieren", { list: updates.missing.map((n) => DEPS[n]).join(" + ") })}
-      title={t("Fehlt auf diesem Rechner: {list}. Klick installiert.", { list: updates.missing.map((n) => DEPS[n]).join(", ") })}
-      ><DownloadIcon class="size-3.5" />
-      <span class="max-lg:hidden">{updates.installingDeps ? t("Installiere…") : t("{list} installieren", { list: updates.missing.map((n) => DEPS[n]).join(" + ") })}</span></Button
-    >
-  {/if}
-  {#if !mac}
-    <!-- Fensterknoepfe wie bei Windows: nicht per Tab erreichbar, kein Fokusrahmen, Fokus bleibt im Terminal/der Suche. -->
-    <IconButton
-      size="window"
-      tabindex={-1}
-      onmousedown={(e) => e.preventDefault()}
-      onclick={() => windowOp("minimize")}
-      label={t("Minimieren")}
-      title={undefined}><MinusIcon class="size-3.5" /></IconButton
-    >
-    <IconButton
-      size="window"
-      tabindex={-1}
-      onmousedown={(e) => e.preventDefault()}
-      onclick={() => windowOp("maximize")}
-      label={maximized ? t("Wiederherstellen") : t("Maximieren")}
-      title={undefined}
-    >
-      {#if maximized}
-        <!-- Wiederherstellen: vorderes Quadrat unten links, hinteres oben rechts -->
-        <svg class="size-3" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1">
-          <rect x="0.5" y="2.5" width="9" height="9" rx="1" />
-          <path d="M2.5 2.5V1.5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-1" />
-        </svg>
-      {:else}
-        <SquareIcon class="size-3" />
-      {/if}
-    </IconButton>
-    <IconButton
-      size="window"
-      tone="close"
-      tabindex={-1}
-      onmousedown={(e) => e.preventDefault()}
-      onclick={() => closeWindow()}
-      label={t("Schließen")}
-      title={undefined}><XIcon class="size-3.5" /></IconButton
-    >
-  {/if}
-</div>
+<TitleBar {mac} {mod} {zoom} onclose={() => closeWindow()} onupdate={() => installUpdate()} />
 
 <!-- The theme editor docks on the right (fixed, 340px): the app keeps working beside it as the live preview. -->
 <div class="flex h-[calc(100vh-2.25rem)] flex-col" style:padding-right={themeEditor.open ? "340px" : undefined}>
@@ -649,7 +385,7 @@
   <Notice bind:text={plugins.notice} kind={plugins.noticeKind} />
   <!-- Projekt empfiehlt Erweiterungen (.atelier/plugins.json): nur ein Hinweis, installiert wird einzeln in den Einstellungen -->
   <Notice bind:text={recText} kind="note" timeout={0}>
-    <TextButton tone="inherit" underline onclick={() => ((exts.showTab = true), (settingsOpen = true))}>{t("Ansehen")}</TextButton>
+    <TextButton tone="inherit" underline onclick={() => ((exts.showTab = true), (dialogs.settings = true))}>{t("Ansehen")}</TextButton>
     <TextButton tone="inherit" underline onclick={ignoreRecs}>{t("Ignorieren")}</TextButton>
   </Notice>
   <!-- Session tabs at the top in every view (also the start page), from the first session on. -->
@@ -662,16 +398,16 @@
     {mac}
     {mod}
     {altHeld}
-    onclone={() => (cloneOpen = true)}
-    oncreate={() => (createOpen = true)}
-    onjoin={() => (joinOpen = true)}
-    onpickroot={pickRoot}
-    onsettings={() => (settingsOpen = true)}
-    onhelp={() => (help = true)}
+    onclone={() => (dialogs.clone = true)}
+    oncreate={() => (dialogs.create = true)}
+    onjoin={() => (dialogs.join = true)}
+    onpickroot={() => (dialogs.root = true)}
+    onsettings={() => (dialogs.settings = true)}
+    onhelp={() => (dialogs.help = true)}
     onclose={() => closeWindow(true)}
   />
 
-  <TerminalArea onshare={() => (shareOpen = true)} onskills={() => (skillsOpen = true)} onsettings={() => (claudeOpen = true)} />
+  <TerminalArea onshare={() => (dialogs.share = true)} onskills={() => (dialogs.skills = true)} onsettings={() => (dialogs.claude = true)} />
 
   {#if nav.editRepo}
     <div class="min-h-0 flex-1">
@@ -693,8 +429,8 @@
             await openEdit(repo);
             if (nav.editRepo?.path === repo.path) await openFile(repo.path, path, line);
           }}
-          {accounts}
-          onaccounts={() => (accountsOpen = true)}
+          accounts={gitAccounts.list}
+          onaccounts={() => (dialogs.accounts = true)}
           onbranch={(b) => nav.gitRepo && (nav.gitRepo.branch = b)}
         />
       {/key}
@@ -703,12 +439,10 @@
 
 </div>
 
-<RootDialog open={setup || rootOpen} first={setup} root={projects.root} onchoose={chooseRoot} onclose={() => (rootOpen = false)} />
-
 <ThemeEditor />
 
 <SettingsDialog
-  bind:open={settingsOpen}
+  bind:open={dialogs.settings}
   bind:amongUs
   {mac}
   {version}
@@ -732,75 +466,11 @@
   ongitaccounts={() => openSub("accounts", "settings")}
   onhelp={() => openSub("help", "settings")}
 />
-<HelpDialog bind:open={help} {mac} {mod} />
-<ClaudeSettingsDialog bind:open={claudeOpen} />
-<ClaudeAccountsDialog bind:open={claudeAccountsOpen} running={sessions.list.length} />
-{#if activeSession && !activeSession.guest}<ShareDialog bind:open={shareOpen} id={activeSession.id} cwd={activeSession.repo.path} />{/if}
-<JoinDialog bind:open={joinOpen} onjoin={join} />
-
-{#if activeSession && !activeSession.group && !activeSession.guest && !isFree(activeSession.repo)}
-  {@const r = activeSession.repo}
-  <SkillsDialog
-    bind:open={skillsOpen}
-    repo={r.path}
-    name={split(r.rel)[1]}
-    kind={r.kind}
-    store={skillState.store}
-    onproject={(ps) => setProjectSkills(r.path, ps)}
-  />
-{/if}
-<ProfilesDialog bind:open={profilesOpen} store={skillState.store} repos={projects.repos} repo={list?.selectedRepo()?.path} onsave={saveProfiles} />
-
-{#if store}
-  <AccountsDialog bind:open={accountsOpen} {store} bind:accounts />
-{/if}
-<CloneDialog
-  bind:open={cloneOpen}
-  {accounts}
-  root={projects.root || home}
-  existing={projects.repos.map((r) => r.path)}
-  onclone={(path: string) => list!.cloned(path)}
-  onaccounts={() => openSub("accounts", "clone")}
+<AppDialogs
+  {store}
+  {home}
+  {mac}
+  {mod}
+  selected={list?.selectedRepo()?.path}
+  oncloned={(path) => list!.cloned(path)}
 />
-<CreateDialog
-  bind:open={createOpen}
-  {accounts}
-  root={projects.root || home}
-  oncreate={(path: string) => list!.cloned(path)}
-  onaccounts={() => openSub("accounts", "create")}
-/>
-
-<IdeDiff />
-
-<!-- ctx.ui.prompt/pick der Erweiterungen, auch wenn gerade nicht der Editor sichtbar ist. -->
-<PluginDialogs />
-
-<!-- Ein Dialog fuer alle Rueckfragen aus confirm() (window.confirm geht in der Webview nicht). Nur ausserhalb von
-     Dialogen nutzen; in Dialogen fragt die Zeile selbst nach (Inline-Bestaetigung). -->
-<ConfirmDialog
-  open={!!confirming.q}
-  title={confirming.q?.title ?? ""}
-  action={confirming.q?.action ?? ""}
-  tone={confirming.q?.tone}
-  wide={!!confirming.q?.items}
-  onconfirm={() => answer(true)}
-  oncancel={() => answer(false)}
->
-  {#if confirming.q?.message}
-    <p class="text-muted-foreground text-body break-words whitespace-pre-line">{confirming.q.message}</p>
-  {/if}
-  {#if confirming.q?.items}
-    <ul class="border-border/60 divide-border/60 divide-y rounded-lg border">
-      {#each confirming.q.items as it}
-        <li class="flex items-start gap-2.5 px-3 py-2">
-          <PackageIcon class="text-primary mt-0.5 size-4 shrink-0" />
-          <div class="min-w-0">
-            <div class="text-body font-medium">{it.name}</div>
-            <div class="text-muted-foreground text-ui break-words">{it.detail}</div>
-          </div>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-</ConfirmDialog>
-

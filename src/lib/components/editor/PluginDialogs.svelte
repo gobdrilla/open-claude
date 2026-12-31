@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Eingabe- und Auswahldialog fuer ctx.ui.prompt/pick der Erweiterungen (Zustand in $lib/plugins/ui.svelte); haengt global in +page.svelte.
+  // Eingabe- und Auswahldialog fuer ctx.ui.prompt/pick der Erweiterungen (Zustand in $lib/plugins/ui.svelte); haengt global in shell/AppDialogs.svelte.
   import { Command, PromptDialog } from "$lib/atelier-ui";
   import { fuzzy } from "$lib/fuzzy";
   import { pluginUi } from "$lib/plugins/ui.svelte";

@@ -1,4 +1,4 @@
-// Dialoge fuer ctx.ui.prompt und ctx.ui.pick: Zustand hier, gezeichnet von PluginDialogs.svelte (global in +page.svelte). Je Art ein Dialog,
+// Dialoge fuer ctx.ui.prompt und ctx.ui.pick: Zustand hier, gezeichnet von PluginDialogs.svelte (global in shell/AppDialogs.svelte). Je Art ein Dialog,
 // eine neue Frage beantwortet die offene mit "Abbruch". Das sind Komfortdialoge im App-Fenster, keine Sicherheitsgrenze.
 import type { PickItem } from "./atelier-editor";
 
