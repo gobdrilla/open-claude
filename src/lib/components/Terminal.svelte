@@ -460,6 +460,7 @@
 <div class="h-full p-2 {visible ? '' : 'hidden'}">
   <!-- Dezenter Primary-Schimmer, scheint durchs transparente Terminal. -->
   <div
+    data-ui="claude.terminal"
     style:background-color={fixedBg}
     data-theme-area="terminal"
     class="bg-terminal dark:glow h-full overflow-hidden rounded-xl px-3 py-2.5 shadow-lg ring-1 shadow-black/10 dark:shadow-black/30 ring-foreground/5 transition-shadow duration-300 focus-within:ring-primary/40 focus-within:shadow-primary/10"

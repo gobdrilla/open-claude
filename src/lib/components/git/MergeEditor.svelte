@@ -216,7 +216,7 @@
   </div>
 {/snippet}
 
-<div class="@container flex h-full min-h-0 flex-col text-ui">
+<div data-ui="git.merge" class="@container flex h-full min-h-0 flex-col text-ui">
   <!-- Immer einzeilig: Pfad kuerzt sich, bei wenig Platz (Containerbreite, nicht Fenster) nur Icons -->
   <div class="bg-chrome border-border flex items-center gap-1 border-b px-3 py-1.5">
     <span class="mr-1 min-w-0 flex-1 truncate font-mono text-meta" title={path}>{path}</span>

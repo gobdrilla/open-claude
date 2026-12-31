@@ -29,7 +29,7 @@
   });
 </script>
 
-<div class="flex h-full min-h-0 flex-col">
+<div data-ui="editor.problems" class="flex h-full min-h-0 flex-col">
 {#if busy}
   <p class="text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-meta" role="status">
     <LoaderIcon class="size-3 animate-spin" /> {t("Prüfe das ganze Projekt …")}

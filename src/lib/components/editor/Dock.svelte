@@ -187,10 +187,12 @@
     <!-- Aeusseres div bleibt Split-Kind (pair() misst es samt Abstand), die Karte liegt darin. -->
     <div class="flex min-h-0 min-w-0 flex-col p-1" style="flex:{grow} 1 0">
       <div
+        data-ui="editor.group"
         data-theme-area={areaOf(n.active)}
         class="{{ files: 'bg-files', editor: 'bg-editor', card: 'bg-card' }[areaOf(n.active)]} glow ring-foreground/5 focus-within:ring-primary/30 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg shadow-sm ring-1 shadow-black/5 transition-shadow dark:shadow-black/20"
       >
         <div
+          data-ui="editor.tabs"
           data-bar={n.id}
           role="tablist"
           class="bg-chrome/50 border-border/60 @container flex h-8 shrink-0 items-center gap-0.5 overflow-x-auto overflow-y-hidden border-b px-1 select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"

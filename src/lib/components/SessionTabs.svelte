@@ -205,6 +205,7 @@
 <!-- Session tabs at the top in every view (also the start page). From two sessions in one project they form a group:
      the project name once as a chip, the tabs show only the session title. -->
 <div
+  data-ui="sessions.tabs"
   bind:this={strip}
   class="bg-chrome border-border text-ui flex shrink-0 gap-px overflow-x-auto border-b px-1 outline-none"
   role="tablist"

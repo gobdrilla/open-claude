@@ -179,8 +179,8 @@
   >
 {/snippet}
 
-<div class="flex h-full min-h-0 flex-col text-ui">
-  <div class="bg-chrome border-border @container flex items-center gap-0.5 border-b px-2 py-1">
+<div data-ui="editor" class="flex h-full min-h-0 flex-col text-ui">
+  <div data-ui="editor.toolbar" class="bg-chrome border-border @container flex items-center gap-0.5 border-b px-2 py-1">
     <Button
       variant="quiet"
       size="xs"

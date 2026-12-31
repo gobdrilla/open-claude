@@ -116,7 +116,7 @@
   </span>
 {/snippet}
 
-<div class="flex h-full min-h-0 flex-col overflow-y-auto text-ui">
+<div data-ui="git.unity" class="flex h-full min-h-0 flex-col overflow-y-auto text-ui">
   <Notice bind:text={error} />
 
   {#if loading && !info}

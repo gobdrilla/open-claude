@@ -232,7 +232,7 @@
   </IconButton>
 {/snippet}
 
-<div class="flex h-full min-h-0 flex-col text-ui">
+<div data-ui="git.pipelines" class="flex h-full min-h-0 flex-col text-ui">
   <div class="border-border flex items-center gap-2 border-b px-2 py-1.5">
     <!-- Ohne ausgecheckten Branch filtert "Aktueller Branch" nichts (filter()), darum dann "Alle" markiert -->
     <Segmented

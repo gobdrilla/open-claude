@@ -32,6 +32,7 @@
 
 {#if text}
   <div
+    data-ui="notice"
     transition:slide={{ duration: 120 }}
     role="status"
     class="flex items-start gap-2 border-b px-3 py-1 text-meta {kind === 'error'

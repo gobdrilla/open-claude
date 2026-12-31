@@ -191,7 +191,7 @@
   }
 </script>
 
-<div class="flex h-full min-h-0 flex-col text-ui">
+<div data-ui="git.releases" class="flex h-full min-h-0 flex-col text-ui">
   <Notice bind:text={error} />
 
   {#if (!originUrl && !loading) || noAccount}

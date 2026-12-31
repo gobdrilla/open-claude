@@ -248,7 +248,7 @@
 {#if !f}
   <Empty>{t("Lädt …")}</Empty>
 {:else}
-  <div class="flex h-full min-h-0 flex-col">
+  <div data-ui="editor.code" class="flex h-full min-h-0 flex-col">
     {#if f.conflict}
       <div class="bg-warning/10 border-border/60 flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-1.5 text-ui">
         <TriangleAlertIcon class="text-warning size-3.5 shrink-0" />

@@ -1391,6 +1391,7 @@
 {#if amongUs.on}<IdleAmongUs rate={amongUs.rate} volume={amongUs.volume} />{/if}
 
 <div
+  data-ui="app.titlebar"
   data-theme-area="chrome"
   class="bg-chrome border-border flex h-9 items-center border-b {lights ? '' : 'pl-3.5'}"
   style:padding-left={lights ? `${8000 / zoom}px` : undefined}
@@ -1568,6 +1569,7 @@
     <SessionTabs groups={tabView} {active} onopen={openSessionTab} onend={endSession} onrename={renameSession} onreorder={(ids) => (order = ids)} />
   {/if}
   <Command.Root
+    data-ui="start"
     shouldFilter={false}
     bind:value={selected}
     loop
@@ -1576,7 +1578,7 @@
     }}
     class="flex-1 rounded-none! bg-transparent p-0 {view !== 'list' ? 'hidden!' : ''}"
   >
-    <div class="border-border flex items-center gap-2 border-b py-1 pr-2 pl-2">
+    <div data-ui="start.toolbar" class="border-border flex items-center gap-2 border-b py-1 pr-2 pl-2">
       <div class="flex-1 [&_[data-slot=command-input-wrapper]]:p-0">
         <Command.Input
           bind:ref={input}
@@ -1630,6 +1632,7 @@
 
     <!-- Alt held: the selected row shows its Alt+N like the others instead of the view actions. -->
     <Command.List
+      data-ui="start.list"
       aria-label={t("Projekte")}
       class="max-h-none flex-1 overflow-y-auto {showSelected
         ? ''
@@ -1968,6 +1971,7 @@
 
   <!-- Nur Status und Tastenhinweise; Aktionen und Einstellungen sitzen oben in der Suchleiste -->
   <footer
+    data-ui="start.statusbar"
     class="bg-chrome border-border text-muted-foreground flex items-center gap-4 border-t px-3.5 py-1.5 text-meta whitespace-nowrap {view !== 'list'
       ? 'hidden'
       : ''}"

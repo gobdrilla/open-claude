@@ -516,7 +516,7 @@
   </div>
 {/snippet}
 
-<div class="flex h-full min-h-0 flex-col text-ui">
+<div data-ui="git.changes" class="flex h-full min-h-0 flex-col text-ui">
   <Notice bind:text={error} />
   <div class="flex min-h-0 flex-1">
     <!-- Schrumpft mit, damit auch im kleinen Fenster Platz fuer den Diff bleibt -->

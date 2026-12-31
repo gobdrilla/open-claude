@@ -85,7 +85,7 @@
   >
 {/snippet}
 
-<div class="flex h-full min-h-0 flex-col text-ui">
+<div data-ui="editor.search" class="flex h-full min-h-0 flex-col text-ui">
   <div class={paneBar}>
     <TextInput
       density="xs"

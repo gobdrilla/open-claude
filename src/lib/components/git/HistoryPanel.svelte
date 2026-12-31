@@ -550,7 +550,7 @@
   </ContextMenu.Root>
 {/snippet}
 
-<div class="flex h-full min-h-0 flex-col text-ui">
+<div data-ui="git.history" class="flex h-full min-h-0 flex-col text-ui">
   <div class="flex items-center gap-2 px-2 py-1.5">
     <SearchIcon class="text-muted-foreground size-3.5 shrink-0" />
     <Input

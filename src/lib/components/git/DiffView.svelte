@@ -122,7 +122,7 @@
   const sign = { add: "+", del: "-", ctx: " ", meta: "" };
 </script>
 
-<div class="h-full overflow-x-hidden overflow-y-auto font-mono text-meta leading-[1.45]">
+<div data-ui="git.diff" class="h-full overflow-x-hidden overflow-y-auto font-mono text-meta leading-[1.45]">
   {#if files.length === 0}
     <p class="text-muted-foreground p-3 font-sans text-ui">{empty}</p>
   {/if}

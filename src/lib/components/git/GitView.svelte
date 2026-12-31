@@ -364,8 +364,8 @@
   </DropdownMenu.Root>
 {/snippet}
 
-<div class="flex h-full min-h-0 flex-col gap-2 p-2 text-ui">
-  <div class="bg-card glow ring-foreground/5 rounded-xl shadow-lg ring-1 shadow-black/10 dark:shadow-black/30 flex items-center gap-0.5 px-2 py-1.5">
+<div data-ui="git" class="flex h-full min-h-0 flex-col gap-2 p-2 text-ui">
+  <div data-ui="git.toolbar" class="bg-card glow ring-foreground/5 rounded-xl shadow-lg ring-1 shadow-black/10 dark:shadow-black/30 flex items-center gap-0.5 px-2 py-1.5">
     {#if status}
       <!-- min-w-8: when narrow (e.g. theme editor open) only the text truncates, the icon never slides under Fetch.
            Below md every pixel goes to the buttons, the account button would leave the window. -->
@@ -539,7 +539,7 @@
   {#if status}
     <!-- Sidebar und Inhalt in einer gemeinsamen Karte -->
     <div class="bg-card glow ring-foreground/5 rounded-xl shadow-lg ring-1 shadow-black/10 dark:shadow-black/30 flex min-h-0 flex-1 overflow-hidden">
-      <div class="border-border/60 shrink-0 border-r" style="width:{side}px; max-width:max(240px, 25%)">
+      <div data-ui="git.sidebar" class="border-border/60 shrink-0 border-r" style="width:{side}px; max-width:max(240px, 25%)">
         <Sidebar
           repo={cur}
           {status}
