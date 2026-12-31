@@ -5,19 +5,20 @@ description: Echte App unter Windows oder Linux durchklicken, jede Ansicht hell/
 
 # UX-Test auf Windows und Linux
 
-Ziel: Jede Ansicht in der **echten** App (WebView2 unter Windows, WebKitGTK unter Linux) prüfen, nicht im Browser. Du steuerst die App mit `ui.ps1` bzw. `ui.sh` (Ordner dieses Skills): Tasten senden, klicken, Screenshot machen. **Jeden Screenshot mit dem Read-Tool ansehen**, bevor du weitermachst. Ein Screenshot, den du nicht angesehen hast, zählt nicht als geprüft.
+Ziel: Jede Ansicht in der **echten** App (WebView2 unter Windows, WebKitGTK unter Linux) prüfen, nicht im Browser. Windows: über die Dev-Bridge (`scripts/ui.mjs`, Details im Skill `app-test`), ohne Maus, Tastatur oder Fokus des Users. Linux: mit `ui.sh` (Ordner dieses Skills): Tasten senden, klicken, Screenshot machen. **Jeden Screenshot mit dem Read-Tool ansehen**, bevor du weitermachst. Ein Screenshot, den du nicht angesehen hast, zählt nicht als geprüft.
 
 Code nicht ändern. Du schreibst nur einen Bericht. Fixes macht der User danach.
 
 ## 1. Vorbereitung
 
-**Windows** (PowerShell):
-```powershell
+**Windows** (Git Bash):
+```sh
 git pull
 npm ci
-npm run tauri dev        # im Hintergrund starten, erstes Bauen dauert einige Minuten
+node scripts/dev-bg.mjs --offscreen    # im Hintergrund, Bash mit dangerouslyDisableSandbox; erstes Bauen dauert einige Minuten
+node scripts/ui.mjs eval "return 1"    # antwortet 1, sobald die App bereit ist
 ```
-Treiber: `powershell -ExecutionPolicy Bypass -File .claude/skills/ux-test/ui.ps1 <befehl> ...`
+Treiber: `node scripts/ui.mjs <befehl> ...`. Nur eigene Prozesse beenden, nie die installierte Atelier. Die App-Daten teilen sich beide: Design, Theme, Zoom, Pins und Layout vorher notieren, am Ende zurückstellen.
 
 **Linux:**
 ```sh
@@ -34,32 +35,32 @@ Screenshots in einen eigenen Ordner außerhalb des Repos, z. B. `%TEMP%\ux-test\
 
 ## 2. Treiber
 
-| Befehl | Windows (`ui.ps1`) | Linux (`ui.sh`) |
-|---|---|---|
-| Screenshot | `shot C:\…\x.png` | `shot /tmp/ux-test/x.png` |
-| Kürzel | `combo ctrl+1`, `alt+2`, `f1`, `esc`, `ctrl+shift+e`, `altgr+q`, `down`, `space` | `keys ctrl+1`, `alt+2`, `F1`, `Escape`, `ctrl+shift+e` |
-| Text tippen | `keys "Terminal.svelte"`, `"{BS 5}"` (SendKeys) | `type "Terminal.svelte"` |
-| Klick / Rechtsklick / Hover | `click 640 120`, `rclick …`, `hover …` | `click 640 120`, `rclick …`, `hover …` |
-| Fenstergröße | `size 1280 760` (physische Pixel = logisch × Skalierung) | `size 1280 720` |
+**Windows** (`ui.mjs`, Schritte mit `--` verketten):
 
-Koordinaten sind Pixel im letzten Screenshot, also relativ zur linken oberen Fensterecke. Erst Screenshot, Ziel im Bild suchen, dann klicken, dann neuer Screenshot. Klappt etwas zweimal nicht, den User bitten, den Schritt von Hand zu machen, und danach fotografieren.
+| Befehl | Wirkung |
+|---|---|
+| `snap` | Bedienelemente mit `@eN`-Refs; erst `snap`, dann handeln |
+| `click @e12`, `right …`, `hover …` | Ziele auch `text=…`, `label=…`, CSS-Selektor |
+| `press Mod+1`, `press Alt+2`, `press F1`, `press Escape` | Kürzel; `fill`/`type`/`term` für Text |
+| `size 1280 720` | Fenstergröße in **logischen** Pixeln |
+| `shot C:/…/x.png` | Screenshot nur des App-Inhalts |
 
-Der erste Klick nach dem Start oder nach einem Fokuswechsel geht manchmal verloren: lieber einen Klick pro Aufruf und danach fotografieren als ganze Klickketten. Esc auf der Startseite schließt das Fenster (mit Rückfrage), also Menüs dort lieber per Klick daneben schließen. Der User sollte während des Tests die Maus nicht bewegen.
+Nie `label=Schließen` klicken (das ist der Fensterknopf, die App endet): Refs aus `snap` nehmen. Native Dialoge (Ordnerwahl, Freigaben) meiden. Synthetische Events haben kein `:hover`-CSS und kein AltGr.
 
-Unter Windows mit Skalierung 150 %: 1280×720 logisch heißt `size 1920 1080`. Der App-Zoom (Einstellungen › Darstellung) verkleinert die logische Breite zusätzlich: bei 120 % sind 1280 px nur ~1067 px, Texte in Werkzeugleisten können dann schon wegfallen.
+**Linux** (`ui.sh`): `shot /tmp/ux-test/x.png`, `keys ctrl+1` (`alt+2`, `F1`, `Escape`), `type "Text"`, `click|rclick|hover 640 120`, `size 1280 720`. Koordinaten sind Pixel im letzten Screenshot, relativ zur linken oberen Fensterecke: erst Screenshot, Ziel suchen, klicken, neuer Screenshot. Klappt etwas zweimal nicht, den User bitten, den Schritt von Hand zu machen. Der erste Klick nach einem Fokuswechsel geht manchmal verloren. Der User sollte während des Tests die Maus nicht bewegen.
 
-Windows: Kürzel immer mit `combo`, nicht mit `keys`. SendKeys setzt kein `KeyboardEvent.code`, die App prüft aber `e.code` (Strg+1/2/3, Alt+1…5); mit `keys` sieht ein funktionierendes Kürzel kaputt aus. Läuft neben dem Dev-Build eine installierte Atelier, steuert `ui.ps1` den Dev-Build (`target\debug`).
+Esc auf der Startseite schließt das Fenster (mit Rückfrage), also Menüs dort per Klick daneben schließen. Der App-Zoom (Einstellungen › Allgemein) verkleinert die logische Breite zusätzlich: bei 120 % sind 1280 px nur ~1067 px.
 
 ## 3. Ablauf
 
-1. Fenster auf 1280×720 (logisch). Design dunkel: Einstellungen (Zahnrad oben rechts auf der Startseite) → Allgemein → Design → Dunkel.
+1. Fenster auf 1280×720. Design dunkel: Einstellungen (Zahnrad oben rechts auf der Startseite) → Allgemein → Design → Dunkel.
 2. Checkliste unten Punkt für Punkt: hinnavigieren, Screenshot, **ansehen**, gegen die Kriterien prüfen, Ergebnis notieren.
 3. Alles nochmal in **hell**.
 4. Die mit „schmal“ markierten Ansichten zusätzlich bei 900×600.
 5. Tastatur- und Plattform-Checks (Abschnitt 5).
 6. Bericht (Abschnitt 7).
 
-Ein Projekt zum Testen wählen, das Änderungen, Verlauf und Releases hat (z. B. dieses Repo). Klick auf ein Projekt startet `claude` darin, das ist gewollt.
+Ein Projekt zum Testen wählen, das Änderungen, Verlauf und Releases hat (z. B. dieses Repo). Klick auf eine Projektzeile startet `claude` darin: nur gewollt anklicken, gestartete Sitzungen am Ende beenden.
 
 ## 4. Checkliste der Ansichten
 
@@ -75,8 +76,10 @@ Kriterien überall: nichts abgeschnitten, überlappend oder aus dem Rahmen; einz
 - [ ] Rechtsklick auf ein Projekt und auf eine Gruppe: Kontextmenü vollständig, Kürzel rechts lesbar.
 
 **Einstellungen** (Zahnrad)
-- [ ] Dialog mit Navigation links: Allgemein, Terminal, Git, Claude, Info. Jeden Bereich fotografieren.
+- [ ] Dialog mit Navigation links: Allgemein, Themes, Terminal, Git, Claude, Erweiterungen, Info. Jeden Bereich fotografieren.
 - [ ] Unterdialoge aus den Bereichen öffnen (Git-Konten, Claude-Einstellungen, Claude-Konten, Skill-Profile, Tastenkürzel „Anzeigen“): Sie liegen **über** dem Einstellungsdialog, nicht dahinter.
+- [ ] Erweiterungen: Liste mit Schaltern; „Details“ aufklappen (Version, Quelle, Rechte, Freigaben); Zeilen „Aus Ordner entwickeln“, „Ordner prüfen“ und „Ohne Erweiterungen neu starten“; lange Namen und Pfade brechen um.
+- [ ] Abgesicherter Modus (Neustart-Knopf): Hinweis oben, Schalter gesperrt; danach „Normal neu starten“.
 
 **Hilfe** (F1)
 - [ ] Einspaltig nach Bereichen gegliedert; Kürzel: Strg+1/2/3 für die Ansichten, Alt+1…5 für die Git-Tabs, Klick/⏎ öffnet Claude.
@@ -90,7 +93,7 @@ Kriterien überall: nichts abgeschnitten, überlappend oder aus dem Rahmen; einz
 - [ ] Modus-, Modell- und Denken-Menü öffnen sich jeweils (je ein Screenshot).
 - [ ] Skills öffnet einen Dialog mit Skills und Plugins.
 - [ ] Aktivitäts-Panel (Knopf „Aktivität“): beginnt **unter** der ClaudeBar, gleiche Oberkante wie das Terminal, keine Ecke stößt an eine Linie.
-  - Tabs Sitzung | Arbeit | Bilder | Prompts, passen ohne Scrollen.
+  - Tabs Sitzung | Arbeit | Bilder | Prompts | Verlauf, passen ohne Scrollen.
   - Sitzung: Kontext, 5 h, Woche, Aktiv, Todos lesbar.
   - Arbeit: Abschnitte Vorlagen, Workflows, Agents, jeweils mit Zähler und einklappbar (einmal zu- und wieder aufklappen); „Details“ öffnet die Workflow-Großansicht.
   - Bilder: Kacheln, Badge „Datei“ bei Bildern von der Platte, Klick zeigt das Bild groß.
@@ -110,13 +113,14 @@ Kriterien überall: nichts abgeschnitten, überlappend oder aus dem Rahmen; einz
 - [ ] Werkzeugleiste: Panel-Schalter mit Text (Dateien, Suche, Probleme mit Zähler), ⋯-Menü mit Layout. *(schmal: Texte verschwinden einheitlich, nicht einzelne)*
 - [ ] Panels: Dateibaum, Suche (Zeilennummern einzeilig), Probleme; jedes einmal fotografieren. Ein Panel-Schalter zeigt nur „aktiv“, wenn sein Panel sichtbar ist.
 - [ ] Datei öffnen (Strg+P), Tabs der Dateien lesbar.
+- [ ] Grundlagen in einem Wegwerf-Repo: bearbeiten, Strg+S, Suche, Befehlspalette (Strg+Umschalt+P), Tabs, Teilen; nach Neuladen ist das Layout wieder da.
 
 ## 5. Tastatur- und Plattform-Checks
 
 - [ ] Strg+1/2/3 wechseln die Ansicht, auch wenn der Fokus **im Terminal** und **im Code-Editor** steht. Im Terminal wird dabei nichts eingetippt.
 - [ ] Strg+Umschalt+E öffnet den Dateimanager im Projektordner. Strg+D auf der Startseite pinnt das gewählte Projekt an bzw. ab.
 - [ ] Esc bzw. Umschalt+Esc führt zurück zu den Projekten; Esc schließt offene Dialoge zuerst.
-- [ ] **Windows:** AltGr+Q (@) und AltGr+8/9 ([ ]) im Terminal tippen die Zeichen und lösen kein Kürzel aus. Einmal mit Skalierung 125 % oder 150 % prüfen: Schrift scharf, nichts verschoben.
+- [ ] **Windows:** (von Hand) AltGr+Q (@) und AltGr+8/9 ([ ]) im Terminal tippen die Zeichen und lösen kein Kürzel aus. Einmal mit Skalierung 125 % oder 150 % prüfen: Schrift scharf, nichts verschoben.
 - [ ] **Linux:** Dialoge sitzen mittig und **scharf**, nicht unscharf und nicht auf volle Höhe gezogen (bekannte WebKitGTK-Falle, siehe `primitives/dialog/dialog-content.svelte`). Kontextmenüs öffnen sich an der Maus. Wenn möglich auch einmal ohne `GDK_BACKEND=x11` nur ansehen (Wayland-nativ): Fenster, Titelleiste, Dialoge.
 
 ## 6. Windows: Update von „Open Claude“ (nur wenn der User es testen will)
