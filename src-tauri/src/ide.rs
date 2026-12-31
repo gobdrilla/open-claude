@@ -44,7 +44,7 @@ impl<R: Runtime> Drop for Ide<R> {
             t.abort();
         }
         let _ = std::fs::remove_file(&self.lock);
-        drop_pending(|p| p.session == self.ctx.session);
+        close(&self.ctx, |_| true);
     }
 }
 
@@ -206,12 +206,15 @@ async fn ws_conn<R: Runtime>(s: TcpStream, ctx: Arc<Ctx<R>>) {
             }
         }
     });
+    // Endet die Verbindung, brechen ihre offenen Anfragen ab (Shown schliesst dann den Diff im Fenster).
+    let mut open = tokio::task::JoinSet::new();
     while let Some(Ok(m)) = src.next().await {
+        while open.try_join_next().is_some() {}
         let Message::Text(t) = m else { continue };
         let Ok(msg) = serde_json::from_str::<Value>(&t) else { continue };
         // openDiff blockiert bis zur Entscheidung: jede Anfrage eigenstaendig beantworten.
         let (ctx, tx) = (ctx.clone(), tx.clone());
-        tauri::async_runtime::spawn(async move {
+        open.spawn(async move {
             if let Some(r) = rpc(&ctx, &msg, true).await {
                 let _ = tx.send(r.to_string());
             }
@@ -453,6 +456,7 @@ async fn ide_call<R: Runtime>(ctx: &Ctx<R>, name: &str, a: &Value) -> Result<Vec
             let (tab, content, (tx, rx)) = (arg("tab_name"), arg("new_file_contents"), oneshot::channel());
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
             pending().push((id, Pending { session: ctx.session.clone(), tab: tab.clone(), reply: tx }));
+            let _shown = Shown(ctx, id);
             let ev = json!({ "id": id, "repo": ctx.repo, "path": arg("new_file_path"), "content": content });
             ctx.app.emit("ide-diff", ev).map_err(|e| e.to_string())?;
             // Angenommen wird genau Claudes Vorschlag (die App bearbeitet ihn nicht). Weggefallen (close_tab, Session zu) = abgelehnt. TAB_CLOSED hiesse fuer claude "angenommen".
@@ -477,6 +481,24 @@ async fn ide_call<R: Runtime>(ctx: &Ctx<R>, name: &str, a: &Value) -> Result<Vec
     }
 }
 
+/// Ein gezeigter Diff. Bricht seine Anfrage ab (claude beendet, Verbindung zu), geht auch der Dialog zu; "Annehmen" wirkte sonst ins Leere.
+struct Shown<'a, R: Runtime>(&'a Ctx<R>, u64);
+
+impl<R: Runtime> Drop for Shown<'_, R> {
+    fn drop(&mut self) {
+        let open = {
+            let mut p = pending();
+            let n = p.len();
+            p.retain(|(k, _)| *k != self.1);
+            n != p.len()
+        };
+        if open {
+            let _ = self.0.app.emit("ide-close", [self.1]);
+        }
+    }
+}
+
+/// Schliesst passende Diffs der Session, hier und im Fenster.
 fn close<R: Runtime>(ctx: &Ctx<R>, f: impl Fn(&Pending) -> bool) -> usize {
     let ids: Vec<u64> = pending().iter().filter(|(_, p)| p.session == ctx.session && f(p)).map(|(k, _)| *k).collect();
     let n = drop_pending(|p| p.session == ctx.session && f(p));
@@ -799,9 +821,31 @@ mod tests {
             let r = ask(call(3, "close_tab", json!({ "tab_name": "T" }))).await;
             assert_eq!(r["result"]["content"], json!([text("TAB_CLOSED")]));
             assert_eq!(open.await.unwrap().unwrap(), vec![text("DIFF_REJECTED"), text("T")]);
+
+            // Verbindung zu: nur ihr Diff geht im Fenster zu, nicht der eines neuen Clients. Session beendet: der Rest auch.
+            let (tx, mut closed) = mpsc::unbounded_channel::<Vec<u64>>();
+            app.listen_any("ide-close", move |e| drop(tx.send(serde_json::from_str(e.payload()).unwrap())));
+            let shown = async |n: usize| {
+                while pending().len() < n {
+                    tokio::task::yield_now().await;
+                }
+                pending()[n - 1].0
+            };
+            ws.send(Message::Text(diff(4, "anders").to_string().into())).await.unwrap();
+            let first = shown(1).await;
+            let mut req = format!("ws://127.0.0.1:{ws_port}").into_client_request().unwrap();
+            req.headers_mut().insert("x-claude-code-ide-authorization", tok.parse().unwrap());
+            let (mut ws2, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+            ws2.send(Message::Text(diff(5, "anders").to_string().into())).await.unwrap();
+            let second = shown(2).await;
+            drop(ws);
+            assert_eq!(closed.recv().await, Some(vec![first]));
+            assert_eq!(pending().len(), 1);
+            ides.stop("t1");
+            assert_eq!(closed.recv().await, Some(vec![second]));
+            assert!(pending().is_empty());
         });
 
-        ides.stop("t1");
         assert!(!lock.exists());
     }
 
