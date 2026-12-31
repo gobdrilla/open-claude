@@ -422,7 +422,8 @@
 {#snippet refBadge(b: { label: string; kind: string })}
   <Badge
     variant="outline"
-    class="shrink-0 text-meta {b.kind === 'head'
+    title={b.label}
+    class="min-w-8 shrink text-meta {b.kind === 'head'
       ? 'text-primary border-primary/50 font-semibold'
       : b.kind === 'tag'
         ? 'text-warning border-warning/40'
@@ -430,7 +431,7 @@
           ? 'text-muted-foreground'
           : ''}"
   >
-    {b.label}
+    <span class="truncate">{b.label}</span>
   </Badge>
 {/snippet}
 
@@ -470,14 +471,14 @@
         {#each refBadges(c.refs) as b (b.label + b.kind)}
           {@render refBadge(b)}
         {/each}
-        <span class="min-w-0 flex-1 truncate text-meta" title={c.subject}>{c.subject}</span>
+        <span class="min-w-16 flex-1 truncate text-meta" title={c.subject}>{c.subject}</span>
         <span
           class="grid size-4 shrink-0 place-items-center rounded-full text-[8px] font-bold text-white"
           style="background:{PALETTE[hash(c.author) % PALETTE.length]}"
           title={c.author}>{initials(c.author)}</span
         >
-        <span class="text-muted-foreground hidden max-w-28 shrink-0 truncate text-meta sm:block">{c.author}</span>
-        <span class="text-muted-foreground bg-secondary/60 shrink-0 rounded px-1 font-mono text-[10px]">{c.sha.slice(0, 7)}</span>
+        <span class="text-muted-foreground hidden max-w-28 shrink-0 truncate text-meta @lg:block">{c.author}</span>
+        <span class="text-muted-foreground bg-secondary/60 hidden shrink-0 rounded px-1 font-mono text-[10px] @sm:block">{c.sha.slice(0, 7)}</span>
         <span class="text-muted-foreground w-12 shrink-0 text-right font-mono text-meta whitespace-nowrap tabular-nums">{age(c.date)}</span>
       </Row>
     </ContextMenu.Trigger>
@@ -585,7 +586,7 @@
       tabindex="0"
       role="listbox"
       aria-label="Commits"
-      class="min-h-0 flex-1 overflow-y-auto"
+      class="@container min-h-0 flex-1 overflow-y-auto"
     >
       {#if filtered}
         {#each filtered as c (c.sha)}

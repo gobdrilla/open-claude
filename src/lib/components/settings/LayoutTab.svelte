@@ -99,7 +99,9 @@
       }
       note = res.name === selected ? message : `${t("Kopie „{name}“ angelegt; Atelier (Standard) bleibt unverändert.", { name: res.name })} ${message}`;
       selected = res.name;
-      return res.layouts;
+      // Hat das offene Projekt "Atelier (Standard)" als Ausnahme, ist seine Ansicht gemeint: es bekommt die Kopie, nicht alle.
+      const repo = nav.viewRepo?.path;
+      return repo && l.projects[dirKey(repo)] === "" ? setProject({ ...res.layouts, active: l.active }, repo, res.name) : res.layouts;
     });
     if (focus) {
       await tick();
@@ -499,7 +501,7 @@
 
   <section class="flex flex-col gap-2">
     <div class="flex flex-wrap items-center gap-2">
-      <Segmented label={t("Ansicht")} value={view} options={[["Claude", "claude"], ["Editor", "editor"], ["Git", "git"]] as const} onchange={(v: View) => (view = v)} />
+      <Segmented label={t("Ansicht")} value={view} options={[["Claude", "claude"], ["Editor", "editor"], ["Git", "git"]] as const} onchange={(v: View) => ((view = v), (note = ""))} />
       <span class="flex-1"></span>
       <Button variant="outline" size="sm" disabled={locked || !history.length} onclick={undo} title={t("Rückgängig ({key})", { key: `${t("Strg")}+Z` })}>
         <UndoIcon class="size-3.5" />{t("Rückgängig")}

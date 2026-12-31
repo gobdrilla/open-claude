@@ -41,7 +41,7 @@
         if ((b.contexts.includes("global") || id === "view.back") && b.key.startsWith("Ctrl+"))
           notes.push(t("{key}: wird dem Terminal weggenommen", { key: show(b.key) }));
       }
-      return { id, name: label(id), keys: own.map((b) => show(b.key)), source: [...sources].map((s) => SOURCES[s]).join(", "), notes };
+      return { id, name: label(id), keys: [...new Set(own.map((b) => show(b.key)))], source: [...sources].map((s) => SOURCES[s]).join(", "), notes };
     });
   });
   let query = $state("");
@@ -119,8 +119,8 @@
   </div>
   <div class="max-h-64 overflow-y-auto" role="list" aria-label={t("Tastenbelegung")}>
     {#each found as r (r.id)}
-      <div class="border-border flex items-start gap-3 border-t px-3 py-1.5 text-ui" role="listitem">
-        <div class="min-w-0 flex-1">
+      <div class="border-border flex flex-wrap items-start gap-x-3 gap-y-1 border-t px-3 py-1.5 text-ui" role="listitem">
+        <div class="min-w-32 flex-1">
           <p>{r.name}</p>
           <p class="text-muted-foreground truncate font-mono text-meta">{r.id}</p>
           {#each new Set(r.notes) as n (n)}<p class="text-warning text-meta">{n}</p>{/each}

@@ -18,7 +18,7 @@ npm ci
 node scripts/dev-bg.mjs --offscreen    # im Hintergrund, Bash mit dangerouslyDisableSandbox; erstes Bauen dauert einige Minuten
 node scripts/ui.mjs eval "return 1"    # antwortet 1, sobald die App bereit ist
 ```
-Treiber: `node scripts/ui.mjs <befehl> ...`. Nur eigene Prozesse beenden, nie die installierte Atelier. Die App-Daten teilen sich beide: Design, Theme, Zoom, Pins und Layout vorher notieren, am Ende zurückstellen.
+Treiber: `node scripts/ui.mjs <befehl> ...`. Nur eigene Prozesse beenden, nie die installierte Atelier. Die App-Daten teilen sich beide: Design, Theme, Zoom, Pins, Layouts und keybindings.json vorher notieren, am Ende zurückstellen.
 
 **Linux:**
 ```sh
@@ -68,7 +68,7 @@ Kriterien überall: nichts abgeschnitten, überlappend oder aus dem Rahmen; einz
 
 **Startseite**
 - [ ] Oben: Suche, „Claude ohne Projekt“, „+ Projekt ▾“, Zahnrad. Unten: Limits, „N Projekte · aktualisiert HH:MM“ mit ↻, „F1 Hilfe“. *(schmal)*
-- [ ] Laufende Sitzungen erscheinen als **Tabs ganz oben** unter der Titelleiste, es gibt keine Karten „Läuft“.
+- [ ] Laufende Sitzungen erscheinen als **Tabs ganz oben** unter der Titelleiste, es gibt keine Karten „Läuft“. In der Liste steht „läuft ×“ fest neben dem Projektnamen.
 - [ ] „Wartet auf dich“ erscheint nur, wenn eine Sitzung auf eine Antwort wartet.
 - [ ] Gewählte oder gehoverte Projektzeile zeigt rechts „Claude · Editor · Git“; die Zeile wird dabei nicht höher.
 - [ ] Alt gedrückt halten: Zeilen zeigen „Alt+1 …“ statt der Zeit.
@@ -76,16 +76,16 @@ Kriterien überall: nichts abgeschnitten, überlappend oder aus dem Rahmen; einz
 - [ ] Rechtsklick auf ein Projekt und auf eine Gruppe: Kontextmenü vollständig, Kürzel rechts lesbar.
 
 **Einstellungen** (Zahnrad)
-- [ ] Dialog mit Navigation links: Allgemein, Themes, Terminal, Git, Claude, Erweiterungen, Info. Jeden Bereich fotografieren.
+- [ ] Dialog mit Navigation links: Allgemein, Themes, Layout, Tastatur, Terminal, Git, Claude, Erweiterungen, Info. Jeden Bereich fotografieren.
 - [ ] Unterdialoge aus den Bereichen öffnen (Git-Konten, Claude-Einstellungen, Claude-Konten, Skill-Profile, Tastenkürzel „Anzeigen“): Sie liegen **über** dem Einstellungsdialog, nicht dahinter.
 - [ ] Erweiterungen: Liste mit Schaltern; „Details“ aufklappen (Version, Quelle, Rechte, Freigaben); Zeilen „Aus Ordner entwickeln“, „Ordner prüfen“ und „Ohne Erweiterungen neu starten“; lange Namen und Pfade brechen um.
 - [ ] Abgesicherter Modus (Neustart-Knopf): Hinweis oben, Schalter gesperrt; danach „Normal neu starten“.
 
 **Hilfe** (F1)
-- [ ] Einspaltig nach Bereichen gegliedert; Kürzel: Strg+1/2/3 für die Ansichten, Alt+1…5 für die Git-Tabs, Klick/⏎ öffnet Claude.
+- [ ] Einspaltig nach Bereichen gegliedert; Kürzel: Strg+1/2/3 für die Ansichten, Alt+1…5 für die Git-Tabs, Klick/⏎ öffnet Claude (Kürzel wie in Einstellungen › Tastatur belegt).
 
 **Titelleiste** (in jedem Projekt)
-- [ ] „← Projekte“, Projektname, Branch-Chip, Trennstrich, danach direkt der Umschalter **Claude | Editor | Git** (links, nicht mittig). Fensterknöpfe rechts. *(schmal: Name kürzt sich, nichts überlappt)*
+- [ ] „← Projekte“, Projektname, Branch-Chip, Trennstrich, danach direkt der Umschalter **Claude | Editor | Git** (links, nicht mittig). Fensterknöpfe rechts. Projekte mit eigenem Layout zeigen hinter dem Branch ein Layout-Symbol. *(schmal: Name kürzt sich, nichts überlappt)*
 - [ ] Freie Fläche der Titelleiste zieht das Fenster (von Hand prüfen oder den User fragen).
 
 **Claude-Ansicht**
