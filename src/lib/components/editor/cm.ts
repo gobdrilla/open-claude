@@ -152,7 +152,7 @@ export const indentOf = (unit: string | null): Extension => (unit ? indentUnit.o
 let probing = false;
 /** Fold services that only fill gaps return null while this runs. */
 export const probingGrammar = () => probing;
-/** The grammar's own fold for the line: foldable() with the gap-filling fold services (indent, LSP) silenced. */
+/** The grammar's own fold for the line: foldable() with the gap-filling fold services (indent, extensions) silenced. */
 export function grammarFold(state: EditorState, from: number, to: number) {
   probing = true;
   try {
@@ -227,17 +227,15 @@ export const foldArrows = ViewPlugin.fromClass(
       this.decorations = arrows(view);
     }
     update(u: ViewUpdate) {
-      const lsp = u.transactions.some((t) => t.effects.some((e) => e.is(foldsChanged)));
+      const refolded = u.transactions.some((t) => t.effects.some((e) => e.is(foldsChanged)));
       // Ein Faltdienst kam oder ging (Erweiterung an/aus): deren Pfeile stehen sonst noch da.
-      if (lsp || u.startState.facet(foldService) !== u.state.facet(foldService) || u.docChanged || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state) || foldedRanges(u.startState) !== foldedRanges(u.state))
+      if (refolded || u.startState.facet(foldService) !== u.state.facet(foldService) || u.docChanged || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state) || foldedRanges(u.startState) !== foldedRanges(u.state))
         this.decorations = arrows(u.view);
     }
   },
   { decorations: (p) => p.decorations },
 );
 
-/** Language-Server-Anbindung (lsp.svelte.ts attach); leer ohne Freigabe oder Server. */
-export const lspExt = new Compartment();
 /** Platz fuer den Zeilenumbruch (Alt+Z), umgeschaltet per reconfigure. */
 export const wrap = new Compartment();
 

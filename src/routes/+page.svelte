@@ -53,7 +53,6 @@
   import GitView from "$lib/components/git/GitView.svelte";
   import EditorView from "$lib/components/editor/EditorView.svelte";
   import { drop, isDirty, open as openFile } from "$lib/editor.svelte";
-  import { stop as stopLsp } from "$lib/lsp.svelte";
   import { claudeTarget, ide, listenIde } from "$lib/ide.svelte";
   import { listenAgent } from "$lib/agent.svelte";
   import { restarter, safeMode } from "$lib/safemode";
@@ -1056,7 +1055,7 @@
     });
     return () => void off.then((f) => f());
   });
-  // Claude's editor tools (lsp).
+  // Claude's editor tools.
   onMount(() => {
     const off = listenAgent();
     return () => void off.then((f) => f());
@@ -1205,11 +1204,10 @@
     try {
       // Erst pruefen, ob geloescht werden darf: sonst stuerben die Prozesse unten umsonst.
       await invoke("trash_check", { path: repo.path, root });
-      // Laufende Sitzung und Language-Server zuerst beenden, unter Windows sperrt ihr cwd sonst den Ordner.
+      // Laufende Sitzung zuerst beenden, unter Windows sperrt ihr cwd sonst den Ordner (Programme der Erweiterungen beendet trash_repo).
       for (const s of sessions) if (s.repo.path === repo.path) forget(s.id);
       sessions = sessions.filter((s) => s.repo.path !== repo.path);
       await tick();
-      await stopLsp(repo.path);
       await invoke("trash_repo", { path: repo.path, root });
       // Der Dialog hat das Loeschen schon bestaetigt: Puffer des Projekts ohne zweite Frage verwerfen.
       drop(repo.path, true);

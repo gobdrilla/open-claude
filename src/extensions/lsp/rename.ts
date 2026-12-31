@@ -3,7 +3,7 @@ import { keymap, LSPPlugin, showDialog, ViewPlugin, type Command, type EditorVie
 import { applyWorkspaceEdit, report, withPositions } from "./edits.ts";
 import { ctx } from "./host.ts";
 import { t } from "./i18n.ts";
-import { editsOf, offsetAt, type FileEdit, type LspPos, type LspRange, type WorkspaceEdit } from "./position.ts";
+import { editsOf, offsetAt, renameSummary, type FileEdit, type LspPos, type LspRange, type WorkspaceEdit } from "./position.ts";
 import { uriPath } from "./uri.ts";
 import type { StoreWorkspace } from "./workspace.ts";
 
@@ -28,20 +28,6 @@ const closer = ViewPlugin.fromClass(
     }
   },
 );
-
-/** Vorschau: eine Zeile je Datei (Pfad, Anzahl, Zeilen), nach Pfad sortiert; Dateien ausserhalb zeigen ihre URI. */
-export function renameSummary(project: string, all: FileEdit[]): { files: { name: string; detail: string }[]; count: number } {
-  const files = all
-    .filter((e) => e.edits.length)
-    .map((e) => {
-      const lines = [...new Set(e.edits.map((x) => x.range.start.line + 1))].sort((a, b) => a - b);
-      const n = e.edits.length;
-      const shown = lines.slice(0, 8).join(", ") + (lines.length > 8 ? ", …" : "");
-      return { name: uriPath(project, e.uri) ?? e.uri, detail: n === 1 ? t("1 Stelle · Zeile {lines}", { lines: shown }) : t("{n} Stellen · Zeile {lines}", { n, lines: shown }) };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
-  return { files, count: all.reduce((n, e) => n + e.edits.length, 0) };
-}
 
 /** Stand der betroffenen Dateien: offene aus dem Editor, andere von der Platte. */
 async function texts(project: string, edits: FileEdit[]): Promise<string> {

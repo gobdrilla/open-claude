@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { abs, rel, atRef, cite, detectIndent, indentBlock, gutterMarks, huge, moved, pasteFrame, pushNav, span, under, verdict } from "./editor.logic.ts";
+import { abs, rel, atRef, fileUri, cite, detectIndent, indentBlock, gutterMarks, huge, moved, pasteFrame, pushNav, span, under, verdict } from "./editor.logic.ts";
 import { parseDiff } from "./diff.ts";
 
 test("unveraenderte Platte: nichts tun, egal ob lokal geaendert", () => {
@@ -133,4 +133,10 @@ test("indentBlock: deeper lines with blank lines inside, stops at the same level
   assert.equal(indentBlock(at, 3, doc.length), null); // blank line
   assert.equal(indentBlock(at, 6, doc.length), null); // only blank lines follow
   assert.equal(indentBlock((n) => ["x", "\ty"][n - 1], 1, 2), 2);
+});
+
+test("file-URI: Segmente kodiert, Laufwerk nicht, leerer Pfad = Projektordner", () => {
+  assert.equal(fileUri("/a/b c", "src/x y.ts"), "file:///a/b%20c/src/x%20y.ts");
+  assert.equal(fileUri("C:\\p q\\r", "src/x.ts"), "file:///C:/p%20q/r/src/x.ts");
+  assert.equal(fileUri("C:\\p q\\r", ""), "file:///C:/p%20q/r");
 });

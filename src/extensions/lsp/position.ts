@@ -1,4 +1,5 @@
 // LSP-Positionen (Zeile und Spalte ab 0, UTF-16) und WorkspaceEdits, reine Logik.
+import { uriPath } from "./uri.ts";
 import type { Text } from "@codemirror/state";
 import { t } from "./i18n.ts";
 
@@ -29,4 +30,18 @@ export function editsOf(r: WorkspaceEdit): FileEdit[] {
     });
   }
   return Object.entries(r.changes ?? {}).map(([uri, edits]) => ({ uri, edits }));
+}
+
+/** Vorschau: eine Zeile je Datei (Pfad, Anzahl, Zeilen), nach Pfad sortiert; Dateien ausserhalb zeigen ihre URI. */
+export function renameSummary(project: string, all: FileEdit[]): { files: { name: string; detail: string }[]; count: number } {
+  const files = all
+    .filter((e) => e.edits.length)
+    .map((e) => {
+      const lines = [...new Set(e.edits.map((x) => x.range.start.line + 1))].sort((a, b) => a - b);
+      const n = e.edits.length;
+      const shown = lines.slice(0, 8).join(", ") + (lines.length > 8 ? ", …" : "");
+      return { name: uriPath(project, e.uri) ?? e.uri, detail: n === 1 ? t("1 Stelle · Zeile {lines}", { lines: shown }) : t("{n} Stellen · Zeile {lines}", { n, lines: shown }) };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { files, count: all.reduce((n, e) => n + e.edits.length, 0) };
 }

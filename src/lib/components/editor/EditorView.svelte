@@ -26,9 +26,7 @@
   import SearchPane from "./SearchPane.svelte";
   import PluginPane from "./PluginPane.svelte";
   import { current, keyCommand, panelInfo, runCommand } from "$lib/plugins/host.svelte";
-  import { lsp } from "$lib/lsp.svelte";
-  import { problems } from "$lib/lsp.logic";
-  import { mergeDiags } from "$lib/plugins/edits";
+  import { problems } from "$lib/plugins/edits";
   import { pluginDiags } from "$lib/plugins/diag.svelte";
   import { notifyActive } from "$lib/plugins/editorapi";
   import ViewerPane from "./ViewerPane.svelte";
@@ -38,7 +36,7 @@
 
   const s = $derived(editor(repo));
   const dirty = $derived(Object.values(s.files).filter((f) => f.dirty).length);
-  const found = $derived(problems(mergeDiags(lsp.diags, pluginDiags), repo));
+  const found = $derived(problems(pluginDiags, repo));
   // Badge color follows the worst finding (1 = error, 2 = warning).
   const worst = $derived(Math.min(...found.map((p) => p.d.severity ?? 1)));
   let quick = $state(false);

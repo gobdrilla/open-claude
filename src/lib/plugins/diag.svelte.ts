@@ -1,6 +1,6 @@
-// Befunde der Plugins (ctx.editor.setDiagnostics): eine Quelle neben den Language-Servern. Schluessel wie lsp.diags ("<projekt>\n<pfad>").
-// Problems-Panel und CodePane lesen `pluginDiags` (reaktiv) und fuegen es mit mergeDiags zu lsp.diags; getDiagnostics (Claude) liest Rust,
-// dorthin schickt setPluginDiagnostics dieselben Befunde (plugin_diagnostics, je Plugin und Datei ersetzt).
+// Befunde der Plugins (ctx.editor.setDiagnostics). Schluessel "<projekt>\n<pfad>".
+// Problems-Panel und CodePane lesen `pluginDiags` (reaktiv); getDiagnostics (Claude) liest Rust, dorthin schickt
+// setPluginDiagnostics dieselben Befunde (plugin_diagnostics, je Plugin und Datei ersetzt).
 import { invoke } from "@tauri-apps/api/core";
 import type { Diagnostic as CmDiagnostic } from "@codemirror/lint";
 import type { Text } from "@codemirror/state";

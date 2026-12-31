@@ -1,14 +1,13 @@
 <script lang="ts">
   // Strg+P: Datei des Projekts per Fuzzy-Suche oeffnen. Die Liste kommt bei jedem Oeffnen frisch (git ls-files, ohne Git alle Dateien).
-  // Praefix "@": Symbole der aktiven Datei (Strg+Umschalt+O), "#": Symbole im Projekt (Strg+T), beides ueber laufende Language-Server.
+  // Praefix "@": Symbole der aktiven Datei (Strg+Umschalt+O), "#": Symbole im Projekt (Strg+T), beides von den Erweiterungen (ctx.editor.registerSymbols).
   // ":": go to line in the active file (Strg+G). ">": Befehle der Erweiterungen (Strg+Umschalt+P).
   import { Command, fileIcon } from "$lib/atelier-ui";
   import { fuzzy } from "$lib/fuzzy";
   import { fs } from "$lib/files";
   import { editor, open as openFile } from "$lib/editor.svelte";
-  import { documentSymbols, workspaceSymbols, type SymHit } from "$lib/lsp.svelte";
   import { gotoLabel, parseGoto } from "$lib/gotoline.logic";
-  import { pluginDocumentSymbols, pluginWorkspaceSymbols } from "$lib/plugins/editorapi";
+  import { hasSymbols, pluginDocumentSymbols, pluginWorkspaceSymbols, type SymHit } from "$lib/plugins/editorapi";
   import { commandList, runCommand, type PaletteCommand } from "$lib/plugins/host.svelte";
   import { t } from "$lib/i18n";
 
@@ -36,22 +35,21 @@
     const path = editor(repo).active;
     if (!open || mode !== "@" || !path) return;
     let live = true;
-    Promise.all([documentSymbols(repo, path), pluginDocumentSymbols(repo, path)]).then(
-      ([a, b]) => live && (syms = [...a, ...b]),
+    pluginDocumentSymbols(repo, path).then(
+      (hits) => live && (syms = hits),
       (e) => (editor(repo).error = String(e)),
     );
     return () => void (live = false);
   });
 
-  // "#": der Server filtert, darum entprellt bei jeder Eingabe fragen.
+  // "#": die Quelle filtert, darum entprellt bei jeder Eingabe fragen.
   $effect(() => {
     if (!open || mode !== "#") return;
+    // Im Timeout liest Svelte nicht mehr mit: eine Quelle, die erst danach startet, soll neu fragen.
+    void hasSymbols();
     const q = query.slice(1).trim();
     let live = true;
-    const t = setTimeout(
-      () => Promise.all([workspaceSymbols(repo, q), pluginWorkspaceSymbols(repo, q)]).then(([a, b]) => live && (syms = [...a, ...b])),
-      250,
-    );
+    const t = setTimeout(() => pluginWorkspaceSymbols(repo, q).then((hits) => live && (syms = hits)), 250);
     return () => {
       live = false;
       clearTimeout(t);
@@ -132,7 +130,9 @@
           ? t("Zeilennummer eingeben, z. B. :42 oder :42:7")
           : t("Keine Datei geöffnet.")
         : mode
-          ? t("Keine Symbole gefunden (Language-Server aktiv?).")
+          ? hasSymbols()
+            ? t("Keine Symbole gefunden (Language-Server aktiv?).")
+            : t("Keine Erweiterung liefert Symbole (Einstellungen › Erweiterungen).")
           : t("Keine Datei gefunden.")}
     </Command.Empty>
     {#if target}

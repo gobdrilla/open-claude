@@ -1,13 +1,11 @@
 // Editor tools for Claude: the MCP tool "lsp" (src-tauri/src/ide.rs) arrives here as "ide-ask"
-// and uses the same language servers as the editor. The answer goes back via ide_answer.
+// and is answered by the bundled extension (src/extensions/lsp). The answer goes back via ide_answer.
 // Tools of extensions ("<plugin>__<name>", src-tauri/src/plugin_mcp.rs) take the same way to the plugin host.
 // Claude Code asks the user before each call of this tool unless they allowed it.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "./i18n.ts";
 import { rel } from "./editor.logic.ts";
-import { lspTool, type LspArgs } from "./lsp.svelte.ts";
-import { core } from "./lsp.logic.ts";
 import { editor, poll } from "./editor.svelte.ts";
 import { previewAllow } from "./files.ts";
 import { callTool } from "./plugins/host.svelte.ts";
@@ -20,9 +18,7 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 const TOOLS: Record<string, (repo: string, a: Args) => Promise<string>> = {
   lsp: async (repo, a) => {
-    const args = { ...(a as LspArgs), path: str(a.path) && rel(repo, str(a.path)!) };
-    // Uebergang bis Schritt 6.8: ruht der Kern-Client, antwortet die Erweiterung "lsp".
-    if (!core.off()) return lspTool(repo, args);
+    const args = { ...a, path: str(a.path) && rel(repo, str(a.path)!) };
     // Sie braucht einen offenen Editor, die Vorschau-Freigabe vor dem ersten spawn und Puffer auf dem Stand der Platte.
     editor(repo);
     await previewAllow(repo);

@@ -4,6 +4,7 @@ import { ChangeSet, Text, Transaction } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
+import { SvelteSet } from "svelte/reactivity";
 import { t } from "../i18n.ts";
 import { active as activeManifests } from "../extensions.svelte.ts";
 import { open as openFile, peek, permanent, repos, save, setText, flush, snapshots, snapKey } from "../editor.svelte.ts";
@@ -178,7 +179,8 @@ export async function applyEdits(repo: string, path: string, changes: TextChange
 // --- Symbole fuer Quick Open -----------------------------------------------------------------------------------------
 
 type Provider = Parameters<EditorApi["registerSymbols"]>[0];
-const providers = new Set<Provider>();
+/** Reaktiv: eine offene Schnellsuche fragt neu, wenn eine Erweiterung erst danach startet. */
+const providers = new SvelteSet<Provider>();
 
 const hit = (s: SymbolItem) => ({ path: s.path, name: s.name, container: s.container ?? "", line: s.line, col: Math.max(0, s.col - 1) });
 async function ask(call: (p: Provider) => Promise<SymbolItem[]> | undefined) {
@@ -189,7 +191,9 @@ async function ask(call: (p: Provider) => Promise<SymbolItem[]> | undefined) {
   );
   return lists.flat().map(hit);
 }
-/** Symbole der Plugins fuer Quick Open "@" bzw. "#" (Form wie SymHit in lsp.svelte.ts; col ab 0). */
+export type SymHit = ReturnType<typeof hit>;
+export const hasSymbols = () => providers.size > 0;
+/** Symbole der Plugins fuer Quick Open "@" bzw. "#" (col ab 0). */
 export const pluginDocumentSymbols = (repo: string, path: string) => {
   const d = docOf(repo, path);
   return d ? ask((p) => p.document?.(d)) : Promise.resolve([]);

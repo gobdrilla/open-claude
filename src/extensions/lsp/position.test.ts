@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Text } from "@codemirror/state";
 import type { Context } from "../../lib/plugins/atelier-editor";
 import { setCtx } from "./host.ts";
-import { editsOf, offsetAt, overlap } from "./position.ts";
+import { editsOf, offsetAt, overlap, renameSummary } from "./position.ts";
 import { fileUri, uriPath } from "./uri.ts";
 
 test("file-URI und zurueck, Unix", () => {
@@ -42,4 +42,22 @@ test("editsOf: changes, documentChanges, Datei-Operationen werfen", () => {
   assert.deepEqual(editsOf({ changes: { "file:///a.ts": e } }), [{ uri: "file:///a.ts", edits: e }]);
   assert.deepEqual(editsOf({ changes: {}, documentChanges: [{ textDocument: { uri: "file:///b.ts", version: 1 }, edits: e }] }), [{ uri: "file:///b.ts", edits: e }]);
   assert.throws(() => editsOf({ documentChanges: [{ kind: "rename", oldUri: "file:///a", newUri: "file:///b" }] }), /Dateioperationen/);
+});
+
+test("renameSummary lists files with count and lines", () => {
+  setCtx({ ui: { locale: "de" } } as Context);
+  const repo = "/a/b";
+  const at = (line: number) => ({ range: { start: { line, character: 0 }, end: { line, character: 3 } }, newText: "x" });
+  const s = renameSummary(repo, [
+    { uri: fileUri(repo, "z.ts"), edits: [at(3)] },
+    { uri: fileUri(repo, "src/a.ts"), edits: [at(9), at(0), at(9)] },
+    { uri: fileUri(repo, "empty.ts"), edits: [] },
+    { uri: fileUri(repo, "many.ts"), edits: [0, 1, 2, 3, 4, 5, 6, 7, 8].map(at) },
+  ]);
+  assert.equal(s.count, 13);
+  assert.deepEqual(s.files, [
+    { name: "many.ts", detail: "9 Stellen · Zeile 1, 2, 3, 4, 5, 6, 7, 8, …" },
+    { name: "src/a.ts", detail: "3 Stellen · Zeile 1, 10" },
+    { name: "z.ts", detail: "1 Stelle · Zeile 4" },
+  ]);
 });

@@ -177,3 +177,12 @@ export const cite = (text: string) =>
     .map((l) => "> " + l.trimEnd())
     .join("\n") + "\n";
 
+/** Repo-relativer Pfad ("" = Projektordner) -> file-URI, Segmente prozentkodiert, Laufwerk unkodiert. */
+export function fileUri(repo: string, path: string): string {
+  const p = (path ? abs(repo, path) : repo.replace(/[\\/]$/, "")).replace(/\\/g, "/");
+  const enc = p
+    .split("/")
+    .map((seg, i) => (i <= 1 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg)))
+    .join("/");
+  return enc.startsWith("/") ? "file://" + enc : "file:///" + enc;
+}

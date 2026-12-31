@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mergeDiags, mergeEdits, toLsp, validEdits } from "./plugins/edits.ts";
+import { mergeEdits, problems, toLsp, validEdits } from "./plugins/edits.ts";
 
 test("mergeEdits: gueltige Listen werden verkettet, eine ungueltige faellt ganz weg", () => {
   const a = [{ from: 0, insert: "x" }];
@@ -37,14 +37,18 @@ test("validEdits: Grenzen, umgedrehte und gebrochene Bereiche", () => {
   assert.ok(!validEdits(3, [{ from: 0.5, insert: "" }]));
 });
 
-test("mergeDiags: Quellen derselben Datei werden verkettet, die Originale bleiben unveraendert", () => {
-  const d = (message: string) => toLsp({ line: 2, col: 3, severity: "warning", message }, "p");
-  const lsp = { "r\na.ts": { doc: null, list: [d("lsp")] }, "r\nb.ts": { doc: null, list: [d("nur lsp")] } };
-  const plugin = { "r\na.ts": { list: [d("plugin")] }, "r\nc.ts": { list: [d("nur plugin")] } };
-  const m = mergeDiags(lsp, plugin);
-  assert.deepEqual(m["r\na.ts"].list.map((x) => x.message), ["lsp", "plugin"]);
-  assert.deepEqual(Object.keys(m).sort(), ["r\na.ts", "r\nb.ts", "r\nc.ts"]);
-  assert.equal(lsp["r\na.ts"].list.length, 1);
+test("problems: nur das Projekt, Fehler zuerst, dann Pfad und Zeile", () => {
+  const d = (line: number, severity?: number) => ({ range: { start: { line, character: 0 } }, severity });
+  const diags = {
+    "/r\nb.ts": { list: [d(5, 2), d(1), d(7, 4)] },
+    "/r\na.ts": { list: [d(9, 1), d(3, 2)] },
+    "/r2\na.ts": { list: [d(0, 1)] },
+  };
+  assert.deepEqual(
+    problems(diags, "/r").map((p) => `${p.path}:${p.d.range.start.line}`),
+    ["a.ts:9", "b.ts:1", "a.ts:3", "b.ts:5"],
+  );
+  assert.deepEqual(problems({}, "/r"), []);
 });
 
 test("toLsp: ab 1 wird ab 0, ohne Ende bis Zeilenende", () => {

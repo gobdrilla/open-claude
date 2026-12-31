@@ -1,15 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileUri as coreUri, serverFor as core } from "../../lib/lsp.logic.ts";
 import { hint, initOptions, installReason, serverFor, SERVERS } from "./servers.ts";
 import { en } from "./en.ts";
-import { fileUri } from "./uri.ts";
 
-test("Zuordnung nach Endung: jeder Server steht in der Tabelle, gleich dem Kern", () => {
-  for (const p of "a.ts a.TSX b/c.mjs a.svelte a.rs a.pyi a.go a.h a.hxx a.cs a.swift a.json a.jsonc a.less a.htm a.yml".split(" ")) {
-    assert.ok(SERVERS[serverFor(p)!.server], p);
-    assert.deepEqual(serverFor(p), core(p));
-  }
+test("Zuordnung nach Endung: jeder Server steht in der Tabelle", () => {
+  for (const p of "a.ts a.TSX b/c.mjs a.svelte a.rs a.pyi a.go a.h a.hxx a.cs a.swift a.json a.jsonc a.less a.htm a.yml".split(" ")) assert.ok(SERVERS[serverFor(p)!.server], p);
+  assert.deepEqual(serverFor("src/App.TSX"), { server: "typescript", languageId: "typescriptreact" });
   for (const p of ["a.json5", "README", "x.rs/Makefile"]) assert.equal(serverFor(p), null);
 });
 
@@ -30,8 +26,4 @@ test("typescript bekommt das Svelte-Plugin aus dem Datenordner", () => {
 test("englische Texte behalten die Platzhalter", () => {
   const ph = (s: string) => [...s.matchAll(/\{\w+\}/g)].sort().join();
   for (const [de, text] of Object.entries(en)) assert.equal(ph(text), ph(de), de);
-});
-
-test("file-URI wie im Kern", () => {
-  for (const [p, f] of [["C:\\p q\\r", "src/x y.ts"], ["C:\\p q\\r", ""], ["/a/b c", "x.ts"]]) assert.equal(fileUri(p, f), coreUri(p, f));
 });

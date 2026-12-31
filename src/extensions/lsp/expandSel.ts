@@ -78,7 +78,7 @@ const shrink = (view: EditorView) => {
   return true;
 };
 
-// Prec.high: der Kern bindet dieselben Tasten noch (CodePane), solange er laeuft.
+// Prec.high: basicSetup belegt dieselben Tasten (selectSyntaxLeft/Right).
 export const expandSelection = [
   steps,
   Prec.high(

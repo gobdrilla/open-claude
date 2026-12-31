@@ -6,6 +6,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n.ts";
 import { exts, isOn, loadRepo, setGlobal, setRepo, watchers, type Entry } from "../extensions.svelte.ts";
+import { safeMode } from "../safemode.ts";
 import { resolve } from "../extensions.logic.ts";
 import { registerPanel, unregisterPanel, type Area } from "../dock.ts";
 import { peek, pruneViewers, reconcilePanels, resumeViews, revealPanel } from "../editor.svelte.ts";
@@ -232,7 +233,15 @@ const MAX_RESULT = 1_000_000;
 export async function callTool(full: string, project: string, args: Record<string, unknown>): Promise<string> {
   const at = full.indexOf("__");
   const [pid, name] = [full.slice(0, at), full.slice(at + 2)];
-  const off = () => new Error(t("Die Erweiterung ist ausgeschaltet"));
+  // Claude soll dem Nutzer Grund und Stelle nennen koennen.
+  const title = () => exts.list.find((e) => e.manifest?.id === pid)?.manifest?.name ?? pid;
+  const off = () =>
+    new Error(
+      safeMode
+        ? t("Die Erweiterung {name} läuft im abgesicherten Modus nicht. Der Nutzer kann die App unter Einstellungen › Erweiterungen normal neu starten.", { name: title() })
+        : t("Die Erweiterung {name} ist ausgeschaltet (Einstellungen › Erweiterungen).", { name: title() }),
+    );
+  if (!exts.list.some((e) => e.manifest?.id === pid && isOn(e))) throw off();
   // Projektwerte der Einstellungen wie bei Panels; eine Sitzung ohne Projekt (Home-Ordner) hat keine.
   if (!exts.repo[project]) await loadRepo(project).catch(() => {});
   const r = await ensureActive(pid).catch((e) => Promise.reject(e instanceof Stopped ? off() : e));

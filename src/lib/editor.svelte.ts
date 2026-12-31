@@ -1,6 +1,6 @@
 // Zustand des eingebauten Editors je Projekt. Lebt auf Modulebene, nicht in Komponenten: Panels werden beim
 // Andocken neu gemountet und die Editor-Ansicht beim Wechsel zu Terminal/Git abgebaut, Puffer bleiben trotzdem.
-// Gespeichert (localStorage "editor:<repo>", JSON, try/catch): layout, active, expanded, lsp, noLsp, preview (Vorschau-Tab, kursiv). Alte Felder pin/url/wpf werden beim Laden ignoriert.
+// Gespeichert (localStorage "editor:<repo>", JSON, try/catch): layout, active, expanded, preview (Vorschau-Tab, kursiv). Alte Felder pin/url/wpf/lsp/noLsp werden beim Laden ignoriert.
 // Ungespeicherte Inhalte ueberleben keinen Neustart der App.
 import { t } from "./i18n.ts";
 import { confirm } from "./confirm.svelte";
@@ -34,8 +34,6 @@ import {
 import { KONFLIKT, fs, previewAllow } from "./files.ts";
 import { moved, pushNav, under, verdict, type Spot } from "./editor.logic.ts";
 import { follow, touch } from "./mru.logic.ts";
-// Zirkulaer (lsp.svelte.ts nutzt open/peek/setText): beide Seiten greifen erst zur Laufzeit zu, nie auf Modulebene.
-import { closed, disk, formatFile, stop as stopLsp } from "./lsp.svelte.ts";
 import { pushEditor } from "./ide.svelte.ts";
 import { hooks } from "./plugins/bus.ts";
 
@@ -72,10 +70,6 @@ export type RepoEditor = {
   active: string | null;
   /** File in the preview tab (italic, like VS Code): the next single click in the tree replaces it; null = none. */
   preview: string | null;
-  /** Language-Server fuer dieses Projekt erlaubt: sie fuehren Projektcode aus (build.rs, Proc-Macros, Plugins), darum erst nach Klick. */
-  lsp: boolean;
-  /** "Nicht fuer dieses Projekt": Rueckfrage zum Language-Server nicht mehr zeigen. */
-  noLsp: boolean;
   /** Aufgeklappte Ordner im Baum. */
   expanded: string[];
   /** mtime der beobachteten Ordner ("" = Projektordner + expanded). Aendert sich ein Wert, liest der Baum den Ordner neu. */
@@ -120,9 +114,9 @@ const NEVER = "\0";
 
 function persist(s: RepoEditor) {
   try {
-    const { layout, parked, active, expanded, preview, lsp, noLsp } = s;
+    const { layout, parked, active, expanded, preview } = s;
     // v = Format-Version; fehlt v, ist es Version 0 (gleiche Form, nur ohne parked).
-    localStorage.setItem(`editor:${s.repo}`, JSON.stringify({ v: 1, layout, parked, active, expanded, preview, lsp, noLsp }));
+    localStorage.setItem(`editor:${s.repo}`, JSON.stringify({ v: 1, layout, parked, active, expanded, preview }));
   } catch {
     // Ohne localStorage gilt das Layout nur fuer diese Sitzung.
   }
@@ -153,11 +147,8 @@ async function load(s: RepoEditor, path: string, force = false, read = fs.read(s
     conflict: null,
     rev: f ? f.rev + 1 : 0,
   };
-  // Nachgeladen (z. B. nach einem Edit von Claude): Language-Server auf den neuen Stand bringen.
-  if (f) {
-    void disk(s.repo, path);
-    hooks.reloaded?.(s.repo, path, f.text, t.content);
-  } else hooks.open?.(s.repo, path);
+  if (f) hooks.reloaded?.(s.repo, path, f.text, t.content);
+  else hooks.open?.(s.repo, path);
 }
 
 /** Tab, Puffer und CodeMirror-Zustand einer Datei entfernen; active wandert zum Nachbarn. */
@@ -171,7 +162,6 @@ function forget(s: RepoEditor, path: string) {
   delete s.files[path];
   s.recent = s.recent.filter((p) => p !== path);
   snapshots.delete(snapKey(s.repo, path));
-  closed(s.repo, path);
   if (s.preview === path) s.preview = null;
   if (s.active === path) {
     const next = [groups(s.layout).find((g) => g.id === group)?.active, ...panels(s.layout)].find(
@@ -219,8 +209,6 @@ export function editor(repo: string): RepoEditor {
     files: {},
     active: active !== null && paths.includes(active) ? active : (paths[0] ?? null),
     preview: preview !== null && paths.includes(preview) ? preview : null,
-    lsp: p.lsp === true,
-    noLsp: p.noLsp === true,
     expanded: Array.isArray(p.expanded) ? p.expanded.filter((d) => typeof d === "string") : [],
     dirs: {},
     error: "",
@@ -450,7 +438,6 @@ export async function save(repo: string, path?: string, force = false): Promise<
   if (saving.has(key)) return false;
   saving.add(key);
   try {
-    if (prefs.format) await formatFile(repo, p);
     await hooks.willSave?.(repo, p);
     flush(repo, p);
     const text = f.text;
@@ -460,7 +447,6 @@ export async function save(repo: string, path?: string, force = false): Promise<
     f.dirty = f.text !== text;
     f.conflict = null;
     s.error = "";
-    void disk(repo, p);
     hooks.save?.(repo, p);
     return true;
   } catch (e) {
@@ -523,25 +509,12 @@ export function setText(repo: string, path: string, text: string): void {
 }
 
 /** Zeilenumbruch (Alt+Z), global fuer alle Projekte; localStorage "editor:wrap". */
-export const prefs = $state({ wrap: false, ai: true, inlay: true, format: false, lens: true });
+export const prefs = $state({ wrap: false, ai: true });
 try {
   prefs.wrap = localStorage.getItem("editor:wrap") === "1";
   prefs.ai = localStorage.getItem("editor:ai") !== "0";
-  prefs.inlay = localStorage.getItem("editor:inlay") !== "0";
-  prefs.format = localStorage.getItem("editor:format") === "1";
-  prefs.lens = localStorage.getItem("editor:lens") !== "0";
 } catch {
   // Ohne localStorage: kein Umbruch, KI-Vorschlaege an.
-}
-
-/** Settings switches for inlay hints, Code Vision and format on save; localStorage "editor:<key>". */
-export function togglePref(key: "inlay" | "format" | "lens"): void {
-  prefs[key] = !prefs[key];
-  try {
-    localStorage.setItem(`editor:${key}`, prefs[key] ? "1" : "0");
-  } catch {
-    // Session only then.
-  }
 }
 
 export function toggleAi(): void {
@@ -680,14 +653,6 @@ export function permanent(repo: string, path: string): void {
   persist(s);
 }
 
-/** Language-Server fuer das Projekt erlauben (oder ablehnen) und speichern. */
-export function allowLsp(repo: string, yes = true): void {
-  const s = editor(repo);
-  s.lsp = yes;
-  s.noLsp = !yes;
-  persist(s);
-}
-
 /** Nach fs.rename (Datei oder Ordner): offene Dateien, Panels, active und expanded ziehen mit, Puffer bleiben. */
 export function renamed(repo: string, from: string, to: string): void {
   const s = editor(repo);
@@ -719,7 +684,6 @@ export function renamed(repo: string, from: string, to: string): void {
     }
     // Der CodeMirror-Zustand haengt mit seinen Callbacks am alten Pfad: CodePane baut ihn aus dem Puffer neu auf.
     snapshots.delete(snapKey(repo, old));
-    closed(repo, old);
   }
   if (s.active !== null) s.active = moved(s.active, from, to) ?? s.active;
   if (s.preview !== null) s.preview = moved(s.preview, from, to) ?? s.preview;
@@ -760,7 +724,7 @@ export async function poll(repo: string): Promise<void> {
     return; // Naechste Runde versucht es wieder.
   }
   if (store.get(repo) !== s) return;
-  // Awaited at the end: Claude's lsp tool polls first and must see the reloaded buffers.
+  // Awaited at the end: Claude's tools poll first and must see the reloaded buffers.
   const loads: Promise<unknown>[] = [];
   files.forEach(([path, was], i) => {
     const f = s.files[path];
@@ -824,7 +788,6 @@ export function isDirty(repo?: string): boolean {
 export async function drop(repo: string, force = false): Promise<boolean> {
   if (!store.has(repo)) return true;
   if (!force && isDirty(repo) && !(await confirm(t("Ungespeicherte Änderungen im Editor verwerfen?"), t("Verwerfen")))) return false;
-  stopLsp(repo);
   for (const path of Object.keys(store.get(repo)?.files ?? {})) hooks.close?.(repo, path);
   hooks.drop?.(repo);
   for (const key of [...snapshots.keys()]) if (key.startsWith(snapKey(repo, ""))) snapshots.delete(key);

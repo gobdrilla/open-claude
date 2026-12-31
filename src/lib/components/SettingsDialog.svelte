@@ -5,7 +5,7 @@
   import { ASKS, noAsk, setNoAsk, type AskKey } from "$lib/ask.svelte";
   import { gitCmds, setGitCmds } from "$lib/gitcmds.svelte";
   import TrashIcon from "@lucide/svelte/icons/trash-2";
-  import { prefs, toggleAi, togglePref } from "$lib/editor.svelte";
+  import { prefs, toggleAi } from "$lib/editor.svelte";
   import { readClaude, setClaude, type ClaudeCfg } from "$lib/claudeSettings";
   import { ZOOM_MAX, ZOOM_MIN } from "$lib/zoom";
   import { Asker } from "$lib/confirm.svelte";
@@ -188,15 +188,6 @@
           <SettingsSection title="Editor">
             <SettingRow label={t("KI-Vorschläge")} description={t("Claude schlägt im Git-Panel eine Commit-Nachricht vor, aus den gestagten Änderungen.")}>
               <Switch label={t("KI-Vorschläge")} on={prefs.ai} onclick={toggleAi} />
-            </SettingRow>
-            <SettingRow label={t("Inlay-Hinweise")} description={t("Typen und Parameternamen grau im Code, vom Language-Server.")}>
-              <Switch label={t("Inlay-Hinweise")} on={prefs.inlay} onclick={() => togglePref("inlay")} />
-            </SettingRow>
-            <SettingRow label="Code Vision" description={t("Verwendungen und Implementierungen über Klassen und Methoden, vom Language-Server; Klick zeigt sie.")}>
-              <Switch label="Code Vision" on={prefs.lens} onclick={() => togglePref("lens")} />
-            </SettingRow>
-            <SettingRow label={t("Beim Speichern formatieren")} description={t("{mod}+S formatiert die Datei vorher über den Language-Server.", { mod })}>
-              <Switch label={t("Beim Speichern formatieren")} on={prefs.format} onclick={() => togglePref("format")} />
             </SettingRow>
           </SettingsSection>
           <SettingsSection title={t("Darstellung")}>

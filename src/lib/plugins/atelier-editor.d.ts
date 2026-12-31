@@ -214,8 +214,8 @@ export interface Manifest {
   permissions?: {
     /**
      * true: darf Programme starten (`ctx.process`). Der Install-Dialog warnt deutlich. Zusaetzlich fragt Rust pro Projekt einmal
-     * nativ, ob das Plugin dort Programme starten darf (sie fuehren Projektcode aus); das ersetzt die LSP-Leiste
-     * "Enable language servers?". Ohne beides rejected `spawn`. Jeder Start, jede Freigabe und Ablehnung steht im Protokoll des Plugins
+     * nativ, ob das Plugin dort Programme starten darf (sie fuehren Projektcode aus).
+     * Ohne beides rejected `spawn`. Jeder Start, jede Freigabe und Ablehnung steht im Protokoll des Plugins
      * (App-Daten, plugin-logs/<id>.log).
      */
     process?: boolean;

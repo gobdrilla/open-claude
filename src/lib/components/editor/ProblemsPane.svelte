@@ -1,48 +1,38 @@
 <script lang="ts">
-  // Probleme: Befunde der Language-Server ueber alle Dateien des Projekts. Klick springt hin, "An Claude" erwaehnt die Zeilen.
-  // Haelt keinen Zustand: die Befunde liegen in $lib/lsp.svelte.
+  // Probleme: Befunde der Erweiterungen ueber alle Dateien des Projekts. Klick springt hin, "An Claude" erwaehnt die Zeilen.
+  // Haelt keinen Zustand: die Befunde liegen in $lib/plugins/diag.svelte.
   import { Button, Empty, TextButton } from "$lib/atelier-ui";
   import AtSignIcon from "@lucide/svelte/icons/at-sign";
   import CircleAlertIcon from "@lucide/svelte/icons/circle-alert";
   import CircleXIcon from "@lucide/svelte/icons/circle-x";
   import InfoIcon from "@lucide/svelte/icons/info";
   import TriangleAlertIcon from "@lucide/svelte/icons/triangle-alert";
-  import { allowLsp, editor, open, peek } from "$lib/editor.svelte";
+  import { open, peek } from "$lib/editor.svelte";
   import { mentionLines } from "$lib/ide.svelte";
   import LoaderIcon from "@lucide/svelte/icons/loader-circle";
-  import { lsp, scanProject } from "$lib/lsp.svelte";
-  import { core, problems, SCAN_MAX } from "$lib/lsp.logic";
   import { t } from "$lib/i18n";
-  import { mergeDiags } from "$lib/plugins/edits";
+  import { problems } from "$lib/plugins/edits";
   import { pluginDiags, projectChecks, runProjectCheck } from "$lib/plugins/diag.svelte";
   import { commandButton } from "$lib/plugins/host.svelte";
   import { untrack } from "svelte";
 
   let { repo }: { repo: string } = $props();
 
-  // Befunde der Language-Server und der Erweiterungen (ctx.editor.setDiagnostics).
-  const list = $derived(problems(mergeDiags(lsp.diags, pluginDiags), repo));
-  const scan = $derived(lsp.scan[repo]);
-  // Projektpruefungen der Erweiterungen (ctx.editor.registerProjectCheck), neben der eingebauten.
+  const list = $derived(problems(pluginDiags, repo));
+  // Projektpruefungen der Erweiterungen (ctx.editor.registerProjectCheck).
   const notes = $derived(projectChecks.flatMap((c) => (c.by[repo] ? [{ plugin: c.plugin, ...c.by[repo] }] : [])));
-  const busy = $derived(scan?.busy || notes.some((n) => n.busy));
+  const busy = $derived(notes.some((n) => n.busy));
   // peek, nie editor(): beim Schliessen des Projekts laufen die Effekte noch einmal, editor() legte es wieder an.
   $effect(() => {
     if (!peek(repo)) return;
     for (const c of projectChecks) if (!c.by[repo]) untrack(() => void runProjectCheck(c, repo));
   });
-
-  // Sichtbar: ganzes Projekt pruefen lassen (einmal je Projekt, danach haelt der Platten-Abgleich es aktuell).
-  $effect(() => {
-    if (peek(repo)?.lsp && !lsp.scan[repo]) void scanProject(repo);
-  });
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
-{#if busy || scan?.capped}
+{#if busy}
   <p class="text-muted-foreground flex items-center gap-1.5 px-2 py-1 text-meta" role="status">
-    {#if busy}<LoaderIcon class="size-3 animate-spin" /> {t("Prüfe das ganze Projekt …")}
-    {:else}{t("Nur die ersten {max} Dateien geprüft, {more} weitere nicht.", { max: SCAN_MAX, more: scan!.capped })}{/if}
+    <LoaderIcon class="size-3 animate-spin" /> {t("Prüfe das ganze Projekt …")}
   </p>
 {/if}
 {#each notes as n, i (i)}
@@ -55,12 +45,9 @@
   {/if}
 {/each}
 
-{#if !core.off() && !editor(repo).lsp && !list.length}
-  <!-- Einziger Rueckweg nach "Nicht fuer dieses Projekt" im Datei-Banner. -->
-  <Empty icon={CircleAlertIcon}>
-    {t("Language-Server sind aus. Sie führen Projektcode aus.")}
-    {#snippet action()}<Button size="xs" variant="outline" onclick={() => allowLsp(repo)}>{t("Aktivieren")}</Button>{/snippet}
-  </Empty>
+{#if !list.length && !projectChecks.length}
+  <!-- Keine Erweiterung prueft das Projekt (aus, abgesichert): nicht behaupten, es gaebe keine Probleme. -->
+  <Empty icon={CircleAlertIcon}>{t("Keine Befunde. Keine Erweiterung prüft gerade das ganze Projekt (Einstellungen › Erweiterungen).")}</Empty>
 {:else if !list.length}
   <!-- Eine Pruefung mit Knopf (z. B. "erlauben") hat nichts geprueft: nicht behaupten, es gaebe keine Probleme. -->
   {#if !notes.some((n) => n.message && n.command)}<Empty icon={CircleAlertIcon}>{busy ? t("Noch keine Probleme gefunden.") : t("Keine Probleme im Projekt.")}</Empty>{/if}

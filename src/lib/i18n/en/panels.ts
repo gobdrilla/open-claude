@@ -435,7 +435,6 @@ export default {
   "Verwendungen und Implementierungen über Klassen und Methoden, vom Language-Server; Klick zeigt sie.":
     "Usages and implementations above classes and methods, from the language server; click shows them.",
   "Beim Speichern formatieren": "Format on save",
-  "{mod}+S formatiert die Datei vorher über den Language-Server.": "{mod}+S formats the file first via the language server.",
   "Gilt für alle Ansichten. Auch mit {mod} + / − / 0.": "Applies to all views. Also with {mod} + / − / 0.",
   Verkleinern: "Zoom out",
   "Verkleinern ({mod} −)": "Zoom out ({mod} −)",

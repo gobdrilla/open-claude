@@ -4,8 +4,7 @@ import { t } from "./i18n.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { EditorView } from "codemirror";
-import { abs, atRef, pasteFrame, rel } from "./editor.logic.ts";
-import { fileUri } from "./lsp.logic.ts";
+import { abs, atRef, fileUri, pasteFrame, rel } from "./editor.logic.ts";
 import { ptyWrite } from "./files.ts";
 
 export { rel, pasteFrame };

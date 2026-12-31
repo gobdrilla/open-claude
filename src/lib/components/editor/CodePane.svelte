@@ -2,24 +2,21 @@
   import { untrack } from "svelte";
   import { EditorView } from "codemirror";
   import { basicSetup } from "./setup";
-  import { expandSelection } from "./expandSel";
   import { EditorState, Transaction } from "@codemirror/state";
   import { keymap } from "@codemirror/view";
-  import { indentWithTab, isolateHistory } from "@codemirror/commands";
+  import { indentWithTab, isolateHistory, selectParentSyntax, undoSelection } from "@codemirror/commands";
   import { lintGutter, setDiagnostics } from "@codemirror/lint";
   import { Button, DiffDialog, Empty } from "$lib/atelier-ui";
   import TriangleAlertIcon from "@lucide/svelte/icons/triangle-alert";
-  import { allowLsp, cursorAt, diff, edited, editor, flush, keep, navigate, peek, prefs, reload, save, snapKey, snapshots, togglePanel, toggleWrap } from "$lib/editor.svelte";
+  import { cursorAt, diff, edited, editor, flush, keep, navigate, peek, prefs, reload, save, snapKey, snapshots, togglePanel, toggleWrap } from "$lib/editor.svelte";
   import { detectIndent, gutterMarks, huge, span } from "$lib/editor.logic";
-  import { foldArrows, gitGutter, indentFolding, indentGuides, indentOf, lang, language, lspExt, setGitMarks, theme, wrap } from "./cm";
+  import { foldArrows, gitGutter, indentFolding, indentGuides, indentOf, lang, language, setGitMarks, theme, wrap } from "./cm";
   import { wordHighlight } from "./wordHighlight";
   import { declaredFor } from "$lib/plugins/declared";
   import { gotoLineKey } from "./gotoline";
   import { findPanel } from "./findpanel";
   import { lens } from "./lens";
   import { mention, selectionChanged } from "$lib/ide.svelte";
-  import { attach, dismiss, lsp, lspDiagnostics, retry } from "$lib/lsp.svelte";
-  import { serverFor } from "$lib/lsp.logic";
   import { fs } from "$lib/files";
   import { parseDiff, type DiffFile, type Hunk } from "$lib/diff";
   import { revertHunk } from "$lib/revert.logic";
@@ -82,10 +79,12 @@
           { key: "Ctrl-Shift--", run: () => navigate(repo, true) },
           { key: "Alt-ArrowLeft", mac: "Mod-Alt-ArrowLeft", run: () => navigate(repo, false) },
           { key: "Alt-ArrowRight", mac: "Mod-Alt-ArrowRight", run: () => navigate(repo, true) },
+          // Auswahl erweitern nach der Grammatik und zurueck; die Erweiterung "lsp" legt ihre genauere Fassung darueber (Prec.high).
+          { key: "Shift-Alt-ArrowRight", mac: "Ctrl-Shift-Mod-ArrowRight", run: selectParentSyntax },
+          { key: "Shift-Alt-ArrowLeft", mac: "Ctrl-Shift-Mod-ArrowLeft", run: undoSelection },
           indentWithTab,
         ]),
         gotoLineKey,
-        expandSelection,
         basicSetup,
         findPanel,
         theme,
@@ -95,7 +94,6 @@
         foldArrows,
         wordHighlight,
         lang.of([]),
-        lspExt.of([]),
         lintGutter(),
         lens,
         wrap.of(prefs.wrap ? EditorView.lineWrapping : []),
@@ -182,29 +180,12 @@
     if (tr) view!.dispatch(tr);
   });
 
-  // Language-Server anbinden, sobald erlaubt; gen steigt bei Absturz/Neustart: altes Plugin abwerfen, neu anbinden.
-  const sv = $derived(serverFor(path));
-  const lspKey = $derived(sv && `${repo}\n${sv.server}`);
-  $effect(() => {
-    const v = view;
-    if (!v || plain) return;
-    if (lspKey) void lsp.gen[lspKey];
-    const on = lspKey && s.lsp;
-    let live = true;
-    untrack(() => (on ? attach(repo, path) : Promise.resolve(null))).then((ext) => {
-      const next = ext ?? [];
-      // Ueberholt (Absturz/Neustart waehrend des Starts): nicht das Plugin des alten Clients einhaengen.
-      if (live && v.dom.isConnected && lspExt.get(v.state) !== next) v.dispatch({ effects: lspExt.reconfigure(next) });
-    });
-    return () => void (live = false);
-  });
-
-  // Befunde des Language-Servers und der Erweiterungen; setDiagnostics ersetzt immer alles.
+  // Befunde der Erweiterungen; setDiagnostics ersetzt immer alles.
   let marked = false;
   $effect(() => {
     const v = view;
     if (!v) return;
-    const ld = [...lspDiagnostics(repo, path, v), ...pluginLint(repo, path, v.state.doc)];
+    const ld = pluginLint(repo, path, v.state.doc);
     if (!ld.length && !marked) return;
     marked = ld.length > 0;
     untrack(() => v.dispatch(setDiagnostics(v.state, ld)));
@@ -275,25 +256,6 @@
           <Button size="xs" variant="outline" onclick={() => reload(repo, path)}>{t("Neu laden")}</Button>
           <Button size="xs" variant="outline" onclick={() => keep(repo, path)}>{t("Meine behalten")}</Button>
           <Button size="xs" variant="outline" onclick={showDiff}>{t("Vergleichen")}</Button>
-        </span>
-      </div>
-    {/if}
-    {#if sv && lspKey && !s.lsp && !s.noLsp}
-      <div class="text-muted-foreground border-border/60 flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-1 text-ui">
-        <!-- Knoepfe brechen nur gemeinsam um, nie einzeln -->
-        <span class="min-w-48 flex-1">{t("Language-Server für dieses Projekt aktivieren (Fehler, Vervollständigung, F12, F2)? Er führt Projektcode aus.")}</span>
-        <span class="ml-auto flex shrink-0 gap-1.5">
-          <Button size="xs" variant="outline" onclick={() => allowLsp(repo)}>{t("Aktivieren")}</Button>
-          <Button size="xs" variant="ghost" onclick={() => allowLsp(repo, false)}>{t("Nicht für dieses Projekt")}</Button>
-        </span>
-      </div>
-    {:else if lspKey && lsp.status[lspKey]}
-      <div class="bg-warning/10 border-border/60 flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-1.5 text-ui">
-        <TriangleAlertIcon class="text-warning size-3.5 shrink-0" />
-        <span class="text-warning line-clamp-3 min-w-48 flex-1 break-words whitespace-pre-line">{lsp.status[lspKey]}</span>
-        <span class="ml-auto flex shrink-0 gap-1.5">
-          <Button size="xs" variant="outline" onclick={() => retry(repo, sv!.server)}>{t("Erneut versuchen")}</Button>
-          <Button size="xs" variant="ghost" onclick={() => dismiss(repo, sv!.server)}>{t("Ausblenden")}</Button>
         </span>
       </div>
     {/if}

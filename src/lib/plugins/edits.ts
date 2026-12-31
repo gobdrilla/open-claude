@@ -89,9 +89,17 @@ export const toLsp = (d: Diagnostic, plugin: string): Lsp => ({
   ...(d.command !== undefined && { fix: { plugin, command: d.command } }),
 });
 
-/** Befunde zweier Quellen je Datei zusammenlegen (Schluessel "<projekt>\n<pfad>"): die Listen werden verkettet, nichts geht verloren. */
-export function mergeDiags<A extends { list: Lsp[] }, B extends { list: Lsp[] }>(a: Record<string, A>, b: Record<string, B>): Record<string, { list: Lsp[] }> {
-  const out: Record<string, { list: Lsp[] }> = { ...a };
-  for (const [k, e] of Object.entries(b)) out[k] = { ...a[k], list: [...(a[k]?.list ?? []), ...e.list] };
-  return out;
+/** Befunde eines Projekts (Schluessel "<projekt>\n<pfad>") als Liste: Fehler zuerst, dann Pfad, dann Zeile. */
+export function problems<D extends { range: { start: { line: number } }; severity?: number }>(diags: Record<string, { list: D[] }>, repo: string): { path: string; d: D }[] {
+  const pre = `${repo}\n`;
+  return Object.entries(diags)
+    .filter(([key]) => key.startsWith(pre))
+    // Without hints (severity 4, e.g. "declared but never read"), as in VS Code: the editor still greys them out.
+    .flatMap(([key, e]) => e.list.filter((d) => (d.severity ?? 1) < 4).map((d) => ({ path: key.slice(pre.length), d })))
+    .sort(
+      (a, b) =>
+        (a.d.severity ?? 1) - (b.d.severity ?? 1) ||
+        a.path.localeCompare(b.path) ||
+        a.d.range.start.line - b.d.range.start.line,
+    );
 }
