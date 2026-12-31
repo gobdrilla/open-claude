@@ -10,13 +10,17 @@
   import DownloadIcon from "@lucide/svelte/icons/download";
   import FileCodeIcon from "@lucide/svelte/icons/file-code";
   import GitBranchIcon from "@lucide/svelte/icons/git-branch";
+  import LayoutDashboardIcon from "@lucide/svelte/icons/layout-dashboard";
   import MinusIcon from "@lucide/svelte/icons/minus";
   import RotateCcwIcon from "@lucide/svelte/icons/rotate-ccw";
   import SquareIcon from "@lucide/svelte/icons/square";
   import TerminalIcon from "@lucide/svelte/icons/terminal";
   import XIcon from "@lucide/svelte/icons/x";
+  import { dialogs } from "$lib/components/shell/AppDialogs.svelte";
+  import { dirKey } from "$lib/gitstore.logic";
   import { t } from "$lib/i18n";
   import { withKey } from "$lib/keys.svelte";
+  import { layouts } from "$lib/layouts.svelte";
   import { VIEW_OPEN, back, hasView, nav, switchRepo } from "$lib/nav.svelte";
   import { split } from "$lib/projects.svelte";
   import { restarter, safeMode } from "$lib/safemode";
@@ -42,6 +46,9 @@
     const off = win.onResized(sync);
     return () => (offDrag(), off.then((f) => f()));
   });
+
+  // Name des Layouts, wenn das Projekt eine Ausnahme hat.
+  const own = $derived(nav.viewRepo ? layouts.current.projects[dirKey(nav.viewRepo.path)] : undefined);
 
   type ViewKey = keyof typeof VIEW_OPEN;
   const views = $derived(
@@ -117,6 +124,14 @@
         </Badge>
       {/if}
     </div>
+    {#if own !== undefined}
+      <IconButton
+        size="md"
+        class="ml-1"
+        label={t("Eigenes Layout: {name}", { name: own || t("Atelier (Standard)") })}
+        onclick={() => ((layouts.showTab = true), (dialogs.settings = true))}><LayoutDashboardIcon class="size-3.5" /></IconButton
+      >
+    {/if}
     </div>
     <span class="bg-border mx-3 h-4 w-px shrink-0"></span>
     <Segmented

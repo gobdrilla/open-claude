@@ -293,6 +293,33 @@ export function movePanel(set: LayoutSet, view: View, panel: PanelId, group: str
   return next === tree ? set : withTree(set, view, settle(next, view), panel);
 }
 
+/** Anordnung samt Tab-Reihenfolge, ohne Groessen, Gruppen-IDs und aktive Tabs. */
+export const arrangement = (n: Node): string => JSON.stringify(n, (k, v) => (k === "id" || k === "sizes" || k === "active" ? undefined : v));
+
+export type Move = { group: string | null; at: Edge | number };
+
+/** Alle Ziele von movePanel, die die Anordnung aendern; gleiche Ergebnisse nur einmal (Aussenkanten zuerst). */
+export function moves(set: LayoutSet, view: View, panel: PanelId): Move[] {
+  const edges: Edge[] = ["left", "right", "top", "bottom"];
+  const own = groupOf(set[view], panel);
+  const i = own?.tabs.indexOf(panel) ?? -1;
+  const all: Move[] = [
+    ...edges.map((at) => ({ group: null, at })),
+    ...groups(set[view]).flatMap((g) => [...(g === own ? [] : [{ group: g.id, at: Infinity }]), ...edges.map((at) => ({ group: g.id, at }))]),
+    // Innerhalb der eigenen Gruppe eins nach vorn bzw. hinten.
+    ...(own && i > 0 ? [{ group: own.id, at: i - 1 }] : []),
+    ...(own && i < own.tabs.length - 1 ? [{ group: own.id, at: i + 2 }] : []),
+  ];
+  const seen = new Set([arrangement(set[view])]);
+  return all.filter((m) => {
+    const next = movePanel(set, view, panel, m.group, m.at);
+    const a = arrangement(next[view]);
+    if (next === set || seen.has(a)) return false;
+    seen.add(a);
+    return true;
+  });
+}
+
 /** Set mit neuem Baum; `shown` ist danach nicht mehr ausgeblendet. */
 function withTree(set: LayoutSet, view: View, tree: Node, shown?: PanelId): LayoutSet {
   const { hidden = [], ...rest } = set;
@@ -330,7 +357,7 @@ export function resetPanel(set: LayoutSet, view: View, panel: PanelId): LayoutSe
 export function nameError(l: Layouts, name: string, old?: string): string | null {
   if (!name.trim()) return t("Der Name darf nicht leer sein");
   if (name.length > MAX_NAME) return t("Höchstens {n} Zeichen", { n: MAX_NAME });
-  if (!usable(name) || name === t("Standard") || name !== name.trim() || /\p{C}/u.test(name)) return t("Dieser Name geht nicht");
+  if (!usable(name) || name === t("Standard") || name === t("Atelier (Standard)") || name !== name.trim() || /\p{C}/u.test(name)) return t("Dieser Name geht nicht");
   if (name !== old && Object.hasOwn(l.named, name)) return t("Diesen Namen gibt es schon");
   if (old === undefined && Object.keys(l.named).length >= MAX_LAYOUTS) return t("Höchstens {n} Layouts", { n: MAX_LAYOUTS });
   return null;
@@ -471,19 +498,23 @@ export function activitySide(tree: Node): "left" | "right" | "top" | "bottom" {
 export async function openLayouts(store: Store, entries: () => Promise<Parameters<typeof migrate>[0]>) {
   let layouts = emptyLayouts();
   let writable = false;
+  /** Warum nicht gespeichert wird. */
+  let problem: "newer" | "load" | null = "load";
   try {
     const raw = await store.get("layouts");
     if (raw === undefined) {
       layouts = migrate(await entries());
       await store.set("layouts", layouts);
       writable = true;
+      problem = null;
     } else {
       const parsed = parseLayouts(raw);
       layouts = parsed.layouts;
       writable = !parsed.locked;
+      problem = parsed.locked ? "newer" : null;
     }
   } catch (e) {
     console.error("layouts", e);
   }
-  return { layouts, save: async (l: Layouts) => void (writable && (await store.set("layouts", l))) };
+  return { layouts, problem, save: async (l: Layouts) => void (writable && (await store.set("layouts", l))) };
 }

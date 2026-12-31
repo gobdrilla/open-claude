@@ -21,6 +21,9 @@
   import ExtensionsTab from "./ExtensionsTab.svelte";
   import { exts } from "$lib/extensions.svelte";
   import ThemeTab from "./theme/ThemeTab.svelte";
+  import LayoutDashboardIcon from "@lucide/svelte/icons/layout-dashboard";
+  import LayoutTab from "./settings/LayoutTab.svelte";
+  import { layouts } from "$lib/layouts.svelte";
 
   // App settings; state and side effects stay in +page.svelte. Sub-dialogs replace this one (openSub there),
   // questions show as a bar inside it.
@@ -78,6 +81,7 @@
   const TABS = [
     [t("Allgemein"), "general", SettingsIcon],
     ["Themes", "themes", PaletteIcon],
+    ["Layout", "layout", LayoutDashboardIcon],
     [t("Tastatur"), "keys", KeyboardIcon],
     ["Terminal", "terminal", TerminalIcon],
     ["Git", "git", GitBranchIcon],
@@ -90,6 +94,13 @@
   $effect(() => {
     if (open && exts.showTab) {
       tab = "extensions"; // ExtensionsTab scrollt zum Abschnitt und setzt showTab zurueck
+    }
+  });
+  // Symbol in der Titelleiste.
+  $effect(() => {
+    if (open && layouts.showTab) {
+      tab = "layout";
+      layouts.showTab = false;
     }
   });
   let lang = $state<LangPref>(langPref);
@@ -219,6 +230,8 @@
           </SettingsSection>
         {:else if tab === "themes"}
           <ThemeTab onclose={() => (open = false)} />
+        {:else if tab === "layout"}
+          <LayoutTab />
         {:else if tab === "keys"}
           <KeysTab />
         {:else if tab === "terminal"}

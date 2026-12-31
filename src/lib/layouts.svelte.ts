@@ -7,6 +7,11 @@ class State {
   current = $state.raw<Layouts>(emptyLayouts());
   /** Vorher ist `current` nur der Platzhalter Standard. */
   loaded = $state(false);
+  /** Gesetzt = nur lesen (neuere Version oder Ladefehler), siehe openLayouts. */
+  problem = $state<"newer" | "load" | null>(null);
+  saveError = $state("");
+  /** Die Einstellungen sollen auf den Reiter Layout springen. */
+  showTab = $state(false);
 }
 export const layouts = new State();
 export const effective = (repo: string | null) => of(layouts.current, repo);
@@ -27,6 +32,7 @@ let ready: ReturnType<typeof openLayouts> | undefined;
 export function loadLayouts() {
   return (ready ??= openLayouts(settings, editorEntries).then((r) => {
     layouts.current = r.layouts;
+    layouts.problem = r.problem;
     layouts.loaded = true;
     return r;
   }));
@@ -38,5 +44,10 @@ export async function changeLayouts(fn: (l: Layouts) => Layouts) {
   const next = fn(layouts.current);
   if (next === layouts.current) return;
   layouts.current = next;
-  await save(next);
+  try {
+    await save(next);
+    layouts.saveError = "";
+  } catch (e) {
+    layouts.saveError = String(e);
+  }
 }

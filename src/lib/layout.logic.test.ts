@@ -18,6 +18,9 @@ import {
   insertLike,
   migrate,
   movePanel,
+  moves,
+  nameError,
+  arrangement,
   parseLayouts,
   renameLayout,
   resetPanel,
@@ -211,6 +214,8 @@ test("openLayouts: Migration nur ohne Schluessel, neuere Version und Ladefehler 
   assert.deepEqual(await run("Unsinn"), [0, 1]);
   assert.deepEqual(await run({ v: 2 }), [0, 0]);
   assert.deepEqual(await run(undefined, true), [0, 0]);
+  const why = async (v: unknown) => (await openLayouts({ get: async <T>() => v as T, set: async () => {} }, async () => [])).problem;
+  assert.deepEqual([await why({ v: 2 }), await why(emptyLayouts()), await why(undefined)], ["newer", null, null]);
 });
 
 test("adopt: Bestand nur stempeln, gleiche Vorlage laesst den Baum, neue baut um", () => {
@@ -225,4 +230,15 @@ test("adopt: Bestand nur stempeln, gleiche Vorlage laesst den Baum, neue baut um
   assert.equal(adopt(tree, std, first.applied).tree, tree);
   assert.equal(panels(adopt(tree, std, "").tree)[0], "files");
   assert.deepEqual(adopt(defaultLayout(), std, "").tree, defaultLayout(), "neues Projekt unter Standard: wie bisher");
+});
+
+test("moves: nur Ziele, die die Anordnung aendern, jedes Ergebnis einmal", () => {
+  const set = standardSet();
+  assert.deepEqual(moves(set, "claude", "activity").map((m) => m.at), ["left", "top", "bottom"]);
+  for (const [view, panel] of [["editor", "problems"], ["git", "git.history"], ["editor", "plugin:a/b"]] as const) {
+    const all = moves(set, view, panel).map((m) => arrangement(movePanel(set, view, panel, m.group, m.at)[view]));
+    assert.ok(all.length > 3);
+    assert.equal(new Set([arrangement(set[view]), ...all]).size, all.length + 1);
+  }
+  assert.ok(nameError(emptyLayouts(), "Atelier (Standard)"));
 });

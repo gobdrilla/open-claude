@@ -101,7 +101,8 @@ fragt vorher nach. Das Terminal startet erst `claude`, danach bleibt eine Shell 
 und Linux die Login-Shell aus `$SHELL`, unter Windows die eigene Shell `ocui-sh`, die neben der App
 liegt. Fehlt sie, nimmt die App Git-Bash, `pwsh` oder `cmd`.
 
-*Aktivität* in der Titelleiste blendet rechts das Panel zur Sitzung ein: Kontext, Limits, Kosten und
+*Aktivität* in der Titelleiste blendet das Panel zur Sitzung ein (standardmäßig rechts; wo die
+Panels liegen, legst du unter *Einstellungen › Layout* fest): Kontext, Limits, Kosten und
 Todos der laufenden Session, Workflows mit Phasen und Agents, Agent-Aufrufe und Bilder. Gespeicherte
 Workflow-Vorlagen lassen sich dort bearbeiten und starten. Die Daten liefert die eingebaute Mod
 (`src-tauri/mods/atelier`), die jedes gestartete `claude` mitbekommt; eigene Mods kommen aus
