@@ -95,6 +95,7 @@ export default {
   "Kein Editor offen": "No editor open",
   "{path} wurde inzwischen geändert": "{path} has changed in the meantime",
   "Mitgelieferte Erweiterungen haben keine Datei-URLs": "Bundled extensions have no file URLs",
+  "CodeMirror ist mitgebündelt und wirkt deshalb nicht. Nimm die Module aus ctx.cm.": "CodeMirror is bundled into the extension, so it has no effect. Use the modules from ctx.cm.",
   "activate antwortet nicht (nach {s} s abgebrochen)": "activate does not respond (aborted after {s} s)",
   "{what} „{id}“ steht nicht im Manifest (contributes)": "{what} “{id}” is not in the manifest (contributes)",
   Befehl: "Command",

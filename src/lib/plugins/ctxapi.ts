@@ -212,8 +212,14 @@ export function uiApi(pid: string, alive: () => void, notify: UiApi["notify"]): 
   };
 }
 
-export function cmApi({ alive }: Common, pid: string, own: (undo: () => void) => Disposable, declLang: (id: string) => { extensions?: string[]; filenames?: string[] }): CmApi {
-  const slot = cmSlot(pid);
+export function cmApi(
+  { alive }: Common,
+  pid: string,
+  own: (undo: () => void) => Disposable,
+  declLang: (id: string) => { extensions?: string[]; filenames?: string[] },
+  broken: () => void,
+): CmApi {
+  const slot = cmSlot(pid, broken);
   return {
     state: cmState,
     view: cmView,

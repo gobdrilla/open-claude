@@ -4,12 +4,14 @@
 import { Compartment, Prec, StateEffect, type EditorState, type Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { peek, snapshots } from "../editor.svelte.ts";
+import { foreign } from "./cmprobe.ts";
 
 type Item = { make: (repo: string, path: string) => Extension | null };
 type Match = (path: string, length: number) => boolean;
 /** low: ohne Prec.high (deklarative Sprachen; registerLanguage mit Code geht vor). */
 type Lang = { match: Match; load: () => Extension | Promise<Extension>; low?: boolean; ext?: Extension; started?: boolean };
-type Slot = { comp: Compartment; items: Set<Item>; langs: Set<Lang> };
+/** broken: meldet einen Beitrag mit fremdem CodeMirror, je Aktivierung einmal. */
+type Slot = { comp: Compartment; items: Set<Item>; langs: Set<Lang>; broken?: () => void };
 
 const slots = new Map<string, Slot>();
 /** Offene Views nach snapKey ("<projekt>\n<pfad>"), von CodePane gemeldet. */
@@ -28,17 +30,24 @@ const slot = (pid: string): Slot => {
 /** Beitrag eines Plugins fuer eine Datei; ein Fehler in einer Fabrik trifft nur diese. Sprachen laden beim ersten passenden Dokument. */
 function compose(pid: string, s: Slot, repo: string, path: string): Extension[] {
   const out: Extension[] = [];
+  // Nur den kaputten Beitrag auslassen: in EditorState.create liesse er den ganzen Editor leer.
+  const add = (e: Extension) => {
+    if (!foreign(e)) return void out.push(e);
+    console.error(`[${pid}] CodeMirror ist mitgebuendelt, Beitrag ausgelassen`);
+    s.broken?.();
+    s.broken = undefined;
+  };
   for (const it of s.items) {
     try {
       const e = it.make(repo, path);
-      if (e) out.push(e);
+      if (e) add(e);
     } catch (e) {
       console.error(`[${pid}]`, e);
     }
   }
   for (const l of s.langs) {
     if (!l.match(path, peek(repo)?.files[path]?.text.length ?? 0)) continue;
-    if (l.ext) out.push(l.low ? l.ext : Prec.high(l.ext));
+    if (l.ext) add(l.low ? l.ext : Prec.high(l.ext));
     else if (!l.started) {
       l.started = true;
       // Spaeter fertig: alle Editoren des Plugins neu zusammenstellen.
@@ -90,8 +99,9 @@ export function apply(pid: string): void {
 }
 
 /** Beitraege eines Plugins verwalten; add/addLang liefern die Funktion zum Entfernen. */
-export function plugin(pid: string) {
+export function plugin(pid: string, broken?: () => void) {
   const s = slot(pid);
+  if (broken) s.broken = broken;
   const reg = <T>(set: Set<T>, v: T) => {
     set.add(v);
     apply(pid);

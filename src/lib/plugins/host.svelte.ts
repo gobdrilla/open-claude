@@ -555,7 +555,7 @@ function makeCtx(r: Running, e: Entry): Context {
       },
     },
     fs: fsApi({ alive, project }),
-    cm: cmApi({ alive, project }, m.id, own, (id) => decl(m.contributes.languages, id, t("Sprache"))),
+    cm: cmApi({ alive, project }, m.id, own, (id) => decl(m.contributes.languages, id, t("Sprache")), () => fail(m.name, t("CodeMirror ist mitgebündelt und wirkt deshalb nicht. Nimm die Module aus ctx.cm."))),
     preview: previewApi({ alive, project }),
     process: {
       ...processApi({ alive, project }, m.id, own),
