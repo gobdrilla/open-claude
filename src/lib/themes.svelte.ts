@@ -2,6 +2,7 @@
 // CSS before the first paint ("themeCss"). Everything read back goes through parseTheme again.
 import { PRESETS, blankTheme, isPreset, newId, parseTheme, terminalColors, themeCss, type ColorId, type Theme } from "./themes";
 import { t } from "./i18n";
+import { safeMode } from "./safemode";
 
 const OWN = "themes";
 const ACTIVE = "themeId";
@@ -35,7 +36,7 @@ export const current = (): Theme => themes.own.find((x) => x.id === themes.activ
 
 /** xterm colors of the active theme; updated with a delay so dragging a slider does not re-raster terminals per frame. */
 const palette = () => {
-  const th = $state.snapshot(current()) as Theme;
+  const th = (safeMode ? PRESETS[0] : $state.snapshot(current())) as Theme;
   return { light: terminalColors(th, false), dark: terminalColors(th, true) };
 };
 export const terminal = $state({ v: palette() });
@@ -46,7 +47,8 @@ let later: ReturnType<typeof setTimeout> | undefined;
 
 function apply() {
   cancelAnimationFrame(frame);
-  frame = requestAnimationFrame(() => {
+  // Abgesichert: eingebautes Aussehen (app.css), Auswahl und gespeichertes themeCss bleiben unberuehrt.
+  if (!safeMode) frame = requestAnimationFrame(() => {
     const th = $state.snapshot(current()) as Theme;
     const text = themeCss(th, interp);
     let el = document.getElementById("user-theme");

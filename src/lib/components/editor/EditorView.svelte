@@ -146,6 +146,8 @@
     <PluginPane {repo} {id} />
   {:else if s.viewing[panelPath(id) ?? ""] !== undefined}
     <ViewerPane {repo} path={panelPath(id) ?? ""} />
+  {:else if s.blocked[panelPath(id) ?? ""]}
+    <Empty icon={FileCodeIcon}>{s.blocked[panelPath(id) ?? ""]}</Empty>
   {:else}
     <CodePane {repo} path={panelPath(id) ?? ""} />
   {/if}

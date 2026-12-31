@@ -7,8 +7,8 @@
 
 <div class="flex min-h-9 items-center gap-3 px-2 py-1.5">
   <div class="min-w-0 flex-1">
-    <div class="text-ui">{label}</div>
-    {#if description}<div class="text-muted-foreground text-meta">{description}</div>{/if}
+    <div class="text-ui wrap-anywhere">{label}</div>
+    {#if description}<div class="text-muted-foreground text-meta wrap-anywhere">{description}</div>{/if}
   </div>
   {@render children()}
 </div>

@@ -36,6 +36,8 @@ pub(crate) struct Origin {
     pub extra: String,
     pub expanded: Option<String>,
     pub update: bool,
+    /// "Aus Ordner entwickeln" (plugin_dev.rs): node_modules bleibt draussen.
+    pub dev: bool,
     /// Eintrag der Lockdatei; None entfernt einen alten (Ordner-Installation).
     pub pin: Option<crate::plugin_git::Pin>,
 }
@@ -262,32 +264,38 @@ pub async fn app_plugins_list(app: AppHandle) -> Result<Vec<PluginFile>, String>
     blocking(move || Ok(scan(&app, &d))).await
 }
 
-/// Kopiert einen Ordner ohne Symlinks/Junctions und ohne `.git`; begrenzt Tiefe und Gesamtgroesse.
-fn copy_tree(src: &Path, dst: &Path, depth: usize, left: &mut u64, files: &mut usize) -> Result<(), String> {
-    std::fs::create_dir_all(dst).map_err(|e| tr!("Ordner nicht anlegbar: {e}", "Cannot create folder: {e}"))?;
-    for e in std::fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
-        // DirEntry::file_type folgt keinem Symlink.
-        let Ok(ft) = e.file_type() else { continue };
-        let name = e.file_name();
-        if ft.is_symlink() || name.eq_ignore_ascii_case(".git") {
-            continue;
-        }
-        if ft.is_dir() {
-            if depth >= MAX_DEPTH {
-                return Err(tr!("Ordner ist zu tief verschachtelt", "Folder is nested too deeply"));
+pub(crate) type Visit<'a> = dyn FnMut(&Path, Option<&std::fs::Metadata>) -> Result<(), String> + 'a;
+
+/// Besucht Ordner (Metadaten None) und Dateien unter `src` mit relativem Pfad, sortiert, ohne Symlinks/Junctions und ohne `.git`
+/// (bei `skip_modules` auch ohne node_modules); begrenzt Tiefe, Anzahl und Gesamtgroesse.
+pub(crate) fn walk(src: &Path, skip_modules: bool, f: &mut Visit) -> Result<(), String> {
+    fn go(src: &Path, rel: &Path, depth: usize, skip: bool, left: &mut (u64, usize), f: &mut Visit) -> Result<(), String> {
+        let mut entries: Vec<_> = std::fs::read_dir(src.join(rel)).map_err(|e| e.to_string())?.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            // DirEntry::file_type folgt keinem Symlink.
+            let Ok(ft) = e.file_type() else { continue };
+            let name = e.file_name();
+            if ft.is_symlink() || name.eq_ignore_ascii_case(".git") || (skip && name.eq_ignore_ascii_case("node_modules")) {
+                continue;
             }
-            copy_tree(&e.path(), &dst.join(&name), depth + 1, left, files)?;
-        } else if ft.is_file() {
-            *files += 1;
-            if *files > MAX_FILES {
-                return Err(tr!("Ordner enthält mehr als 10000 Dateien", "Folder contains more than 10000 files"));
+            let rel = rel.join(&name);
+            if ft.is_dir() {
+                if depth >= MAX_DEPTH {
+                    return Err(tr!("Ordner ist zu tief verschachtelt", "Folder is nested too deeply"));
+                }
+                f(&rel, None)?;
+                go(src, &rel, depth + 1, skip, left, f)?;
+            } else if ft.is_file() {
+                left.1 = left.1.checked_sub(1).ok_or_else(|| tr!("Ordner enthält mehr als 10000 Dateien", "Folder contains more than 10000 files"))?;
+                let meta = e.metadata().map_err(|e| e.to_string())?;
+                left.0 = left.0.checked_sub(meta.len()).ok_or_else(|| tr!("Ordner ist größer als 64 MiB", "Folder is larger than 64 MiB"))?;
+                f(&rel, Some(&meta))?;
             }
-            let len = e.metadata().map_err(|e| e.to_string())?.len();
-            *left = left.checked_sub(len).ok_or_else(|| tr!("Ordner ist größer als 64 MiB", "Folder is larger than 64 MiB"))?;
-            std::fs::copy(e.path(), dst.join(&name)).map_err(|e| e.to_string())?;
         }
+        Ok(())
     }
-    Ok(())
+    go(src, Path::new(""), 0, skip_modules, &mut (MAX_BYTES, MAX_FILES), f)
 }
 
 /// Plugin aus einem Ordner installieren (oder aktualisieren): prueft das Manifest, fragt nativ, kopiert nach `plugins/<id>/`.
@@ -297,17 +305,23 @@ pub async fn app_plugin_install(app: AppHandle, src: String) -> Result<Option<St
     blocking(move || install_dir(&app, &src, Origin::default())).await
 }
 
+/// Eine Installation zur Zeit: zwei offene Fragen teilten sich sonst den Staging-Ordner (und der User sieht zwei Dialoge uebereinander).
+pub(crate) static BUSY: Mutex<()> = Mutex::new(());
+
 /// Kern der Installation (blockiert, nie auf dem Haupt-Thread): Ordner `src` pruefen, nativ fragen, kopieren.
 pub(crate) fn install_dir(app: &AppHandle, src: &str, origin: Origin) -> Result<Option<String>, String> {
-    // Eine Installation zur Zeit: zwei offene Fragen teilten sich sonst den Staging-Ordner (und der User sieht zwei Dialoge uebereinander).
-    static BUSY: Mutex<()> = Mutex::new(());
     let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    install_held(app, src, origin)
+}
+
+/// Wie install_dir; der Aufrufer haelt BUSY (plugin_dev.rs legt die Verbindung an, solange niemand dazwischenkommt).
+pub(crate) fn install_held(app: &AppHandle, src: &str, origin: Origin) -> Result<Option<String>, String> {
     let (root, data) = (root(app)?, app.path().app_data_dir().map_err(|e| e.to_string())?.join("plugin-data"));
     {
         let src = Path::new(src).canonicalize().map_err(|e| tr!("Ordner nicht gefunden: {e}", "Folder not found: {e}"))?;
         let (text, id) = read_manifest(&src)?;
         std::fs::create_dir_all(&root).map_err(|e| tr!("Ordner nicht anlegbar: {e}", "Cannot create folder: {e}"))?;
-        let (dst, stage) = (root.join(&id), root.join(format!(".install-{id}")));
+        let dst = root.join(&id);
         // Quelle im Erweiterungsordner oder dieser in der Quelle: Kopieren in sich selbst.
         let rootc = root.canonicalize().unwrap_or(root.clone());
         if src.starts_with(&rootc) || rootc.starts_with(&src) {
@@ -328,46 +342,14 @@ pub(crate) fn install_dir(app: &AppHandle, src: &str, origin: Origin) -> Result<
         let shown_src = origin.shown.clone().unwrap_or_else(|| crate::plugin_proc::shown(&crate::lsp::plain(src.clone()).display().to_string(), 500));
         let ask = install_text(&m, &id, &shown_src, old.as_deref(), moved.is_some(), origin.update) + &origin.extra;
         let detail = format!("{} {} ({})", m["name"].as_str().unwrap_or(&id), m["version"].as_str().unwrap_or("?"), shown_src);
-        let (title, yes) = if origin.update { (tr!("Erweiterung aktualisieren?", "Update extension?"), tr!("Aktualisieren", "Update")) } else { (tr!("Erweiterung installieren?", "Install extension?"), tr!("Installieren", "Install")) };
+        let (title, yes) = if origin.dev { (tr!("Aus Ordner entwickeln?", "Develop from folder?"), tr!("Entwickeln", "Develop")) } else if origin.update { (tr!("Erweiterung aktualisieren?", "Update extension?"), tr!("Aktualisieren", "Update")) } else { (tr!("Erweiterung installieren?", "Install extension?"), tr!("Installieren", "Install")) };
         if !crate::plugin_proc::confirm_ex(app, title, ask, origin.expanded.clone(), None, yes, tr!("Abbrechen", "Cancel")) {
             crate::plugin_proc::log(app, &id, "install-cancel", "", &detail);
             return Ok(None);
         }
-        let _ = std::fs::remove_dir_all(&stage);
-        let (mut left, mut files) = (MAX_BYTES, 0);
-        let staged = copy_tree(&src, &stage, 0, &mut left, &mut files).and_then(|()| {
-            // Kopiert wird, was jetzt dort liegt: das Manifest muss noch das gezeigte sein (sonst nach der Frage ausgetauscht).
-            if read_manifest(&stage).ok().is_none_or(|(t, _)| t != text) {
-                return Err(tr!("Manifest hat sich während der Frage geändert, Installation abgebrochen", "Manifest changed during the question, installation cancelled"));
-            }
-            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-            std::fs::write(stage.join(STAMP), ms.to_string()).map_err(|e| e.to_string())?;
-            std::fs::write(stage.join(SOURCE), &source).map_err(|e| e.to_string())
-        });
-        if let Err(e) = staged {
-            let _ = std::fs::remove_dir_all(&stage);
-            return Err(e);
-        }
-        // Atomar austauschen: altes Plugin beiseite, neues an die Stelle; scheitert das, kommt das alte zurueck.
-        let old = root.join(format!(".old-{id}"));
-        let _ = std::fs::remove_dir_all(&old);
-        let had = dst.exists();
-        if had {
-            if let Err(e) = rename_retry(&dst, &old) {
-                let _ = std::fs::remove_dir_all(&stage);
-                return Err(e.to_string());
-            }
-        }
-        if let Err(e) = rename_retry(&stage, &dst) {
-            let _ = std::fs::remove_dir_all(&stage);
-            // Das alte Plugin zurueck; gelingt auch das nicht, nennt die Meldung die Sicherung, sonst verschwaende es still.
-            if had && rename_retry(&old, &dst).is_err() {
-                let old = old.display();
-                return Err(tr!("{e}. Das bisherige Plugin liegt noch unter {old}", "{e}. The previous plugin is still at {old}"));
-            }
-            return Err(e.to_string());
-        }
-        let _ = std::fs::remove_dir_all(&old);
+        place(app, &src, &id, &text, &source, origin.dev)?;
+        // Von woanders (oder neu) installiert: eine Entwicklungs-Verbindung gilt nicht mehr.
+        crate::plugin_dev::unlink(&id);
         std::fs::create_dir_all(data.join(&id)).map_err(|e| tr!("Ordner nicht anlegbar: {e}", "Cannot create folder: {e}"))?;
         crate::plugin_proc::log(app, &id, "install", "", &detail);
         // Eine Ablehnung gilt bis zur Neuinstallation; erteilte Freigaben bleiben bei Updates aus derselben Quelle.
@@ -381,6 +363,54 @@ pub(crate) fn install_dir(app: &AppHandle, src: &str, origin: Origin) -> Result<
         }
         Ok(Some(id))
     }
+}
+
+/// `src` nach `plugins/<id>/` kopieren (Staging, dann atomar tauschen). `text`: das gepruefte Manifest. Aufrufer haelt BUSY.
+pub(crate) fn place(app: &AppHandle, src: &Path, id: &str, text: &str, source: &str, skip_modules: bool) -> Result<(), String> {
+    let root = root(app)?;
+    let (dst, stage, old) = (root.join(id), root.join(format!(".install-{id}")), root.join(format!(".old-{id}")));
+    let _ = std::fs::remove_dir_all(&stage);
+    let mkdir = |d: &Path| std::fs::create_dir_all(d).map_err(|e| tr!("Ordner nicht anlegbar: {e}", "Cannot create folder: {e}"));
+    let staged = mkdir(&stage)
+        .and_then(|()| walk(src, skip_modules, &mut |rel, meta| match meta {
+            None => mkdir(&stage.join(rel)),
+            Some(_) => std::fs::copy(src.join(rel), stage.join(rel)).map(|_| ()).map_err(|e| e.to_string()),
+        }))
+        .and_then(|()| {
+            // Kopiert wird, was jetzt dort liegt: das Manifest muss noch das gezeigte sein (sonst nach der Frage ausgetauscht).
+            if read_manifest(&stage).ok().is_none_or(|(t, _)| t != text) {
+                return Err(tr!("Manifest hat sich während der Frage geändert, Installation abgebrochen", "Manifest changed during the question, installation cancelled"));
+            }
+            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+            std::fs::write(stage.join(STAMP), ms.to_string()).map_err(|e| e.to_string())?;
+            std::fs::write(stage.join(SOURCE), source).map_err(|e| e.to_string())
+        });
+    if let Err(e) = staged {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(e);
+    }
+    // Atomar austauschen: altes Plugin beiseite, neues an die Stelle; scheitert das, kommt das alte zurueck.
+    let _ = std::fs::remove_dir_all(&old);
+    let had = dst.exists();
+    if had {
+        // Laufende Programme der Erweiterung koennen Dateien im Ordner offen halten.
+        app.state::<crate::plugin_proc::Procs>().kill_plugin(id);
+        if let Err(e) = rename_retry(&dst, &old) {
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(e.to_string());
+        }
+    }
+    if let Err(e) = rename_retry(&stage, &dst) {
+        let _ = std::fs::remove_dir_all(&stage);
+        // Das alte Plugin zurueck; gelingt auch das nicht, nennt die Meldung die Sicherung, sonst verschwaende es still.
+        if had && rename_retry(&old, &dst).is_err() {
+            let old = old.display();
+            return Err(tr!("{e}. Das bisherige Plugin liegt noch unter {old}", "{e}. The previous plugin is still at {old}"));
+        }
+        return Err(e.to_string());
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
 }
 
 /// Ordner loeschen; unter Windows halten eben beendete Programme (Job schliesst asynchron) und Virenscanner Dateien kurz offen.
@@ -401,6 +431,9 @@ pub async fn app_plugin_remove(app: AppHandle, id: String) -> Result<(), String>
     }
     let (dir, data) = (root(&app)?.join(&id), data_dir(&app, &id)?);
     blocking(move || {
+        // Erst BUSY: eine noch offene Entwickeln-Frage legt ihre Verbindung vorher an, ein laufendes Uebernehmen endet.
+        let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+        crate::plugin_dev::unlink(&id);
         // Laufende Programme beenden, Freigaben vergessen: eine spaetere Neuinstallation fragt wieder.
         app.state::<crate::plugin_proc::Procs>().kill_plugin(&id);
         crate::plugin_proc::forget(&app, &id, true);
@@ -411,6 +444,64 @@ pub async fn app_plugin_remove(app: AppHandle, id: String) -> Result<(), String>
         // Erst nach dem Loeschen: scheitert es, bleibt der Pin stehen und die Liste zeigt das Plugin weiter mit seiner Quelle.
         crate::plugin_git::lock_set(&app, &id, None)?;
         Ok(())
+    })
+    .await
+}
+
+/// Angaben fuer die Details in den Einstellungen.
+#[derive(Serialize)]
+pub struct Info {
+    /// Inhalt von `.source`: Ordner oder `git:<url>`.
+    source: String,
+    /// Projekte, in denen sie Programme starten darf.
+    projects: Vec<String>,
+    /// Fuer Claude freigegebene (lesende) Werkzeuge.
+    tools: Vec<String>,
+    log: bool,
+}
+
+fn log_file(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    if !valid_id(id) {
+        return Err(tr!("Ungültige id", "Invalid id"));
+    }
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("plugin-logs").join(format!("{id}.log")))
+}
+
+#[tauri::command]
+pub async fn app_plugin_info(app: AppHandle, id: String) -> Result<Info, String> {
+    blocking(move || {
+        let log = log_file(&app, &id)?.is_file();
+        let source = std::fs::read_to_string(root(&app)?.join(&id).join(SOURCE)).unwrap_or_default();
+        Ok(Info { source: crate::plugin_proc::shown(&source, 1000), projects: crate::plugin_proc::projects(&app, &id), tools: crate::plugin_mcp::granted_tools(&app, &id), log })
+    })
+    .await
+}
+
+/// Freigaben eines Plugins zuruecknehmen und seine Programme beenden. Ohne Rueckfrage: es werden nur Rechte entzogen.
+#[tauri::command]
+pub async fn app_plugin_grants_reset(app: AppHandle, id: String) -> Result<(), String> {
+    if !valid_id(&id) {
+        return Err(tr!("Ungültige id", "Invalid id"));
+    }
+    blocking(move || {
+        // Erst beenden: das nimmt auch offene Freigabefragen zurueck, die sonst nach forget noch eintruegen.
+        app.state::<crate::plugin_proc::Procs>().kill_plugin(&id);
+        crate::plugin_proc::forget(&app, &id, true);
+        crate::plugin_proc::log(&app, &id, "grants-reset", "", "");
+        Ok(())
+    })
+    .await
+}
+
+/// Protokoll mit dem Standardprogramm oeffnen (die Ablage ist fuer den Editor gesperrt).
+#[tauri::command]
+pub async fn app_plugin_log_open(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(move || {
+        let f = log_file(&app, &id)?;
+        if !f.is_file() {
+            return Err(tr!("Noch kein Protokoll", "No log yet"));
+        }
+        crate::open_system(&f).map_err(|e| e.to_string())
     })
     .await
 }
@@ -462,6 +553,10 @@ fn respond(root: &Path, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
 
 /// Handler fuer `register_asynchronous_uri_scheme_protocol("plugin", ...)`; liest auf einem Worker-Thread.
 pub fn serve(app: &AppHandle, req: Request<Vec<u8>>, responder: tauri::UriSchemeResponder) {
+    // Abgesicherter Modus: kein Code und keine Datei einer Erweiterung.
+    if crate::safemode::on() {
+        return responder.respond(status(StatusCode::FORBIDDEN));
+    }
     let Ok(root) = root(app) else { return responder.respond(status(StatusCode::INTERNAL_SERVER_ERROR)) };
     tauri::async_runtime::spawn_blocking(move || responder.respond(respond(&root, &req)));
 }

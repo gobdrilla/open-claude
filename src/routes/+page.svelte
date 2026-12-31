@@ -57,6 +57,8 @@
   import { stop as stopLsp } from "$lib/lsp.svelte";
   import { claudeTarget, ide, listenIde } from "$lib/ide.svelte";
   import { listenAgent } from "$lib/agent.svelte";
+  import { restarter, safeMode } from "$lib/safemode";
+  import { initDev } from "$lib/plugins/dev.svelte";
   import { listen } from "@tauri-apps/api/event";
   import IdeDiff from "$lib/components/IdeDiff.svelte";
   import { editorDirty } from "$lib/files";
@@ -569,10 +571,18 @@
     if (await confirm(message, t("Beenden"), t("L'Atelier de Claude beenden?"))) await invoke("quit_now");
   }
 
+  /** Ein Neustart laeuft an der Rueckfrage in Rust vorbei: hier fragen. */
+  async function mayRestart(title: string, ask = confirm) {
+    if (isDirty() && !(await ask(t("Ungespeicherte Änderungen im Editor gehen dabei verloren."), t("Neu starten"), title))) return false;
+    return !sessions.length || (await ask(sessionsLost(), t("Neu starten"), title));
+  }
+
+  restarter.run = async (safe) => {
+    if (await mayRestart(safe ? t("Ohne Erweiterungen neu starten?") : t("Normal neu starten?"))) await invoke("app_restart", { safe }).catch((e) => (notice = String(e)));
+  };
+
   async function installUpdate(ask = confirm) {
-    // Der Neustart laeuft an der Rueckfrage in Rust vorbei.
-    if (isDirty() && !(await ask(t("Ungespeicherte Änderungen im Editor gehen dabei verloren."), t("Neu starten"), t("Update installieren?")))) return;
-    if (sessions.length && !(await ask(sessionsLost(), t("Neu starten"), t("Update installieren?")))) return;
+    if (!(await mayRestart(t("Update installieren?"), ask))) return;
     updating = true;
     try {
       await update!.download();
@@ -598,7 +608,12 @@
     repoGroups = (await store.get<RepoGroup[]>("repoGroups")) ?? [];
     accounts = (await store.get<Account[]>("accounts")) ?? [];
     // Not awaited: the extension scan must not delay the start.
-    initExtensions(store).finally(initPlugins);
+    // Abgesichert laeuft die Plugin-Laufzeit gar nicht an: so bleiben auch Tabs und Panels der Erweiterungen gespeichert.
+    initExtensions(store).finally(() => {
+      if (safeMode) return void invoke("plugin_mcp_on", { ids: [] });
+      initPlugins();
+      initDev();
+    });
     autostart = await isEnabled().catch(() => false);
     // Linux: Tray-Icons brauchen unter GNOME eine Erweiterung, ohne sie waere das versteckte Fenster weg.
     tray = (await store.get<boolean>("tray")) ?? !navigator.userAgent.includes("Linux");
@@ -1447,6 +1462,12 @@
     <span class="text-muted-foreground flex-1 text-ui font-semibold" data-tauri-drag-region>
       L'Atelier de Claude
     </span>
+  {/if}
+  {#if safeMode}
+    <span class="text-warning text-meta mr-1 shrink-0 font-semibold">{t("Abgesicherter Modus")}</span>
+    <Button variant="ghost" size="xs" class="mr-1 shrink-0" onclick={() => restarter.run(false)} title={t("Mit Erweiterungen und eigenem Theme neu starten")}
+      >{t("Normal neu starten")}</Button
+    >
   {/if}
   {#if update}
     <Button

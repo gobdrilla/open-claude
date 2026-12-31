@@ -211,6 +211,7 @@ export function parsePluginManifest(src: string): Parsed {
       ...m,
       manifestVersion: 2,
       main: main as string | undefined,
+      permissions: permissions as Manifest["permissions"],
       activationEvents: events as string[],
       contributes: { ...m.contributes, commands, panels, keybindings, languages, viewers, mcpTools },
     };
@@ -219,6 +220,17 @@ export function parsePluginManifest(src: string): Parsed {
     if (e instanceof Invalid) return { error: t("Manifest ungültig: {message}", { message: e.message }) };
     throw e;
   }
+}
+
+/** Befund von app_plugin_check (plugin_dev.rs): Manifesttext (falls lesbar) und was Rust am Ordner fand. */
+export type FolderReport = { manifest: string | null; errors: string[]; rule?: string | null; warnings: string[] };
+
+/** Ordnerbefunde um die des Manifests ergaenzen (dieselben Regeln wie beim Laden). */
+export function folderFindings({ manifest, errors, rule, warnings }: FolderReport): { errors: string[]; warnings: string[] } {
+  const p = manifest === null ? null : parsePluginManifest(manifest);
+  if (!p) return { errors: [...errors], warnings: [...warnings] };
+  if ("error" in p) return { errors: [p.error, ...errors], warnings: [...warnings] };
+  return { errors: rule ? [rule, ...errors] : [...errors], warnings: [...p.warnings, ...warnings] };
 }
 
 /** Fuer die URL und die Anzeige: panelId im Layout. */

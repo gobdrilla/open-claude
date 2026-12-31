@@ -475,6 +475,21 @@ fn scan_dir(root: &Path, only: Option<&HashSet<String>>) -> Scan {
     out
 }
 
+/// Befunde eines Ordners als Zeilen (Pruefen in plugin_dev.rs), maskiert.
+pub(crate) fn unicode_findings(root: &Path) -> Vec<String> {
+    let s = scan_dir(root, None);
+    let line = |x: &Finding| {
+        let (file, line, code) = (shown(&x.file, 80), x.line, format!("U+{:04X}", x.ch as u32));
+        tr!("{file}:{line}: unsichtbares oder Richtungs-Zeichen {code}", "{file}:{line}: invisible or bidirectional character {code}")
+    };
+    let mut out: Vec<String> = s.found.iter().map(line).collect();
+    if s.skipped > 0 {
+        let n = s.skipped;
+        out.push(tr!("{n} Dateien über 2 MB nicht geprüft", "{n} files over 2 MB not checked"));
+    }
+    out
+}
+
 /// Ergebnis fuer den Dialog; Dateinamen und Zeichen maskiert.
 fn scan_report(s: &Scan) -> String {
     let (f, skipped) = (&s.found, s.skipped);
@@ -670,6 +685,7 @@ pub async fn app_plugin_update_git(app: AppHandle, id: String) -> Result<Option<
             extra: main,
             expanded: Some(expanded),
             update: true,
+            dev: false,
             pin: Some(Pin { sha, ..pin }),
         };
         install_dir(&app, &co.repo().to_string_lossy(), origin)

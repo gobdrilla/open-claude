@@ -84,6 +84,11 @@ pub(crate) fn forget<R: Runtime>(app: &AppHandle<R>, plugin: &str) {
     }
 }
 
+/// Werkzeuge des Plugins mit erteilter Freigabe.
+pub(crate) fn granted_tools<R: Runtime>(app: &AppHandle<R>, plugin: &str) -> Vec<String> {
+    grants_file(app).ok().and_then(|f| load::<Grants>(&f).remove(plugin)).map(|g| g.into_keys().collect()).unwrap_or_default()
+}
+
 #[derive(Debug, PartialEq)]
 struct Tool {
     name: String,
@@ -125,6 +130,9 @@ fn manifest<R: Runtime>(app: &AppHandle<R>, plugin: &str) -> Result<Value, Strin
 
 /// Werkzeuge aller eingeschalteten Plugins fuer tools/list.
 pub(crate) async fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<Value> {
+    if crate::safemode::on() {
+        return vec![];
+    }
     // Sitzung gleich nach dem App-Start: Claude fragt die Liste nur einmal ab, also kurz auf die Meldung der Seite warten.
     for _ in 0..50 {
         if guard(&ON).is_some() {

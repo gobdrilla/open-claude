@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Store } from "@tauri-apps/plugin-store";
 import { compileLinker, resolve, serial, type Linker, type Manifest, type Values } from "./extensions.logic.ts";
 import { parsePluginManifest } from "./plugins/manifest.ts";
+import { safeMode } from "./safemode.ts";
 
 /** plugin: installiert nach <app_data_dir>/plugins (API v2, kann Code haben); user: v1-Ordner extensions/ (nur deklarativ). */
 export type Entry = {
@@ -126,7 +127,8 @@ function entry(key: string, source: Entry["source"], text: string, dir?: string)
 }
 
 /** Built-ins default to on (Jira stays inert without a URL), user extensions to off until switched on deliberately. */
-export const isOn = (e: Entry) => !!e.manifest && !e.error && (exts.enabled[e.manifest.id] ?? e.source === "builtin");
+// Abgesichert ist keine an; die gespeicherten Schalter bleiben.
+export const isOn = (e: Entry) => !safeMode && !!e.manifest && !e.error && (exts.enabled[e.manifest.id] ?? e.source === "builtin");
 export const active = () => exts.list.filter(isOn).map((e) => e.manifest!);
 
 const save = () => store?.set("extensions", $state.snapshot({ enabled: exts.enabled, settings: exts.settings }));

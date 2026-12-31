@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkKey, matchKey, parsePluginManifest, satisfies, splitPanelKey, panelKey } from "./plugins/manifest.ts";
+import { checkKey, folderFindings, matchKey, parsePluginManifest, satisfies, splitPanelKey, panelKey } from "./plugins/manifest.ts";
 
 const base = {
   manifestVersion: 2,
@@ -125,4 +125,13 @@ test("splitPanelKey/panelKey", () => {
   assert.deepEqual(splitPanelKey("plugin:hello/info"), ["hello", "info"]);
   assert.deepEqual(splitPanelKey(panelKey("a", "b/c")), ["a", "b/c"]);
   for (const bad of ["files", "file:x", "plugin:", "plugin:a", "plugin:/x", "plugin:a/"]) assert.equal(splitPanelKey(bad), null, bad);
+});
+
+test("folderFindings: Ordner- und Manifestbefunde zusammen", () => {
+  const ok = JSON.stringify(base);
+  assert.deepEqual(folderFindings({ manifest: ok, errors: [], warnings: ["x"] }), { errors: [], warnings: ["x"] });
+  assert.equal(folderFindings({ manifest: ok, errors: ["main fehlt"], warnings: [] }).errors.length, 1);
+  const bad = folderFindings({ manifest: "{}", errors: ["y"], warnings: [] });
+  assert.ok(bad.errors.length === 2 && bad.errors[1] === "y", bad.errors.join());
+  assert.deepEqual(folderFindings({ manifest: null, errors: ["z"], warnings: [] }), { errors: ["z"], warnings: [] });
 });

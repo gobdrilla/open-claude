@@ -274,6 +274,11 @@ pub(crate) fn forget(app: &AppHandle, plugin: &str, grants: bool) {
     }
 }
 
+/// Projekte, in denen das Plugin Programme starten darf.
+pub(crate) fn projects(app: &AppHandle, plugin: &str) -> Vec<String> {
+    grants_file(app).ok().and_then(|f| load::<Grants>(&f).remove(plugin)).unwrap_or_default()
+}
+
 /// Nativer Ja/Nein-Dialog, modal zum Hauptfenster. Blockiert: nie auf dem Haupt-Thread aufrufen.
 /// Enter, Leertaste (Fokus startet auf dem Standardknopf), Esc und Schliessen ergeben Nein.
 pub(crate) fn confirm(app: &AppHandle, title: String, text: String, yes: String, no: String) -> bool {

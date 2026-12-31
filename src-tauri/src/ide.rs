@@ -580,6 +580,15 @@ fn tools<R: Runtime>(ctx: &Ctx<R>) -> Value {
             }), &["operation"]),
         },
         {
+            "name": "extension_check",
+            "description": tr!("Ordner einer Erweiterung von L'Atelier de Claude prüfen (manifest.json, main, Größe, versteckte Zeichen), \
+                mit denselben Regeln wie beim Installieren. Liefert je Befund eine Zeile.",
+                "Check a folder of a L'Atelier de Claude extension (manifest.json, main, size, hidden characters) \
+                with the same rules as installing. Returns one line per finding."),
+            "inputSchema": obj(json!({ "path": { "type": "string", "description": tr!("absolut oder relativ zum Repository", "absolute or relative to the repository") } }), &["path"]),
+            "annotations": { "readOnlyHint": true },
+        },
+        {
             "name": "editor_state",
             "description": tr!("Offene Dateien im Editor (dirty/conflict), aktive Datei und Auswahl. Bei Fragen zur offenen Datei/Auswahl aufrufen; \
                 vor Edits prüfen, ob die Datei ungespeichert ist.",
@@ -648,6 +657,7 @@ async fn call<R: Runtime>(ctx: &Ctx<R>, name: &str, a: &Value) -> Result<Vec<Val
         }
         // A language server may need a while to start: generous, but never forever.
         "lsp" => ask(&ctx.app, &ctx.repo, name, a, 300).await?,
+        "extension_check" => ask(&ctx.app, &ctx.repo, name, a, 60).await?,
         "editor_state" => editors().get(&ctx.repo).map_or_else(|| tr!("Editor für dieses Projekt nicht geöffnet.", "Editor not open for this project."), Value::to_string),
         n if n.contains("__") => crate::plugin_mcp::call(&ctx.app, &ctx.repo, n, a).await?,
         _ => return Err(tr!("Tool unbekannt: {name}", "Unknown tool: {name}")),

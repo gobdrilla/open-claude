@@ -4,6 +4,7 @@
 // Ungespeicherte Inhalte ueberleben keinen Neustart der App.
 import { t } from "./i18n.ts";
 import { confirm } from "./confirm.svelte";
+import { safeMode } from "./safemode.ts";
 import { untrack } from "svelte";
 import type { EditorState, StateEffect } from "@codemirror/state";
 import {
@@ -91,6 +92,8 @@ export type RepoEditor = {
   recent: string[];
   /** Dateien, die ein Viewer einer Erweiterung zeigt (kein Puffer in files), mit mtime fuer das Nachladen; nicht gespeichert. */
   viewing: Record<string, number | null>;
+  /** Nur abgesicherter Modus: Tabs ohne Ansicht, mit Meldung. Sie bleiben im Layout fuer den naechsten normalen Start. */
+  blocked: Record<string, string>;
 };
 
 // Bewusst eine Map mit je einem eigenen $state-Objekt statt eines $state-Records: editor() wird auch aus
@@ -138,6 +141,7 @@ async function load(s: RepoEditor, path: string, force = false, read = fs.read(s
     f.conflict = "changed";
     return;
   }
+  delete s.blocked[path];
   s.files[path] = {
     path,
     text: t.content,
@@ -160,6 +164,7 @@ async function load(s: RepoEditor, path: string, force = false, read = fs.read(s
 function forget(s: RepoEditor, path: string) {
   hooks.close?.(s.repo, path);
   delete s.viewing[path];
+  delete s.blocked[path];
   const panel = filePanel(path);
   const group = groupOf(s.layout, panel)?.id;
   s.layout = closePanel(s.layout, panel);
@@ -175,6 +180,9 @@ function forget(s: RepoEditor, path: string) {
     s.active = next ? panelPath(next) : null;
   }
 }
+
+const noViewer = (e: unknown) =>
+  t("Im abgesicherten Modus nicht anzeigbar, Ansichten von Erweiterungen sind aus ({error})", { error: String(e) });
 
 /** Pfade aller Datei-Panels, auch der noch ladenden. */
 const openPaths = (s: RepoEditor) => panels(s.layout).flatMap((p) => panelPath(p) ?? []);
@@ -222,6 +230,7 @@ export function editor(repo: string): RepoEditor {
     at: null,
     recent: paths,
     viewing: {},
+    blocked: {},
   });
   store.set(repo, s);
   // Nicht synchron: editor() laeuft auch in $derived.
@@ -245,7 +254,12 @@ export function editor(repo: string): RepoEditor {
     // Viewer-Tab (Bild o. ae.): kein Puffer. Vor initPlugins kennt der Host die Viewer noch nicht, dann wird nachgezogen (resumeViews).
     if (hooks.viewerFor?.(path)) void restoreView(s, path);
     else
-      load(s, path).catch(() => {
+      load(s, path).catch((e) => {
+        // Ohne Erweiterungen kommt nie eine Ansicht nach: melden statt warten, der Tab bleibt gespeichert.
+        if (safeMode) {
+          s.blocked[path] = noViewer(e);
+          return;
+        }
         // initPlugins kann zwischen Start und Fehlschlag gelaufen sein: dann den Viewer jetzt fragen.
         if (hooks.viewerFor?.(path)) void restoreView(s, path);
         else if (hooks.viewerFor) {
@@ -316,7 +330,7 @@ async function go(s: RepoEditor, path: string, line?: number, col?: number, prev
     try {
       await read;
     } catch (e) {
-      s.error = String(e);
+      s.error = safeMode ? noViewer(e) : String(e);
       return;
     }
   }
@@ -336,6 +350,15 @@ async function go(s: RepoEditor, path: string, line?: number, col?: number, prev
   try {
     await load(s, path, false, read);
   } catch (e) {
+    if (safeMode) {
+      s.error = noViewer(e);
+      // Ein neuer Tab entfaellt; ein gespeicherter bleibt.
+      if (fresh) {
+        forget(s, path);
+        persist(s);
+      } else s.blocked[path] = s.error;
+      return;
+    }
     // Vor initPlugins kennt noch keiner die Viewer: vormerken statt schliessen (resumeViews entscheidet).
     if (!hooks.viewerFor) {
       deferred.push([s, path]);
@@ -678,6 +701,10 @@ export function renamed(repo: string, from: string, to: string): void {
       delete s.files[old];
       s.files[path] = { ...f, path };
       hooks.open?.(repo, path);
+    }
+    if (old in s.blocked) {
+      s.blocked[path] = s.blocked[old];
+      delete s.blocked[old];
     }
     if (old in s.viewing) {
       // Neue Endung ohne Viewer (x.png -> x.txt): als Text laden, sonst stuende ein leerer Viewer-Tab da.

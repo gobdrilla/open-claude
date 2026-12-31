@@ -55,6 +55,10 @@ mod extensions;
 mod plugins;
 // Plugins API v2: Programme starten (ctx.process), Projektfreigaben, Protokoll je Plugin.
 mod plugin_proc;
+// Erweiterungen pruefen und aus einem Ordner entwickeln.
+mod plugin_dev;
+// Start ohne Erweiterungen und eigenes Theme.
+mod safemode;
 // Plugins API v2: Werkzeuge fuer Claude (contributes.mcpTools), Freigabe je Werkzeug.
 mod plugin_mcp;
 // Plugins API v2: Installieren aus Git, SHA-Lockdatei, Update-Hinweis, Unicode-Scan, .atelier/plugins.json.
@@ -744,6 +748,7 @@ fn login_path() -> Option<String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    safemode::init();
     // Vor allen Threads, set_var ist nicht threadsicher.
     if cfg!(unix) {
         if let Some(path) = login_path() {
@@ -917,6 +922,15 @@ pub fn run() {
             plugins::app_plugins_list,
             plugins::app_plugin_install,
             plugins::app_plugin_remove,
+            plugins::app_plugin_info,
+            plugins::app_plugin_grants_reset,
+            plugins::app_plugin_log_open,
+            plugin_dev::app_plugin_check,
+            plugin_dev::app_plugin_dev,
+            plugin_dev::app_plugin_dev_list,
+            plugin_dev::app_plugin_dev_apply,
+            plugin_dev::app_plugin_dev_stop,
+            safemode::app_restart,
             plugin_git::app_plugin_install_git,
             plugin_git::app_plugin_update_git,
             plugin_git::app_plugin_pins,
@@ -989,6 +1003,8 @@ pub fn run() {
         ])
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("nav-guard")
+                // Laeuft vor den Skripten der Seite (app.html): abgesicherter Modus schon beim ersten Bild.
+                .js_init_script(format!("window.__ATELIER_SAFE__ = {};", safemode::on()))
                 .on_navigation(|w, url| {
                     nav(url, w.app_handle().config().build.dev_url.as_ref()).unwrap_or_else(|| {
                         let _ = open_link(url.as_str());

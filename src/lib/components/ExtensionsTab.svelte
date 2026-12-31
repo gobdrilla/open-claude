@@ -5,11 +5,16 @@
   import { linkerProblems, resolve, type Manifest } from "$lib/extensions.logic";
   import { checkUpdates, exts, ignoreRecs, installGit, installPlugin, isOn, pendingRecs, removePlugin, rescan, setEnabled, updatePlugin, type Entry, type Rec } from "$lib/extensions.svelte";
   import { plugins } from "$lib/plugins/host.svelte";
+  import { dev, developFolder, refreshDev, stopDev } from "$lib/plugins/dev.svelte";
+  import { checkFolder } from "$lib/plugins/check";
+  import { restarter, safeMode } from "$lib/safemode";
+  import ExtensionDetails from "./ExtensionDetails.svelte";
   import ExtensionSettingRows from "./ExtensionSettingRows.svelte";
   import { t } from "$lib/i18n";
 
   // Settings › Erweiterungen. Rescans on open (a manifest only changes while someone develops it), no file watcher.
   rescan();
+  void refreshDev().catch(() => {});
 
   let error = $state("");
   /** Installiertes Plugin, das gerade zum Entfernen bestaetigt wird. */
@@ -37,15 +42,22 @@
       ? t("Alle Werte pro Projekt überschreibbar: Git-Ansicht › ⋯ › Erweiterungen für dieses Projekt …")
       : t("{names} pro Projekt überschreibbar: Git-Ansicht › ⋯ › Erweiterungen für dieses Projekt …", { names: r.map((d) => d.title).join(", ") });
   }
-  async function install() {
+  async function withFolder(f: (dir: string) => Promise<unknown>) {
     error = "";
     try {
       const dir = await pickFolder({ directory: true, title: t("Ordner der Erweiterung wählen") });
-      if (typeof dir === "string") await installPlugin(dir);
+      if (typeof dir === "string") await f(dir);
     } catch (e) {
       error = String(e);
     }
   }
+  /** Ergebnis von "Ordner prüfen". */
+  let checked = $state<{ dir: string; errors: string[]; warnings: string[] } | null>(null);
+  const check = () => {
+    checked = null;
+    return withFolder(async (dir) => (checked = { dir, ...(await checkFolder(dir)) }));
+  };
+  const devOf = (e: Entry) => dev.list.find((d) => d.id === e.folder);
   // Aus Git installieren: Rust klont und fragt nativ; waehrenddessen sind die Knoepfe gesperrt.
   let gitUrl = $state("");
   let gitRef = $state("");
@@ -101,18 +113,24 @@
   }
 </script>
 
+{#if safeMode}
+  <p class="border-warning/30 bg-warning/10 text-warning text-meta rounded-lg border px-2 py-1.5">
+    {t("Abgesicherter Modus: keine Erweiterung läuft. Die Schalter bleiben gespeichert, Installieren und Entfernen gehen.")}
+  </p>
+{/if}
+
 <SettingsSection title={t("Installiert")}>
   {#each exts.list as e (e.key)}
     <div>
       <SettingRow label={label(e)} description={info(e)}>
-        <div class="flex items-center gap-3">
+        <div class="flex shrink-0 items-center gap-3">
           {#if e.folder && exts.updates[e.folder]}
             <Button variant="outline" size="sm" disabled={busy} onclick={() => update(e.folder!)}>{t("Jetzt aktualisieren")}</Button>
           {/if}
           {#if e.source === "plugin" && e.removable}
             <Button variant="outline" size="sm" onclick={() => (removing = e)}>{t("Entfernen")}</Button>
           {/if}
-          <Switch label={t("{name} einschalten", { name: label(e) })} on={isOn(e)} disabled={!!e.error} onclick={() => setEnabled(e.manifest!.id, !isOn(e))} />
+          <Switch label={t("{name} einschalten", { name: label(e) })} on={isOn(e)} disabled={!!e.error || safeMode} onclick={() => setEnabled(e.manifest!.id, !isOn(e))} />
         </div>
       </SettingRow>
       {#if e.folder && exts.updates[e.folder] && exts.pins[e.folder]}
@@ -121,8 +139,19 @@
         </p>
       {/if}
       {#if problem(e) || e.warnings.length}
-        <p class="{problem(e) ? 'text-destructive' : 'text-muted-foreground'} text-meta -mt-1.5 px-2 pb-1.5">{problem(e) ?? e.warnings.join(" · ")}</p>
+        <p class="{problem(e) ? 'text-destructive' : 'text-muted-foreground'} text-meta wrap-anywhere -mt-1.5 px-2 pb-1.5">{problem(e) ?? e.warnings.join(" · ")}</p>
       {/if}
+      {#if e.folder && devOf(e)}
+        {@const d = devOf(e)!}
+        <div class="text-meta flex items-center gap-3 px-2 pb-1.5">
+          <div class="min-w-0 flex-1 wrap-anywhere">
+            <p class="text-primary">{t("Wird entwickelt aus {dir}", { dir: d.src })}</p>
+            {#if d.error}<p class="text-destructive">{d.error}</p>{/if}
+          </div>
+          <Button variant="outline" size="sm" class="shrink-0" onclick={() => stopDev(d.id)}>{t("Entwicklung beenden")}</Button>
+        </div>
+      {/if}
+      <ExtensionDetails {e} />
     </div>
   {/each}
 </SettingsSection>
@@ -153,7 +182,27 @@
 
 <SettingsSection title={t("Eigene Erweiterungen")}>
   <SettingRow label={t("Aus Ordner installieren")} description={t("Ordner mit manifest.json, bei Erweiterungen mit Code samt gebautem Modul. Neue sind erst aus.")}>
-    <Button variant="outline" size="sm" onclick={install}>{t("Ordner wählen …")}</Button>
+    <Button variant="outline" size="sm" class="shrink-0" onclick={() => withFolder(installPlugin)}>{t("Ordner wählen …")}</Button>
+  </SettingRow>
+  <SettingRow label={t("Aus Ordner entwickeln")} description={t("Installiert und übernimmt jede Änderung im Ordner sofort, bis die App beendet oder die Entwicklung gestoppt wird.")}>
+    <Button variant="outline" size="sm" class="shrink-0" disabled={safeMode} onclick={() => withFolder(developFolder)}>{t("Ordner wählen …")}</Button>
+  </SettingRow>
+  <SettingRow label={t("Ordner prüfen")} description={t("Prüft mit denselben Regeln wie beim Installieren. Nichts wird installiert oder ausgeführt.")}>
+    <Button variant="outline" size="sm" class="shrink-0" onclick={check}>{t("Ordner prüfen …")}</Button>
+  </SettingRow>
+  {#if checked}
+    <div class="text-meta wrap-anywhere px-2 py-1.5" role="status">
+      <p class="text-muted-foreground">{checked.dir}</p>
+      {#each checked.errors as x, i (i)}<p class="text-destructive">{t("Fehler")}: {x}</p>{/each}
+      {#each checked.warnings as x, i (i)}<p class="text-warning">{t("Warnung")}: {x}</p>{/each}
+      {#if !checked.errors.length && !checked.warnings.length}<p class="text-success">{t("Keine Probleme")}</p>{/if}
+    </div>
+  {/if}
+  <SettingRow
+    label={safeMode ? t("Normal neu starten") : t("Ohne Erweiterungen neu starten")}
+    description={t("Abgesicherter Modus: ohne Erweiterungen und eigenes Theme-CSS. Auch mit --safe-mode oder (Windows) gedrückter Umschalttaste beim Start.")}
+  >
+    <Button variant="outline" size="sm" class="shrink-0" onclick={() => restarter.run(!safeMode)}>{t("Neu starten")}</Button>
   </SettingRow>
   <SettingRow label={t("Aus Git installieren")} description={t("https://, ssh:// oder git@host:pfad, optional Branch, Tag oder SHA. Installiert wird genau der angezeigte Commit.")}>
     <div class="flex w-64 shrink-0 flex-col gap-1.5">

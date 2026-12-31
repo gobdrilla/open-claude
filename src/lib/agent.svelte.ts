@@ -8,6 +8,7 @@ import { t } from "./i18n.ts";
 import { rel } from "./editor.logic.ts";
 import { lspTool, type LspArgs } from "./lsp.svelte.ts";
 import { callTool } from "./plugins/host.svelte.ts";
+import { checkText } from "./plugins/check.ts";
 
 type Args = Record<string, unknown>;
 type Ask = { id: number; repo: string; tool: string; args: Args | null };
@@ -16,6 +17,11 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 const TOOLS: Record<string, (repo: string, a: Args) => Promise<string>> = {
   lsp: (repo, a) => lspTool(repo, { ...(a as LspArgs), path: str(a.path) && rel(repo, str(a.path)!) }),
+  extension_check: (repo, a) => {
+    const path = str(a.path);
+    if (!path) return Promise.reject(new Error(t("path fehlt")));
+    return checkText(/^([A-Za-z]:|[\\/])/.test(path) ? path : `${repo}/${path}`);
+  },
 };
 
 /** Once at start (+page.svelte). */

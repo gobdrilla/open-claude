@@ -36,6 +36,7 @@ export type Manifest = {
   homepage?: string;
   /** Nur v2: ES-Modul mit activate(ctx), relativ zum Plugin-Ordner. */
   main?: string;
+  permissions?: { process?: boolean };
   /** Nur v2: onStartup, onLanguage:<id>. */
   activationEvents?: string[];
   contributes: { settings: SettingDecl[]; linkProviders: LinkDecl[]; commands?: CommandDecl[]; panels?: PanelDecl[]; keybindings?: KeybindingDecl[]; languages?: LanguageDecl[]; viewers?: ViewerDecl[]; mcpTools?: McpToolDecl[] };
