@@ -344,28 +344,51 @@ fn theme_for(cur: &str, mode: &str) -> Option<&'static str> {
     (cur.starts_with("custom:atelier:atelier") && cur != want).then_some(want)
 }
 
-/// Dateien der eingebauten Mod fuer Release (Test mod_files_vollstaendig prueft, dass keine fehlt).
+/// Doku und Vorlage des Skills build-plugin, aus ihrer einzigen Quelle im Repo. ref/ bildet die Repo-Pfade
+/// nach, damit die relativen Links der Seiten ohne Umschreiben stimmen. SKILL.md haengt sie per @ an.
+macro_rules! ref_file {
+    ($path:literal) => {
+        (concat!("skills/build-plugin/ref/", $path), include_str!(concat!("../../", $path)))
+    };
+}
+
+/// Dateien der eingebauten Mod (Test mod_files_vollstaendig prueft, dass keine fehlt).
 const FILES: &[(&str, &str)] = &[
     (".claude-plugin/plugin.json", include_str!("../mods/atelier/.claude-plugin/plugin.json")),
     ("hooks/hooks.json", include_str!("../mods/atelier/hooks/hooks.json")),
     ("skills/smart-tests/SKILL.md", include_str!("../mods/atelier/skills/smart-tests/SKILL.md")),
     ("skills/workflow-templates/SKILL.md", include_str!("../mods/atelier/skills/workflow-templates/SKILL.md")),
     ("skills/forge-pr/SKILL.md", include_str!("../mods/atelier/skills/forge-pr/SKILL.md")),
+    ("skills/build-plugin/SKILL.md", include_str!("../mods/atelier/skills/build-plugin/SKILL.md")),
+    ref_file!("src/lib/plugins/atelier-editor.d.ts"),
+    ref_file!("docs/plugins/README.md"),
+    ref_file!("docs/plugins/quickstart.md"),
+    ref_file!("docs/plugins/manifest.md"),
+    ref_file!("docs/plugins/contributions.md"),
+    ref_file!("docs/plugins/panels.md"),
+    ref_file!("docs/plugins/languages-vsix.md"),
+    ref_file!("docs/plugins/permissions.md"),
+    ref_file!("docs/plugins/publishing.md"),
+    ref_file!("docs/plugins/template/manifest.json"),
+    ref_file!("docs/plugins/template/main.js"),
+    ref_file!("docs/plugins/template/jsconfig.json"),
+    ref_file!("docs/plugins/template/atelier-editor.d.ts"),
+    ref_file!("docs/plugins/template/manifest.schema.json"),
     ("hooks/register.tsx", include_str!("../mods/atelier/hooks/register.tsx")),
     ("types/index.d.ts", include_str!("../mods/atelier/types/index.d.ts")),
     ("themes/atelier.json", include_str!("../mods/atelier/themes/atelier.json")),
     ("themes/atelier-light.json", include_str!("../mods/atelier/themes/atelier-light.json")),
 ];
 
-/// Eingebaute Mod. Debug: Quellordner direkt (Hot-Reload). Release: eingebettet und nach
+/// Eingebaute Mod. Debug: Quellordner direkt (Hot-Reload), geschrieben wird dort nur ref/ (gitignored). Release: eingebettet und nach
 /// app_data_dir geschrieben, weil claude in jeden Mod-Ordner .claude-plugin/types/ schreibt
 /// und das signierte .app-Bundle dabei kaputt ginge.
 pub(crate) fn builtin_mod(app: &AppHandle) -> Option<PathBuf> {
-    if cfg!(debug_assertions) {
-        return Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/atelier"));
-    }
-    let dir = app.path().app_data_dir().ok()?.join("mods/atelier");
-    for (rel, text) in FILES {
+    let debug = cfg!(debug_assertions);
+    let dir = if debug { Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/atelier") } else { app.path().app_data_dir().ok()?.join("mods/atelier") };
+    // shortcut: a page removed from docs/plugins stays in an old ref/ folder; delete ref/ first if that ever matters.
+    // Debug: the other files are the sources themselves, writing them would undo edits made since the build.
+    for (rel, text) in FILES.iter().filter(|(rel, _)| !debug || rel.contains("/ref/")) {
         let p = dir.join(rel);
         // Nur bei Aenderung schreiben, sonst laedt claude die Mod bei jedem Terminal neu.
         if std::fs::read_to_string(&p).ok().as_deref() != Some(text) {
@@ -718,7 +741,7 @@ mod tests {
                 let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
                 // Nicht ausgeliefert: von claude erzeugte Typen, Tests, Dev-tsconfig (erbt aus den Typen).
                 let skip = [".DS_Store", "node_modules"].contains(&&*e.file_name().to_string_lossy());
-                if skip || ["tests", ".claude-plugin/types", "tsconfig.json"].contains(&rel.as_str()) {
+                if skip || ["tests", ".claude-plugin/types", "tsconfig.json", "skills/build-plugin/ref"].contains(&rel.as_str()) {
                     continue;
                 }
                 if p.is_dir() { walk(&p, root, out) } else { out.push(rel) }
@@ -729,6 +752,25 @@ mod tests {
         walk(&root, &root, &mut found);
         let missing: Vec<_> = found.iter().filter(|f| !super::FILES.iter().any(|(r, _)| r == f)).collect();
         assert!(missing.is_empty(), "nicht in FILES (pty.rs): {missing:?}");
+
+        // Jede Seite und Vorlagendatei aus docs/plugins gehoert in ref/ des Skills build-plugin.
+        let docs = root.join("../../../docs/plugins");
+        let mut found = Vec::new();
+        walk(&docs, &docs, &mut found);
+        assert!(found.len() > 1, "docs/plugins nicht gefunden");
+        let missing: Vec<_> = found.iter().filter(|f| !super::FILES.iter().any(|(r, _)| *r == format!("skills/build-plugin/ref/docs/plugins/{f}"))).collect();
+        assert!(missing.is_empty(), "docs/plugins nicht in FILES (pty.rs): {missing:?}");
+
+        // Lesen aus ref/ fragt den Nutzer (liegt ausserhalb des Projekts), per @ haengt claude die Seiten ohne Frage an.
+        // Anfuehrungszeichen: ohne sie bricht der Pfad am Leerzeichen ("Application Support").
+        let skill = std::fs::read_to_string(root.join("skills/build-plugin/SKILL.md")).unwrap();
+        let attached: Vec<_> = skill.lines().filter_map(|l| l.strip_prefix("@\"${CLAUDE_SKILL_DIR}/")?.strip_suffix('"')).collect();
+        for rel in &attached {
+            assert!(super::FILES.iter().any(|(r, _)| *r == format!("skills/build-plugin/{rel}")), "SKILL.md haengt an, was nicht in FILES steht: {rel}");
+        }
+        for page in found.iter().filter(|f| f.ends_with(".md") && *f != "README.md") {
+            assert!(attached.contains(&format!("ref/docs/plugins/{page}").as_str()), "Seite nicht in SKILL.md angehaengt: {page}");
+        }
     }
 
     /// Lasttest: 16 MB an ein Kind, das nie liest (sleep), duerfen weder den Aufrufer noch den Map-Lock

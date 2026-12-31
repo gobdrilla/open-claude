@@ -2,3 +2,5 @@
 # claude writes type stubs into every mod folder it loads; in debug the built-in mod is the source folder.
 # The whole folder: creating types/ reports a change of .claude-plugin itself (seen on Windows).
 **/.claude-plugin
+# Debug writes skills/build-plugin/ref there when a session opens (pty.rs); creating ref/ reports the parent too.
+**/skills/build-plugin

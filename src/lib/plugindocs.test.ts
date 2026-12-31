@@ -36,6 +36,8 @@ test("Doku: relative Links und Anker gibt es", () => {
       const [path, hash] = link.split("#");
       const target = path ? new URL(path, page) : page;
       assert.ok(existsSync(target), `${page.pathname}: ${link}`);
+      // Claude liest die Seiten auch als ref/ des Skills build-plugin: dort gibt es nur sie und die d.ts (pty.rs).
+      if (page.href.startsWith(dir.href)) assert.ok(target.href.startsWith(dir.href) || target.href.endsWith("/src/lib/plugins/atelier-editor.d.ts"), `${page.pathname}: ${link} fehlt in ref/`);
       if (hash) assert.ok(anchors(read(target)).includes(hash), `${page.pathname}: ${link}`);
     }
 });
