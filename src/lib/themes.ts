@@ -496,7 +496,8 @@ export function gradientCss(g: Gradient, interp = true, ref: (r: Ref) => string 
   return `conic-gradient(from ${+g.angle.toFixed(1)}deg ${at}${space}, ${stops})`;
 }
 
-/** Stylesheet for a theme ("" for the built-in one: app.css as is). Higher specificity than app.css's :root/.dark.
+/** Stylesheet for a theme ("" for the built-in one: app.css as is). Same layer as app.css's tokens (base), higher
+ *  specificity than its :root/.dark.
  *  Variables that app.css derives (terminal, code colors) are written only when the theme sets them, so the rest
  *  keeps following through var(). */
 export function themeCss(th: Theme, interp = true): string {
@@ -508,7 +509,7 @@ export function themeCss(th: Theme, interp = true): string {
   };
   const root = [`--glow:${+th.glow.toFixed(1)}%`, `--glow-at:${th.glowAt}`, `--glow-color:var(--${th.glowRef})`, `--grain:${+(th.grain / 100).toFixed(3)}`];
   if (th.backdrop.on) root.push(`--backdrop:${gradientCss(th.backdrop.gradient, interp)}`, `--backdrop-opacity:${+(th.backdrop.strength / 100).toFixed(3)}`);
-  return `:root:not(.dark){${block(false)}}:root.dark{${block(true)}}:root{${root.join(";")}}`;
+  return `@layer base{:root:not(.dark){${block(false)}}:root.dark{${block(true)}}:root{${root.join(";")}}}`;
 }
 
 /** Color a theme reference stands for in one mode. */

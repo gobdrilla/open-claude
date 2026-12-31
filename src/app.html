@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="de">
   <head>
+    <!-- Layer order, fixed before anything else: the cached theme below is parsed ahead of the app stylesheet.
+         "properties" is Tailwind's fallback layer for older WebKit and must stay the lowest one. -->
+    <style>@layer properties, theme, base, components, utilities, user;</style>
     <script>
       try { var m = localStorage.getItem("theme"); } catch (e) {}
       document.documentElement.classList.toggle("dark",

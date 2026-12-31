@@ -55,7 +55,7 @@ test("derive: the built-in theme reproduces app.css exactly", () => {
   assert.equal(terminalColors(PRESETS[0], true), undefined);
   // DEFAULTS must match app.css itself, which paints the app before any theme loads.
   const css = readFileSync(new URL("../app.css", import.meta.url), "utf8");
-  const block = (sel: string) => css.slice(css.indexOf(`${sel} {`), css.indexOf("\n}", css.indexOf(`${sel} {`)));
+  const block = (sel: string) => css.slice(css.indexOf(`${sel} {`), css.indexOf("}", css.indexOf(`${sel} {`)));
   for (const [sel, want] of [[":root", DEFAULTS.light], [".dark", DEFAULTS.dark]] as const) {
     let n = 0;
     for (const [, k, l, c, h] of block(sel).matchAll(/--([a-z0-9-]+): oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g)) {
@@ -170,6 +170,12 @@ test("parseTheme: rejects non-themes, clamps numbers, drops unknown keys", () =>
   assert.equal(th.backdrop.gradient.stops.length, 8);
 });
 
+test("app.html fixes the layer order before the cached theme is applied", () => {
+  const html = readFileSync(new URL("../app.html", import.meta.url), "utf8");
+  const at = html.indexOf("<style>@layer properties, theme, base, components, utilities, user;</style>");
+  assert.ok(at >= 0 && at < html.indexOf("<script>"));
+});
+
 test("themeCss: only generated values, no url() or injected rules from imported text", () => {
   const th = parseTheme({
     version: 1,
@@ -179,7 +185,8 @@ test("themeCss: only generated values, no url() or injected rules from imported 
   const s = themeCss(th);
   assert.ok(!/url\(|@import|evil/.test(s));
   assert.equal(s.split("{").length, s.split("}").length);
-  assert.equal(s.match(/\{/g)!.length, 3);
+  assert.match(s, /^@layer base\{/);
+  assert.equal(s.match(/\{/g)!.length, 4);
 });
 
 test("gradientCss: the three kinds and interpolation spaces", () => {
