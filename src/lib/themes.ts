@@ -211,7 +211,44 @@ export type Theme = {
   backdrop: { on: boolean; strength: number; gradient: Gradient };
   /** Film grain over the backdrop against banding, 0..100. */
   grain: number;
+} & Typography;
+
+/** Fonts and spacing; a value left out keeps the app's own (app.css, cm.ts, Terminal.svelte). */
+export type Typography = {
+  uiFont?: string;
+  codeFont?: string;
+  codeSize?: number;
+  lineHeight?: number;
+  radius?: number;
+  density?: number;
 };
+export const RANGES = { codeSize: [10, 20], lineHeight: [1.2, 2], radius: [0, 12], density: [0.85, 1.2] } as const;
+// The same stacks as in app.css (test).
+export const UI_FONTS = '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
+export const CODE_FONTS = '"Cascadia Code", Consolas, ui-monospace, monospace';
+
+/** A font name that is safe inside quotes in CSS (no quotes, backslashes or line breaks), else undefined. */
+export function fontName(v: unknown): string | undefined {
+  const s = typeof v === "string" ? v.trim() : "";
+  return /^[\p{L}\p{N} _.-]{1,64}$/u.test(s) ? s : undefined;
+}
+
+/** The valid typography values of anything: numbers clamped, font names checked. Import, stored themes, the generated
+ *  CSS and the terminal all go through here, so nothing else from a theme reaches them. */
+export function typography(v: object): Typography {
+  const x = v as Record<string, unknown>;
+  const out: Typography = {};
+  for (const k of ["uiFont", "codeFont"] as const) {
+    const name = fontName(x[k]);
+    if (name) out[k] = name;
+  }
+  for (const k of ["codeSize", "lineHeight", "radius", "density"] as const) {
+    const n = x[k];
+    if (typeof n === "number" && Number.isFinite(n)) out[k] = Math.min(RANGES[k][1], Math.max(RANGES[k][0], n));
+  }
+  return out;
+}
+const stack = (name: string | undefined, fallback: string) => (name ? `"${name}", ${fallback}` : fallback);
 
 export const MAX_STOPS = 8;
 const ATELIER_ID = "atelier";
@@ -437,6 +474,7 @@ export function parseTheme(v: unknown): Theme | undefined {
     glowRef: pick(v.glowRef, REFS, d.glowRef),
     backdrop: { on: bd.on === true, strength: num(bd.strength, 0, 100, d.backdrop.strength), gradient: gradient(bd.gradient, d.backdrop.gradient) },
     grain: num(v.grain, 0, 100, 0),
+    ...typography(v),
   };
 }
 
@@ -509,13 +547,28 @@ export function themeCss(th: Theme, interp = true): string {
   };
   const root = [`--glow:${+th.glow.toFixed(1)}%`, `--glow-at:${th.glowAt}`, `--glow-color:var(--${th.glowRef})`, `--grain:${+(th.grain / 100).toFixed(3)}`];
   if (th.backdrop.on) root.push(`--backdrop:${gradientCss(th.backdrop.gradient, interp)}`, `--backdrop-opacity:${+(th.backdrop.strength / 100).toFixed(3)}`);
-  return `@layer base{:root:not(.dark){${block(false)}}:root.dark{${block(true)}}:root{${root.join(";")}}}`;
+  const y = typography(th);
+  const type: string[] = [];
+  if (y.uiFont) type.push(`--font-sans:${stack(y.uiFont, UI_FONTS)}`);
+  if (y.codeFont) type.push(`--font-mono:${stack(y.codeFont, CODE_FONTS)}`);
+  if (y.codeSize !== undefined) type.push(`--code-size:${y.codeSize}px`);
+  if (y.lineHeight !== undefined) type.push(`--code-lh:${y.lineHeight}`);
+  if (y.radius !== undefined) type.push(`--radius:${y.radius}px`);
+  if (y.density !== undefined) type.push(`--spacing:${+(0.25 * y.density).toFixed(4)}rem`);
+  // :root:root beats app.css's :root, which may come later in the head (the cached theme of app.html).
+  return `@layer base{:root:not(.dark){${block(false)}}:root.dark{${block(true)}}:root{${root.join(";")}}${type.length ? `:root:root{${type.join(";")}}` : ""}}`;
 }
 
 /** Color a theme reference stands for in one mode. */
 export const refColor = (v: Palette, r: Ref): Oklch => v[r];
 
 // --- terminal ---
+
+/** xterm font options; without own values the ones the terminal always had. */
+export function terminalFont(th: Theme) {
+  const y = typography(th);
+  return { fontFamily: stack(y.codeFont, CODE_FONTS), fontSize: y.codeSize ?? 13, lineHeight: y.lineHeight ?? 1.2 };
+}
 
 type Ansi = Record<string, string>;
 

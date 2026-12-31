@@ -1,6 +1,6 @@
 // Active theme and the user's own themes. localStorage, like the light/dark choice: app.html needs the generated
 // CSS before the first paint ("themeCss"). Everything read back goes through parseTheme again.
-import { PRESETS, blankTheme, isPreset, newId, parseTheme, terminalColors, themeCss, type ColorId, type Theme } from "./themes";
+import { PRESETS, blankTheme, isPreset, newId, parseTheme, terminalColors, terminalFont, themeCss, type ColorId, type Theme } from "./themes";
 import { t } from "./i18n";
 import { safeMode } from "./safemode";
 
@@ -35,11 +35,12 @@ export const themes = $state({ own: ownThemes(), active: read(ACTIVE) ?? "atelie
 export const current = (): Theme => themes.own.find((x) => x.id === themes.active) ?? PRESETS.find((p) => p.id === themes.active) ?? PRESETS[0];
 
 /** xterm colors of the active theme; updated with a delay so dragging a slider does not re-raster terminals per frame. */
+const shown = () => (safeMode ? PRESETS[0] : $state.snapshot(current())) as Theme;
 const palette = () => {
-  const th = (safeMode ? PRESETS[0] : $state.snapshot(current())) as Theme;
+  const th = shown();
   return { light: terminalColors(th, false), dark: terminalColors(th, true) };
 };
-export const terminal = $state({ v: palette() });
+export const terminal = $state({ v: palette(), font: terminalFont(shown()) });
 
 const interp = typeof CSS !== "undefined" && CSS.supports("background-image", "linear-gradient(in oklch, red, blue)");
 let frame = 0;
@@ -63,6 +64,13 @@ function apply() {
   clearTimeout(later);
   later = setTimeout(() => {
     terminal.v = palette();
+    // Only on a change: open terminals re-measure and refit on every new object.
+    const font = terminalFont(shown());
+    if (JSON.stringify(font) !== JSON.stringify(terminal.font)) {
+      terminal.font = font;
+      // CodeMirror does not notice a new font size by itself (stale gutter and sticky lines); a resize makes it measure.
+      window.dispatchEvent(new Event("resize"));
+    }
     write(OWN, JSON.stringify(themes.own));
     write(ACTIVE, themes.active);
   }, 150);

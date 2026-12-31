@@ -141,7 +141,7 @@
 
 <!-- Logo kommt aus static/logo.png; eigenes Logo: Datei ersetzen. -->
 <!-- Compact h-9 bar, always one line; on narrow widths the view actions on the right drop their labels (tooltip keeps the name). -->
-<header data-ui="claude.bar" class="border-border text-ui flex min-h-9 shrink-0 items-center gap-1.5 border-b px-2.5 py-1">
+<header data-ui="claude.bar" class="border-border text-ui flex min-h-9 shrink-0 items-center gap-1.5 border-b px-2.5 py-1 max-[560px]:flex-wrap">
   <img src="/logo.png" alt="Claude" title="Claude" class="mr-1 size-4 shrink-0 select-none [image-rendering:pixelated]" draggable="false" />
   {#if !guest}
     <Select

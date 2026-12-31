@@ -554,7 +554,7 @@
   <div class="flex min-h-0 flex-1">
     <!-- Schrumpft mit, damit auch im kleinen Fenster Platz fuer den Diff bleibt -->
     <!-- Unter lg die halbe Breite: bei 900 px wurden sonst Listentitel und Commit-Bereich gequetscht -->
-    <div class="border-border/60 flex w-2/5 max-w-80 min-w-48 shrink-0 flex-col gap-2 overflow-y-auto border-r p-2 max-lg:w-1/2">
+    <div class="border-border/60 flex w-2/5 max-w-80 min-w-48 shrink-0 max-[560px]:min-w-0 flex-col gap-2 overflow-y-auto border-r p-2 max-lg:w-1/2">
       {#if conflicts.length}
         <div class="ring-destructive/30 max-h-40 shrink-0 overflow-y-auto rounded-xl p-1 ring-1">
           <div class="bg-destructive/15 text-destructive flex items-center gap-1.5 rounded-md px-2 py-1 font-semibold">

@@ -7,17 +7,22 @@
   import { t } from "$lib/i18n";
   import { MOD } from "$lib/editor.logic";
   import { css, hex } from "$lib/color";
-  import { DEFAULTS, TOKENS, derive, isPreset, type ColorId } from "$lib/themes";
+  import { CODE_FONTS, DEFAULTS, TOKENS, UI_FONTS, derive, isPreset, type ColorId } from "$lib/themes";
   import { canUndo, current, themeEditor, undoTheme } from "$lib/themes.svelte";
   import { COLOR_LABEL } from "./labels";
   import ThemeColors from "./ThemeColors.svelte";
+  import FontTab from "./FontTab.svelte";
 
   // Theme editor docked to the right of the app: the app itself is the preview. "Bereich wählen" turns clicks into
   // the app into picks (the clicked text or surface opens its color here). The panel keeps the built-in colors, so
   // it stays usable whatever the theme does (there is no contrast guard).
 
   const th = $derived(current());
-  const builtin = $derived(TOKENS.map((k) => `--${k}:${css((theme.dark ? DEFAULTS.dark : DEFAULTS.light)[k])}`).join(";"));
+  // Built-in fonts too: a symbol font must not make the way back unreadable.
+  const builtin = $derived(
+    [...TOKENS.map((k) => `--${k}:${css((theme.dark ? DEFAULTS.dark : DEFAULTS.light)[k])}`), `--font-sans:${UI_FONTS}`, `--font-mono:${CODE_FONTS}`, "font-family:var(--font-sans)"].join(";"),
+  );
+  let tab = $state<"colors" | "type">("colors");
 
   // --- pick mode ---
 
@@ -108,6 +113,7 @@
       if (inPanel(e) || !(e.target instanceof Element)) return;
       swallow(e);
       themeEditor.sel = hit(e.target, e.clientX, e.clientY).id;
+      tab = "colors";
     };
     let frame = 0;
     const move = (e: PointerEvent) => {
@@ -174,10 +180,15 @@
       >
       <IconButton size="md" label={t("Schließen")} onclick={close}><XIcon class="size-3.5" /></IconButton>
     </div>
-    <div class="flex shrink-0 items-center gap-2 px-3 pt-2">
-      <span class="text-muted-foreground text-meta flex-1">{t("Bearbeiteter Modus")}</span>
-      <Segmented label={t("Bearbeiteter Modus")} value={theme.dark ? "dark" : "light"} options={[[t("Hell"), "light"], [t("Dunkel"), "dark"]] as const} onchange={(m) => setMode(m as "light" | "dark")} />
+    <div class="flex shrink-0 justify-center px-3 pt-2">
+      <Segmented label={t("Bereich des Themes")} value={tab} options={[[t("Farben"), "colors"], [t("Schrift und Abstände"), "type"]] as const} onchange={(v) => (tab = v)} />
     </div>
+    {#if tab === "colors"}
+      <div class="flex shrink-0 items-center gap-2 px-3 pt-2">
+        <span class="text-muted-foreground text-meta flex-1">{t("Bearbeiteter Modus")}</span>
+        <Segmented label={t("Bearbeiteter Modus")} value={theme.dark ? "dark" : "light"} options={[[t("Hell"), "light"], [t("Dunkel"), "dark"]] as const} onchange={(m) => setMode(m as "light" | "dark")} />
+      </div>
+    {/if}
     {#if themeEditor.picking}
       <p class="bg-secondary text-muted-foreground text-meta mx-3 mt-2 rounded-md px-2 py-1.5">{t("Klick in der App auf eine Stelle, um ihre Farbe hier zu öffnen. Esc beendet die Auswahl.")}</p>
     {/if}
@@ -185,7 +196,7 @@
       <p class="text-muted-foreground text-meta mx-3 mt-2">{t("„{name}“ ist eingebaut. Die erste Änderung legt eine Kopie an.", { name: th.name })}</p>
     {/if}
     <div class="mt-1 min-h-0 flex-1 overflow-y-auto">
-      <ThemeColors />
+      {#if tab === "colors"}<ThemeColors />{:else}<FontTab />{/if}
     </div>
     <div class="border-border flex shrink-0 items-center gap-1.5 border-t px-3 py-2">
       <span class="text-muted-foreground text-meta flex-1">{t("Wird sofort gespeichert")}</span>

@@ -166,7 +166,7 @@
 
 <Dialog.Root bind:open>
   <Dialog.Content class="flex h-[560px] max-h-full gap-0 overflow-hidden p-0 sm:max-w-[880px]" onOpenAutoFocus={focusActive}>
-    <nav bind:this={nav} class="bg-background/60 border-border flex w-52 shrink-0 flex-col gap-0.5 border-r px-2.5 py-4">
+    <nav bind:this={nav} class="bg-background/60 border-border flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r px-2.5 py-4">
       <Dialog.Title class="text-title mx-2 mb-3">{t("Einstellungen")}</Dialog.Title>
       {#each TABS as [label, key, Icon] (key)}
         <Row text="md" density="roomy" class="gap-2.5" active={tab === key} aria-current={tab === key ? "page" : undefined} onclick={() => (tab = key)}>

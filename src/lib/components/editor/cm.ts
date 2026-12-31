@@ -25,10 +25,10 @@ import { t as tr } from "../../i18n.ts";
 
 const chrome = EditorView.theme(
   {
-    "&": { height: "100%", color: "var(--code-text)", backgroundColor: "var(--editor)", fontSize: "13px" },
+    "&": { height: "100%", color: "var(--code-text)", backgroundColor: "var(--editor)", fontSize: "var(--code-size, 13px)" },
     // body hat user-select: none; ohne das laesst WebKit im Editor weder markieren noch tippen.
     ".cm-content": { caretColor: "var(--primary)", userSelect: "text", WebkitUserSelect: "text", padding: "8px 0" },
-    ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },
+    ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "var(--code-lh, 1.6)" },
     "&.cm-focused": { outline: "none" },
     ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--primary)" },
     // Fokussiert kraeftiger als unfokussiert
@@ -73,7 +73,8 @@ const chrome = EditorView.theme(
       outline: "1px solid color-mix(in oklch, var(--primary) 45%, transparent)",
     },
     // CM's own z-index 300 put the breadcrumb bar above dialogs (z-50); the panels sit outside the scroller anyway.
-    ".cm-panels": { backgroundColor: "var(--editor)", color: "var(--code-text)", zIndex: 1 },
+    // Panels and tooltips are UI: they keep their size whatever the code size is.
+    ".cm-panels": { backgroundColor: "var(--editor)", color: "var(--code-text)", zIndex: 1, fontSize: "13px" },
     ".cm-panels.cm-panels-top": { borderBottom: "1px solid color-mix(in oklch, var(--border) 60%, transparent)" },
     ".cm-panels.cm-panels-bottom": { borderTop: "1px solid color-mix(in oklch, var(--border) 60%, transparent)" },
     ".cm-textfield": { backgroundColor: "var(--background)", border: "1px solid var(--input)", borderRadius: "6px" },
@@ -86,6 +87,7 @@ const chrome = EditorView.theme(
     // CM rechnet 70 % der 80 % eines Panels, im Umbenennen-Feld sind das 7 px: wie die Projektsuche (text-meta).
     ".cm-panel .cm-textfield, .cm-panel .cm-button, .cm-panel.cm-search label, .cm-panel.cm-dialog label": { fontSize: "var(--text-meta)" },
     ".cm-tooltip": {
+      fontSize: "13px",
       backgroundColor: "var(--popover)",
       color: "var(--popover-foreground)",
       border: "1px solid color-mix(in oklch, var(--foreground) 10%, transparent)",

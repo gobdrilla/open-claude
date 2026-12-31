@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, untrack } from "svelte";
   import { Channel, invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -17,6 +17,7 @@
   import ClaudeLoader from "./ClaudeLoader.svelte";
   import { evenCell } from "$lib/termcell";
   import { theme } from "$lib/theme.svelte";
+  import { terminal } from "$lib/themes.svelte";
   import { DARK, LIGHT, LINKS, clipboardKey, fixDim, look, windowsPty } from "$lib/termtheme";
   import { effortOf, modeOf } from "$lib/claudemode";
   import { pasted } from "$lib/pasteimg.svelte";
@@ -90,7 +91,8 @@
   const fixedBg = $derived(!notify && theme.dark !== startDark ? (startDark ? DARK : LIGHT).background.slice(0, 7) : undefined);
 
   // Zeilenhoehe und Zeichenabstand fuer den DOM-Renderer; WebGL rundet den Abstand auf ganze Geraetepixel.
-  const base = { lineHeight: 1.2, letterSpacing: 0.3 };
+  // A guest keeps 1.2: its view shrinks to the host's rows, a wide line height would push them out of the card.
+  const base = { lineHeight: untrack(() => guest) ? 1.2 : terminal.font.lineHeight, letterSpacing: 0.3 };
   let webgl = false;
 
   // WebGL zeichnet Block- und Quadrantenzeichen in Achteln der Zelle. Bei ungerader Zellgroesse in
@@ -129,6 +131,32 @@
     }
   }
 
+  // xterm 6.0 loses the end of the buffer or the scrollbar position when size or cell height change, above all while
+  // the terminal is hidden (private API, Viewport.ts):
+  // 1. _sync sets the scrollbar while the paused renderer still has the old height; the clamped position comes back
+  //    as a user scroll and moves the view up. A sync must never move the buffer.
+  // 2. It skips the scrollbar when the line equals its last one: old pixels stay and the next scroll event jumps
+  //    there. Forgetting that value after the next render (renderer is up to date then) makes it set them again.
+  let resync = false;
+  function guardScroll(t: Terminal) {
+    const v = (t as any)._core?._viewport;
+    // Umbenannt in einer neuen Version: dann ohne diesen Schutz, das Terminal selbst geht weiter.
+    if (!v?._sync || !v.queueSync) return;
+    const sync = v._sync.bind(v);
+    v._sync = (ydisp?: number) => {
+      const was = v._isHandlingScroll;
+      v._isHandlingScroll = true;
+      sync(ydisp);
+      v._isHandlingScroll = was;
+    };
+    t.onRender(() => {
+      if (!resync) return;
+      resync = false;
+      v._latestYDisp = undefined;
+      v.queueSync();
+    });
+  }
+
   // FitAddon zieht immer 14 px fuer die Scrollbar ab, die unten per CSS ausgeblendet ist: rechts blieb ein leerer Streifen.
   function fitFull() {
     const t = term;
@@ -146,6 +174,7 @@
     // Gast: Groesse gibt der Host vor (share-size), das PTY hat nur eine. Schrift so skalieren, dass sein Raster passt.
     if (guest) return fitGuest();
     fitFull();
+    resync = true;
     const size = `${term.cols}x${term.rows}`;
     if (!sent || size === sent) return;
     sent = size;
@@ -161,12 +190,13 @@
       snap();
       return fit.proposeDimensions();
     };
-    let p = size(13);
-    let px = 13;
-    if (p && (p.cols < cols || p.rows < rows)) p = size((px = Math.max(6, Math.floor(26 * Math.min(p.cols / cols, p.rows / rows)) / 2)));
+    let px = terminal.font.fontSize;
+    let p = size(px);
+    if (p && (p.cols < cols || p.rows < rows)) p = size((px = Math.max(6, Math.floor(2 * px * Math.min(p.cols / cols, p.rows / rows)) / 2)));
     // letterSpacing und gerade Zellen skalieren nicht mit: Rest in halben Punkten
     while (p && (p.cols < cols || p.rows < rows) && px > 6) p = size((px -= 0.5));
     t.resize(cols, rows);
+    resync = true;
   }
 
   // Tauri faengt Datei-Drops ab (kein HTML-drop), darum der Webview-Event. Pfade fuer die Shell quoten.
@@ -250,7 +280,6 @@
       }),
     ];
     // Farben aus der App; Hintergrund dunkel transparent (kommt von der Karte), hell deckend (look()).
-    const css = getComputedStyle(document.documentElement);
     const t = new Terminal({
       // fuer das Unicode11-Addon
       allowProposedApi: true,
@@ -259,8 +288,7 @@
       // Unfokussiert sonst ein Umriss-Kasten ueber dem Zeichen (v. a. auf dem Mac auffaellig).
       cursorInactiveStyle: "none",
       linkHandler: LINKS,
-      fontFamily: css.getPropertyValue("--font-mono") || "monospace",
-      fontSize: 13,
+      ...terminal.font,
       ...base,
       scrollback: 10000,
       smoothScrollDuration: 90,
@@ -321,6 +349,7 @@
       },
     });
     t.open(el);
+    guardScroll(t);
     // scripts/ui.mjs reads and types into terminals without focus.
     if (import.meta.env.DEV) Object.assign(el, { xterm: t });
     // Cmd+V: Bilddaten liegen nur im paste-Event, claude holt sich das Bild selbst aus der Zwischenablage.
@@ -433,6 +462,19 @@
       refit();
       term.focus();
     }
+  });
+
+  // Theme-Schrift gewechselt: neu vermessen und Spalten/Zeilen anpassen, der Puffer bleibt.
+  $effect(() => {
+    const f = terminal.font;
+    // untrack: a rerun on visibility alone would drop the even cell of snap() on a hidden terminal.
+    untrack(() => {
+      if (!term) return;
+      base.lineHeight = guest ? 1.2 : f.lineHeight;
+      Object.assign(term.options, f, base);
+      snap();
+      refit();
+    });
   });
 
   // App-Theme gewechselt: Farben tauschen und claude den Wechsel melden (CSI ?997;1|2n), es fragt dann per

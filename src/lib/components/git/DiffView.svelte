@@ -132,7 +132,7 @@
     <!-- Karte so breit wie der Platz: Kopf und Hunk-Leiste bleiben stehen, nur die Zeilen scrollen waagerecht -->
     <!-- Abstand per Margin statt Container-Padding, sonst scrollt der Inhalt ueber dem sticky Kopf durch -->
     <div class="bg-background/40 ring-foreground/5 mx-2 mt-2 min-w-0 rounded-xl ring-1 last:mb-2">
-      <div class="bg-card/95 border-border/60 sticky top-0 z-10 flex items-center gap-2 rounded-t-xl border-b px-2.5 py-1.5 font-sans backdrop-blur">
+      <div class="bg-card/95 border-border/60 sticky top-0 z-10 flex items-center gap-2 rounded-t-xl border-b px-2.5 py-1.5 font-sans backdrop-blur max-[560px]:static max-[560px]:flex-wrap">
         <fic.icon class="size-3.5 shrink-0 {fic.tint}" />
         <span class="min-w-0 truncate font-semibold">{file.newPath.slice(dir ? dir.length + 1 : 0)}</span>
         <span class="text-muted-foreground min-w-0 flex-1 truncate text-meta"
@@ -185,7 +185,7 @@
       {#each size(file) > BIG && !opened.has(fi) ? [] : file.hunks as hunk, hi (hi)}
         {@const key = `${fi}:${hi}`}
         {@const sel = new Set(selected[key] ?? [])}
-        <div class="bg-primary/5 text-primary/70 border-primary/10 flex items-center gap-1 border-y px-2.5 py-0.5">
+        <div class="bg-primary/5 text-primary/70 border-primary/10 flex items-center gap-1 border-y px-2.5 py-0.5 max-[560px]:flex-wrap">
           <span class="min-w-0 flex-1 truncate">{hunk.header}</span>
           {#if repo && sel.size}
             <Button variant="ghost" size="2xs" class="font-sans" onclick={() => comment(file, hunk, key, sel)}>
@@ -205,7 +205,7 @@
             </Button>
           {/each}
         </div>
-        <div class="overflow-x-auto"><div class="w-max min-w-full">
+        <div class="overflow-x-auto"><div class="w-max min-w-full text-[length:var(--code-size,var(--text-meta))] leading-[var(--code-lh,1.45)]">
         {#each hunk.lines as line, li (li)}
           {@const change = line.kind === "add" || line.kind === "del"}
           {@const noted = repo && change ? review[repo]?.[noteKey(file, line)] : undefined}
@@ -223,8 +223,8 @@
             }}
             ondblclick={onopen && file.status !== "deleted" ? () => onopen(file.newPath, newLine(hunk, li)) : undefined}
           >
-            <span class="text-muted-foreground/60 w-10 shrink-0 pr-1 text-right select-none">{line.old ?? ""}</span>
-            <span class="text-muted-foreground/60 w-10 shrink-0 pr-1 text-right select-none">{line.new ?? ""}</span>
+            <span class="text-muted-foreground/60 w-10 min-w-[5ch] shrink-0 pr-1 text-right select-none">{line.old ?? ""}</span>
+            <span class="text-muted-foreground/60 w-10 min-w-[5ch] shrink-0 pr-1 text-right select-none">{line.new ?? ""}</span>
             <span
               class="w-4 shrink-0 text-center select-none {line.kind === 'add'
                 ? 'text-success'

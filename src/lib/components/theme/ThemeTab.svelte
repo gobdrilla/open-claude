@@ -111,7 +111,7 @@
   {/if}
 
   <SettingsSection title={t("Farben")}>
-    <SettingRow label={t("Farben anpassen")} description={t("Öffnet den Editor neben der App: jede Farbe einzeln, für Hell und Dunkel. Jede Änderung siehst du sofort in der echten Oberfläche.")}>
+    <SettingRow label={t("Farben anpassen")} description={t("Öffnet den Editor neben der App: jede Farbe einzeln, für Hell und Dunkel, dazu Schrift und Abstände. Jede Änderung siehst du sofort in der echten Oberfläche.")}>
       <Button size="sm" onclick={adjust}><PaletteIcon class="size-3.5" />{t("Anpassen")}</Button>
     </SettingRow>
     <SettingRow label={t("Editor-Farbschema")} description={t("Farben für Code im Editor, unabhängig vom Theme.")}>

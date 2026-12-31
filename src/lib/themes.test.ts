@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { contrast, fit, fromHex, hex, inGamut, over, toGamut } from "./color.ts";
-import { DEFAULTS, PRESETS, TOKENS, blankTheme, derive, gradientCss, origin, parseTheme, terminalColors, themeCss } from "./themes.ts";
+import { CODE_FONTS, DEFAULTS, PRESETS, TOKENS, UI_FONTS, blankTheme, derive, fontName, gradientCss, origin, parseTheme, terminalColors, terminalFont, themeCss, typography } from "./themes.ts";
 
 test("color: hex round trip and WCAG extremes", () => {
   for (const h of ["#7046cf", "#000000", "#ffffff", "#e8be62", "#181b21"]) assert.equal(hex(fromHex(h)!), h);
@@ -202,4 +202,32 @@ test("gradientCss: the three kinds and interpolation spaces", () => {
   assert.match(gradientCss({ kind: "conic", angle: 45, x: 50, y: 50, space: "oklab", stops }, false), /^conic-gradient\(from 45deg at 50% 50%, /);
   // Stops are emitted in position order.
   assert.match(gradientCss({ kind: "linear", angle: 0, x: 0, y: 0, space: "oklab", stops: [...stops].reverse() }), /oklch\(0.5 0.1 30\) 100%\)$/);
+});
+
+test("typography: only checked font names and clamped numbers reach a theme and its CSS", () => {
+  const evil = ['a"; } body{display:none', "a\\b", "x;y", "url(x)", "a\nb", "'", "}", "/*", "x".repeat(65), "", "   ", 5, null, {}];
+  for (const v of evil) assert.equal(fontName(v), undefined, String(v));
+  for (const v of ["Fira Code", "JetBrains Mono NL", "MS ゴシック", "DejaVu_Sans-1.0"]) assert.equal(fontName(` ${v} `), v);
+  const bad = { uiFont: 'a"}', codeFont: "url(x)", codeSize: "20px", lineHeight: NaN, radius: Infinity, density: "1" };
+  assert.deepEqual(typography(bad), {});
+  const plain = themeCss(blankTheme("x", "X"));
+  // Unchecked values put straight into a theme (editor, any other path) do not get into the CSS either.
+  assert.equal(themeCss({ ...blankTheme("x", "X"), ...(bad as object) }), plain);
+  assert.deepEqual(terminalFont({ ...blankTheme("x", "X"), ...(bad as object) }), terminalFont(blankTheme("x", "X")));
+  const th = parseTheme({ version: 2, uiFont: "Arial", codeFont: "Consolas", codeSize: 99, lineHeight: 0, radius: -5, density: 9 })!;
+  assert.deepEqual([th.codeSize, th.lineHeight, th.radius, th.density], [20, 1.2, 0, 1.2]);
+  const s = themeCss(th);
+  assert.ok(s.includes('--font-sans:"Arial", "Segoe UI Variable Text"'));
+  assert.match(s, /:root:root\{[^{}]*--code-size:20px;--code-lh:1.2;--radius:0px;--spacing:0.3rem\}\}$/);
+  assert.equal(terminalFont(th).fontFamily, `"Consolas", ${CODE_FONTS}`);
+});
+
+test("typography: themes without the fields stay as before; export and import keep them", () => {
+  const old = parseTheme({ version: 2, name: "alt" })!;
+  for (const k of ["uiFont", "codeFont", "codeSize", "lineHeight", "radius", "density"]) assert.ok(!(k in old), k);
+  assert.ok(!themeCss(old).includes(":root:root"));
+  const th = parseTheme({ version: 2, codeSize: 16, density: 0.85 })!;
+  assert.deepEqual(parseTheme(JSON.parse(JSON.stringify(th))), th);
+  const app = readFileSync(new URL("../app.css", import.meta.url), "utf8");
+  assert.ok(app.includes(`--font-sans: ${UI_FONTS};`) && app.includes(`--font-mono: ${CODE_FONTS};`));
 });

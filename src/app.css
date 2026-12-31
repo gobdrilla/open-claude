@@ -113,7 +113,8 @@
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* min(): 12px at the default, but square when a theme sets radius 0. */
+  --radius-xl: min(var(--radius) + 4px, var(--radius) * 1.5);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);

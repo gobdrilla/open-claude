@@ -77,6 +77,7 @@ Kriterien überall: nichts abgeschnitten, überlappend oder aus dem Rahmen; einz
 
 **Einstellungen** (Zahnrad)
 - [ ] Dialog mit Navigation links: Allgemein, Themes, Layout, Tastatur, Terminal, Git, Claude, Erweiterungen, Info. Jeden Bereich fotografieren.
+- [ ] Themes › Anpassen › „Schrift und Abstände“: Abstände 85 % und 120 %, Code-Größe 10 und 20, Zeilenhöhe 1,2 und 2; Editor (Zeilennummern, Sticky-Zeilen), Diff und laufendes Terminal folgen sofort; „zurücksetzen“ stellt den Standard her.
 - [ ] Unterdialoge aus den Bereichen öffnen (Git-Konten, Claude-Einstellungen, Claude-Konten, Skill-Profile, Tastenkürzel „Anzeigen“): Sie liegen **über** dem Einstellungsdialog, nicht dahinter.
 - [ ] Erweiterungen: Liste mit Schaltern; „Details“ aufklappen (Version, Quelle, Rechte, Freigaben); Zeilen „Aus Ordner entwickeln“, „Ordner prüfen“ und „Ohne Erweiterungen neu starten“; lange Namen und Pfade brechen um.
 - [ ] Abgesicherter Modus (Neustart-Knopf): Hinweis oben, Schalter gesperrt; danach „Normal neu starten“.
