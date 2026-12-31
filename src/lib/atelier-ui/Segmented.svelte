@@ -1,7 +1,7 @@
 <script lang="ts" generics="T">
   import type XIcon from "@lucide/svelte/icons/x";
 
-  // variant "nav": view switcher (title bar), raised active segment like Button variant="toggle".
+  // variant "nav": view switcher (title bar), raised active segment like Button variant="toggle"; only icons in a very narrow window.
   let {
     value,
     options,
@@ -35,7 +35,7 @@
       aria-pressed={value === v}
       {title}
       {disabled}
-      onclick={() => onchange(v)}>{#if Icon}<Icon class="size-3.5" />{/if}{text}</button
+      onclick={() => onchange(v)}>{#if Icon}<Icon class="size-3.5" />{/if}{#if nav && Icon}<span class="max-[560px]:sr-only">{text}</span>{:else}{text}{/if}</button
     >
   {/each}
 </div>

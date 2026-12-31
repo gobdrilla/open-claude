@@ -246,7 +246,7 @@
           {@const r = selected}
           <div class="space-y-2 px-3 py-2">
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="min-w-0 flex-1 truncate text-body font-semibold">{r.name || r.tag}</h2>
+              <h2 class="min-w-[min(10rem,100%)] flex-1 truncate text-body font-semibold">{r.name || r.tag}</h2>
               <Button size="xs" variant="ghost" onclick={() => forge.openUrl(r.web_url).catch((e) => (error = String(e)))}>
                 <ExternalLinkIcon class="size-3" />{t("Im Browser")}
               </Button>

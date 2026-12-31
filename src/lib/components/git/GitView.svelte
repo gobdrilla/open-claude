@@ -335,7 +335,7 @@
     disabled={!!busy}
   >
     <Icon class="size-3.5" />
-    <span class={iconOnly ? "max-lg:sr-only" : ""}>{label}</span>
+    <span class={iconOnly ? "max-lg:sr-only" : "max-sm:sr-only"}>{label}</span>
   </Button>
 {/snippet}
 
@@ -367,10 +367,11 @@
 <div class="flex h-full min-h-0 flex-col gap-2 p-2 text-ui">
   <div class="bg-card glow ring-foreground/5 rounded-xl shadow-lg ring-1 shadow-black/10 dark:shadow-black/30 flex items-center gap-0.5 px-2 py-1.5">
     {#if status}
-      <!-- min-w-8: when narrow (e.g. theme editor open) only the text truncates, the icon never slides under Fetch. -->
-      <div class="mr-3 flex min-w-8 items-center gap-2.5 overflow-hidden" title={status.upstream ?? t("Kein Upstream")}>
+      <!-- min-w-8: when narrow (e.g. theme editor open) only the text truncates, the icon never slides under Fetch.
+           Below md every pixel goes to the buttons, the account button would leave the window. -->
+      <div class="mr-3 flex min-w-8 items-center gap-2.5 max-md:min-w-0 overflow-hidden" title={status.upstream ?? t("Kein Upstream")}>
         <div
-          class="from-primary to-[var(--primary-2,color-mix(in_oklab,var(--primary)_50%,transparent))] text-primary-foreground shadow-primary/30 grid size-8 shrink-0 place-items-center rounded-lg bg-linear-to-br shadow-md"
+          class="from-primary to-[var(--primary-2,color-mix(in_oklab,var(--primary)_50%,transparent))] text-primary-foreground shadow-primary/30 grid size-8 shrink-0 place-items-center rounded-lg bg-linear-to-br shadow-md max-sm:hidden"
         >
           {#if busy}
             <LoaderCircleIcon class="size-4 animate-spin" />
@@ -390,7 +391,7 @@
             {/each}
           </span>
           <span class="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-            <span class="max-w-40 min-w-0 truncate font-mono text-ui font-semibold">{status.branch ?? `detached ${status.head.slice(0, 7)}`}</span>
+            <span class="min-w-0 truncate font-mono text-ui font-semibold">{status.branch ?? `detached ${status.head.slice(0, 7)}`}</span>
             {#if status.ahead}<span class="bg-primary/15 text-primary rounded-full px-1.5 font-mono text-[10px]">↑{status.ahead}</span>{/if}
             {#if status.behind}<span class="bg-warning/15 text-warning rounded-full px-1.5 font-mono text-[10px]">↓{status.behind}</span>{/if}
             {#if status.upstream && !status.ahead && !status.behind}
@@ -493,8 +494,8 @@
       </DropdownMenu.Root>
     {/if}
     {#if busy}
-      <span class="text-muted-foreground mr-2 flex items-center gap-1.5 text-meta" role="status">
-        <LoaderCircleIcon class="size-3.5 animate-spin" />{t("{action} läuft …", { action: busy })}
+      <span class="text-muted-foreground mr-2 flex shrink-0 items-center gap-1.5 text-meta whitespace-nowrap" role="status">
+        <LoaderCircleIcon class="size-3.5 animate-spin" /><span class="max-sm:sr-only">{t("{action} läuft …", { action: busy })}</span>
       </span>
     {/if}
   </div>

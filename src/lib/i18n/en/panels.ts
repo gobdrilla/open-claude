@@ -339,6 +339,7 @@ export default {
   "Merkt sich diese Liste für das Projekt. Installiert wird nichts.": "Remembers this list for the project. Nothing is installed.",
   Ignorieren: "Ignore",
   Ansehen: "View",
+  "Dieses Projekt empfiehlt eine Erweiterung": "This project recommends an extension",
   "Dieses Projekt empfiehlt {n} Erweiterungen": "This project recommends {n} extensions",
   "Aus Git installieren": "Install from Git",
   "https://, ssh:// oder git@host:pfad, optional Branch, Tag oder SHA. Installiert wird genau der angezeigte Commit.":

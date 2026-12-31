@@ -6,7 +6,10 @@ test("modeOf", () => {
   assert.equal(modeOf(["❯ ", "  ▸▸ auto mode on (shift+tab to cycle)"]), "auto");
   assert.equal(modeOf(["❯ hallo", "  ⏸ plan mode on (shift+tab to cycle)"]), "plan");
   assert.equal(modeOf(["❯ ", "  ? for shortcuts"]), "default");
-  // Dialog offen, keine Eingabezeile: unbekannt statt falsch Manuell
+  assert.equal(modeOf(["❯ ", "  ⏸ manual mode on"]), "default");
+  assert.equal(modeOf(["  Manage MCP servers", "  ❯ brain · connected"]), undefined, "Liste in /mcp");
+  assert.equal(modeOf(["❯ /model", "  Showing detailed transcript · ctrl+o to toggle · ? for shortcuts"]), undefined, "alter Befehl im Verlauf");
+  // Dialog offen: unbekannt statt falsch Manuell
   assert.equal(modeOf(["  Manage MCP servers", "  Esc to close"]), undefined);
 });
 

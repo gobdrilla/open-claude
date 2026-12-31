@@ -63,6 +63,7 @@
   import IdeDiff from "$lib/components/IdeDiff.svelte";
   import { editorDirty } from "$lib/files";
   import FileCodeIcon from "@lucide/svelte/icons/file-code";
+  import RotateCcwIcon from "@lucide/svelte/icons/rotate-ccw";
   import CloneDialog from "$lib/components/git/CloneDialog.svelte";
   import CreateDialog from "$lib/components/git/CreateDialog.svelte";
   import RootDialog from "$lib/components/RootDialog.svelte";
@@ -222,7 +223,7 @@
   let recText = $state("");
   $effect(() => {
     const n = pendingRecs().length;
-    recText = n && !exts.recs.ignored ? t("Dieses Projekt empfiehlt {n} Erweiterungen", { n }) : "";
+    recText = !n || exts.recs.ignored ? "" : n === 1 ? t("Dieses Projekt empfiehlt eine Erweiterung") : t("Dieses Projekt empfiehlt {n} Erweiterungen", { n });
   });
   const view = $derived(editRepo ? "edit" : gitRepo ? "git" : active ? "term" : "list");
   const viewRepo = $derived(editRepo ?? gitRepo ?? activeSession?.repo);
@@ -1398,25 +1399,27 @@
       size="xs"
       class="{lights ? '' : '-ml-1.5'} mr-2 gap-1.5"
       onclick={back}
-      title={t("Zurück zu den Projekten ({mod}+Umschalt+W)", { mod })}><ArrowLeftIcon class="size-3.5" /> {t("Projekte")}</Button
+      aria-label={t("Projekte")}
+      title={t("Zurück zu den Projekten ({mod}+Umschalt+W)", { mod })}><ArrowLeftIcon class="size-3.5" /> <span class={safeMode ? "max-lg:hidden" : "max-sm:hidden"}>{t("Projekte")}</span></Button
     >
+    <!-- Bei wenig Platz kuerzt sich zuerst der Pfad, dann der Branch, zuletzt der Name (shrink-Gewichte; kleinere Abstaende lassen Bruchteile eines Pixels uebrig, das zeigt schon „…“). -->
     <div class="flex min-w-0 items-center gap-2 overflow-hidden" title={viewRepo.path} data-tauri-drag-region>
       {#if groupRepos.length > 1}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props })}
-              <Button {...props} variant="quiet" size="xs" class="min-w-0 gap-1 font-semibold" title={t("Anderes Projekt der Gruppe")}>
+              <Button {...props} variant="quiet" size="xs" class="min-w-0 shrink gap-1 font-semibold" title={t("Anderes Projekt der Gruppe")}>
                 <span class="truncate">{split(viewRepo.rel)[1]}</span>
                 <ChevronDownIcon class="size-3 shrink-0" />
               </Button>
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content align="start" sideOffset={4} class={cn(menuContent, "min-w-48 rounded-lg shadow-lg")}>
+            <DropdownMenu.Content align="start" sideOffset={4} class={cn(menuContent, "max-w-[calc(100vw-1rem)] min-w-48 rounded-lg shadow-lg")}>
               {#each groupRepos as r (r.path)}
                 <DropdownMenu.Item class={cn(menuItem, "py-1.5", r.path === viewRepo.path && "font-semibold")} onSelect={() => r.path !== viewRepo?.path && switchRepo(r)}>
-                  <span class="flex-1 truncate">{split(r.rel)[1]}</span>
-                  {#if r.branch}<span class="text-muted-foreground text-meta font-mono">{r.branch}</span>{/if}
+                  <span class="min-w-0 flex-auto truncate">{split(r.rel)[1]}</span>
+                  {#if r.branch}<span class="text-muted-foreground text-meta min-w-0 shrink-1000000 truncate font-mono">{r.branch}</span>{/if}
                 </DropdownMenu.Item>
               {/each}
             </DropdownMenu.Content>
@@ -1429,16 +1432,16 @@
       {/if}
       {#if split(viewRepo.rel)[0]}
         <span
-          class="text-muted-foreground text-meta hidden truncate font-mono sm:block"
+          class="text-muted-foreground text-meta hidden shrink-1000000000000 truncate font-mono sm:block"
           data-tauri-drag-region
         >
           {split(viewRepo.rel)[0]}
         </span>
       {/if}
       {#if viewRepo.branch}
-        <Badge variant="outline" class="text-muted-foreground text-meta shrink-0 gap-1 font-mono">
-          <GitBranchIcon class="size-3" />
-          {viewRepo.branch}
+        <Badge variant="outline" class="text-muted-foreground text-meta min-w-0 shrink-1000000 gap-1 font-mono" data-tauri-drag-region>
+          <GitBranchIcon class="size-3 shrink-0" />
+          <span class="truncate" title={viewRepo.branch} data-tauri-drag-region>{viewRepo.branch}</span>
         </Badge>
       {/if}
     </div>
@@ -1464,9 +1467,15 @@
     </span>
   {/if}
   {#if safeMode}
-    <span class="text-warning text-meta mr-1 shrink-0 font-semibold">{t("Abgesicherter Modus")}</span>
-    <Button variant="ghost" size="xs" class="mr-1 shrink-0" onclick={() => restarter.run(false)} title={t("Mit Erweiterungen und eigenem Theme neu starten")}
-      >{t("Normal neu starten")}</Button
+    <span class="text-warning text-meta mr-1 shrink-0 font-semibold max-lg:hidden">{t("Abgesicherter Modus")}</span>
+    <Button
+      variant="ghost"
+      size="xs"
+      class="mr-1 shrink-0 max-lg:text-warning"
+      onclick={() => restarter.run(false)}
+      aria-label={t("Normal neu starten")}
+      title={`${t("Abgesicherter Modus")}: ${t("Mit Erweiterungen und eigenem Theme neu starten")}`}
+      ><RotateCcwIcon class="size-3.5 lg:hidden" /><span class="max-lg:hidden">{t("Normal neu starten")}</span></Button
     >
   {/if}
   {#if update}
@@ -1476,8 +1485,9 @@
       class="text-primary mr-1 gap-1.5"
       disabled={updating}
       onclick={() => installUpdate()}
+      aria-label={updating ? t("Aktualisiere…") : `Update ${update.version}`}
       title={t("Update installieren und neu starten") + (update.body ? `\n\n${update.body}` : "")}
-      ><DownloadIcon class="size-3.5" /> {updating ? t("Aktualisiere…") : `Update ${update.version}`}</Button
+      ><DownloadIcon class="size-3.5" /> <span class="max-lg:hidden">{updating ? t("Aktualisiere…") : `Update ${update.version}`}</span></Button
     >
   {/if}
   {#if missing.length}
@@ -1487,9 +1497,10 @@
       class="mr-1 gap-1.5 text-warning"
       disabled={installingDeps}
       onclick={installDeps}
+      aria-label={installingDeps ? t("Installiere…") : t("{list} installieren", { list: missing.map((n) => DEPS[n]).join(" + ") })}
       title={t("Fehlt auf diesem Rechner: {list}. Klick installiert.", { list: missing.map((n) => DEPS[n]).join(", ") })}
       ><DownloadIcon class="size-3.5" />
-      {installingDeps ? t("Installiere…") : t("{list} installieren", { list: missing.map((n) => DEPS[n]).join(" + ") })}</Button
+      <span class="max-lg:hidden">{installingDeps ? t("Installiere…") : t("{list} installieren", { list: missing.map((n) => DEPS[n]).join(" + ") })}</span></Button
     >
   {/if}
   {#if !mac}
