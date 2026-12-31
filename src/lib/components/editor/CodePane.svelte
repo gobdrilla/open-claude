@@ -161,8 +161,10 @@
       );
     return () => {
       flush(repo, path);
-      // Geschlossene/umbenannte Dateien hinterlassen nichts; peek statt editor: nach drop() darf nichts neu entstehen.
-      if (peek(repo)?.files[path]) snapshots.set(key, { state: v.state, scroll: v.dom.isConnected ? v.scrollSnapshot() : (scroll ?? v.scrollSnapshot()) });
+      snapshots.set(key, { state: v.state, scroll: v.dom.isConnected ? v.scrollSnapshot() : (scroll ?? v.scrollSnapshot()) });
+      // Geschlossene/umbenannte Dateien hinterlassen nichts. Erst danach pruefen: im Abbau liefert Svelte noch die alten Werte. peek statt
+      // editor: nach drop() darf nichts neu entstehen.
+      queueMicrotask(() => peek(repo)?.files[path] || snapshots.delete(key));
       untrackView(key);
       v.destroy();
       view = undefined;
