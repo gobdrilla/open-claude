@@ -52,16 +52,17 @@ export function place(tree: Node, width: number, height: number, stored: (key: s
     const rest = n.children[fill];
     const items = n.children.map((c, i) => {
       if (i === fill) return null;
-      const side = x && hasSidebar(c);
+      // Teilt sich die Sidebar den Zweig mit einem Nachbarn daneben, gelten dessen Maße, nicht ihre.
+      const side = x && hasSidebar(c) && least(c, "x") <= 240;
       let key = side ? "git.side" : `size${x ? "" : ".h"}:${panels(c)[0]}`;
       while (used.has(key)) key += "+";
       used.add(key);
-      const min = side ? 160 : x ? 240 : 120;
+      const min = Math.max(side ? 160 : x ? 240 : 120, least(c, n.axis));
       const max = side ? 480 : Infinity;
       const value = stored(key) || (side ? 240 : x ? 320 : 260);
       // Dieselbe Deckelung wie bisher fuer die Sidebar: max(240px, 25%).
       const cap = side ? Math.max(240, total * 0.25) : Math.max(min, total * (x ? 0.5 : 0.6));
-      return { key, side, min, max, value, px: Math.min(value, cap) };
+      return { key, side, min, max, value, px: Math.min(Math.max(value, min), Math.max(cap, min)) };
     });
     const fixed = items.filter((i) => i !== null);
     // Passt es nicht: erst geben die uebrigen Nachbarn nach (main soll 400 px behalten), dann auch die Sidebar.
@@ -96,7 +97,7 @@ export function place(tree: Node, width: number, height: number, stored: (key: s
           shown: item.px,
           min: item.min,
           max: item.max,
-          limit: Math.min(item.max, item.px + free - item.min),
+          limit: Math.max(item.min, Math.min(item.max, item.px + free - need)),
           order: order++,
         });
       if (i > fill) handle(at);

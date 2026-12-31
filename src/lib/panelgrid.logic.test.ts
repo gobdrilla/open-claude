@@ -33,3 +33,12 @@ test("Verschachtelt: jede Trennlinie hat ihren eigenen Schluessel", () => {
   assert.equal(keys.length, 4);
   assert.equal(new Set(keys).size, 4);
 });
+
+test("Verschachtelt: die Sidebar wird neben einem Nachbarn im selben Zweig nicht zerdrueckt", () => {
+  let set = movePanel(standardSet(), "git", "git.releases", "g1", "bottom");
+  set = movePanel(set, "git", "git.history", groups(set.git).find((g) => g.tabs.includes("git.sidebar"))!.id, "right");
+  for (const stored of [none, () => 1, () => 9999]) {
+    const w = (p: string) => place(set.git, 1264, 600, stored).cells.find((c) => c.group.tabs.includes(p))!.w;
+    assert.ok(w("git.sidebar") >= 160 && w("git.history") >= 240 && w("git.changes") >= 240);
+  }
+});
