@@ -83,9 +83,20 @@ export type PaletteCommand = { pluginId: string; plugin: string; id: string; tit
 export const commandList = (): PaletteCommand[] =>
   coded().flatMap((e) => (e.manifest!.contributes.commands ?? []).map((c) => ({ pluginId: e.manifest!.id, plugin: e.manifest!.name, id: c.id, title: c.title })));
 
+/** Projektwerte der Einstellungen (git config) einmal laden, bevor Plugin-Code laeuft: settings.get ist synchron und saehe sie sonst nicht. */
+export function needRepo(project: string | null | undefined): Promise<void> | undefined {
+  if (!project || exts.repo[project]) return;
+  // Ein git-Aufruf je Projekt, auch wenn viele Tabs gleichzeitig laden.
+  let p = loading.get(project);
+  if (!p) loading.set(project, (p = loadRepo(project).finally(() => loading.delete(project))));
+  return p;
+}
+const loading = new Map<string, Promise<void>>();
+
 /** Befehl ausfuehren; aktiviert das Plugin bei Bedarf. Fehler werden gemeldet, nicht geworfen. */
 export async function runCommand(pluginId: string, id: string, project = current.repo): Promise<void> {
   try {
+    await needRepo(project);
     const handler = (await ensureActive(pluginId)).commands.get(id);
     if (!handler) throw new Error(t("Befehl „{id}“ ist nicht angemeldet", { id }));
     await handler({ project: project ?? undefined });
@@ -152,6 +163,7 @@ async function start(e: Entry): Promise<Running> {
         ? BUNDLED[`/src/extensions/${m.id}/${m.main!.replace(/\.js$/, ".ts")}`]()
         : import(/* @vite-ignore */ `${urlOf(e, m.main!)}?n=${++loads}`))) as PluginModule;
       if (typeof mod.activate !== "function") throw new Error(t("{main} exportiert kein activate", { main: m.main! }));
+      await needRepo(current.repo);
       // Waehrend des Ladens ausgeschaltet: Mitgelieferte teilen sich das Modul, das alte activate liefe sonst in den Zustand des neuen.
       if (r.dead) throw new Error(t("abgebrochen"));
       r.mod = mod;
@@ -241,7 +253,7 @@ export async function callTool(full: string, project: string, args: Record<strin
     );
   if (!exts.list.some((e) => e.manifest?.id === pid && isOn(e))) throw off();
   // Projektwerte der Einstellungen wie bei Panels; eine Sitzung ohne Projekt (Home-Ordner) hat keine.
-  if (!exts.repo[project]) await loadRepo(project).catch(() => {});
+  await needRepo(project);
   const r = await ensureActive(pid).catch((e) => Promise.reject(e instanceof Stopped ? off() : e));
   if (r.dead) throw off();
   const handler = r.tools.get(name);
@@ -298,8 +310,7 @@ function mountIn<I extends { project: string }>(
   let undo: (() => void) | undefined;
   let gone = false;
   (async () => {
-    // Projektwerte der Einstellungen (git config) einmal laden, sonst sieht settings.get sie nicht.
-    if (!exts.repo[project]) await loadRepo(project);
+    await needRepo(project);
     const r = await ensureActive(pid);
     const mount = pick(r);
     if (gone || r.dead) return;
@@ -418,6 +429,11 @@ export function initPlugins() {
   initEditorHooks(activateFor);
   hooks.viewerFor = (path) => !!viewerFor(path);
   hooks.commandButton = commandButton;
+  // Haengt git, oeffnet der Editor trotzdem: dann gelten anfangs die globalen Werte.
+  hooks.ready = (repo) => {
+    const p = needRepo(repo);
+    return p && Promise.race([p, new Promise<void>((ok) => setTimeout(ok, 1000))]);
+  };
   watchers.list.add(sync);
   try {
     sync();

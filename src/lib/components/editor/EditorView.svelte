@@ -24,7 +24,7 @@
   import ProblemsPane from "./ProblemsPane.svelte";
   import SearchPane from "./SearchPane.svelte";
   import PluginPane from "./PluginPane.svelte";
-  import { current, panelInfo, runCommand } from "$lib/plugins/host.svelte";
+  import { current, needRepo, panelInfo, runCommand } from "$lib/plugins/host.svelte";
   import { splitPanelKey } from "$lib/plugins/manifest";
   import { problems } from "$lib/plugins/edits";
   import { pluginDiags } from "$lib/plugins/diag.svelte";
@@ -46,20 +46,24 @@
   // Aenderungen von aussen (claude im Terminal) nur verfolgen, solange die Ansicht sichtbar ist.
   $effect(() => watch(repo));
 
-  // onDidChangeActive der Erweiterungen: aktive Datei (oder keine, z. B. Viewer-Tab) hat gewechselt; beim Abbau: kein Editor mehr.
+  // Reihenfolge: beim Abbau erst "kein Editor" melden (Projekt noch gesetzt), beim Aufbau erst das Projekt setzen.
+  $effect(() => () => notifyActive(null));
+
+  // Zielprojekt fuer reveal und Einstellungen der Erweiterungen; vor onDidChangeActive, dessen Listener es schon brauchen.
+  $effect(() => {
+    current.repo = repo;
+    // Auch ein Projekt ohne offene Datei braucht seine Werte.
+    untrack(() => void needRepo(repo));
+    return () => {
+      if (current.repo === repo) current.repo = null;
+    };
+  });
+
+  // onDidChangeActive der Erweiterungen: aktive Datei (oder keine, z. B. Viewer-Tab) hat gewechselt.
   $effect(() => {
     const a = s.active;
     void (a !== null && s.files[a]);
     untrack(() => notifyActive(repo));
-  });
-  $effect(() => () => notifyActive(null));
-
-  // Zielprojekt fuer reveal und Einstellungen der Erweiterungen.
-  $effect(() => {
-    current.repo = repo;
-    return () => {
-      if (current.repo === repo) current.repo = null;
-    };
   });
 
   function info(id: PanelId): TabInfo {

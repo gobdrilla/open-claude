@@ -150,6 +150,8 @@ function toTemplate(s: RepoEditor, back: PanelId[]) {
  */
 async function load(s: RepoEditor, path: string, force = false, read = fs.read(s.repo, path)) {
   const t = await read;
+  const ready = hooks.ready?.(s.repo);
+  if (ready) await ready;
   // Waehrend des Lesens geschlossen: sonst bliebe ein Puffer ohne Tab in files.
   if (store.get(s.repo) !== s || !openPaths(s).includes(path)) return;
   const f = s.files[path];

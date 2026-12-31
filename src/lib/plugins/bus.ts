@@ -5,6 +5,8 @@ import type { ChangeSet } from "@codemirror/state";
 export const hooks: {
   /** Datei erstmals geladen (Dokument offen). */
   open?: (repo: string, path: string) => void;
+  /** Vor dem ersten Puffer eines Projekts: Versprechen, bis der Host bereit ist (Projektwerte), sonst undefined. */
+  ready?: (repo: string) => Promise<void> | undefined;
   /** Vor dem Entfernen des Puffers (Tab zu, Umbenennen, Projekt zu). */
   close?: (repo: string, path: string) => void;
   /** Puffer wurde von der Platte ersetzt (ohne Editor-Transaktion). */
