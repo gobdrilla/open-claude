@@ -262,8 +262,11 @@ export interface PluginModule {
    * Hoechstens 10 s, das Laden des Moduls zaehlt mit; schwere Arbeit (Downloads, Installationen) nicht in activate, sondern danach oder bei Bedarf.
    */
   activate(ctx: Context): void | Promise<void>;
-  /** Gibt eigene Ressourcen frei, die nicht ueber ctx laufen. Laeuft vor dem automatischen Aufraeumen. */
-  deactivate?(): void | Promise<void>;
+  /**
+   * Gibt eigene Ressourcen frei, die nicht ueber ctx laufen. Laeuft vor dem automatischen Aufraeumen. ctx ist der aus activate:
+   * nach schnellem Aus und An kann das Ende der alten Aktivierung erst nach dem Beginn der neuen kommen.
+   */
+  deactivate?(ctx: Context): void | Promise<void>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

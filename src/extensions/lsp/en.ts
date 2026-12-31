@@ -1,0 +1,15 @@
+export const en: Record<string, string> = {
+  "{command} nicht gefunden. Installieren: {hint}": "{command} not found. Install: {hint}",
+  "{command} nach der Installation nicht gefunden. Von Hand: {hint}": "{command} not found after installation. Manually: {hint}",
+  "Installation von {name} fehlgeschlagen ({hint}):\n{reason}": "Installing {name} failed ({hint}):\n{reason}",
+  "Zeitüberschreitung nach 5 Minuten": "Timed out after 5 minutes",
+  "keine Fehlerausgabe": "no error output",
+  "Kein Datenordner für die Erweiterung": "No data folder for the extension",
+  "Xcode Command Line Tools, LLVM oder Paketmanager (clangd)": "Xcode Command Line Tools, LLVM or package manager (clangd)",
+  "Xcode bzw. Swift-Toolchain": "Xcode or Swift toolchain",
+  "{command} beendet (Code {code}). {tail}\nPrüfen/Installieren: {hint}": "{command} exited (code {code}). {tail}\nCheck/install: {hint}",
+  "{command} antwortet nicht (nach {s} s beendet).": "{command} does not respond (stopped after {s} s).",
+  "Language-Server sind in diesem Projekt schon erlaubt.": "Language servers are already allowed in this project.",
+  "Kein Language-Server für die Dateien dieses Projekts.": "No language server for the files of this project.",
+  "In diesem Projekt läuft kein Language-Server.": "No language server is running in this project.",
+};

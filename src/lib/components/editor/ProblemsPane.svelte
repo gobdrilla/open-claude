@@ -11,7 +11,7 @@
   import { mentionLines } from "$lib/ide.svelte";
   import LoaderIcon from "@lucide/svelte/icons/loader-circle";
   import { lsp, scanProject } from "$lib/lsp.svelte";
-  import { problems, SCAN_MAX } from "$lib/lsp.logic";
+  import { core, problems, SCAN_MAX } from "$lib/lsp.logic";
   import { t } from "$lib/i18n";
   import { mergeDiags } from "$lib/plugins/edits";
   import { pluginDiags, projectChecks, runProjectCheck } from "$lib/plugins/diag.svelte";
@@ -55,7 +55,7 @@
   {/if}
 {/each}
 
-{#if !editor(repo).lsp && !list.length}
+{#if !core.off() && !editor(repo).lsp && !list.length}
   <!-- Einziger Rueckweg nach "Nicht fuer dieses Projekt" im Datei-Banner. -->
   <Empty icon={CircleAlertIcon}>
     {t("Language-Server sind aus. Sie führen Projektcode aus.")}

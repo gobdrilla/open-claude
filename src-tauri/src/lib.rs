@@ -1016,6 +1016,11 @@ pub fn run() {
         ])
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("nav-guard")
+                // Plugins starten vor den Fenstern: die Seite kann die Erweiterungen noch nicht abfragen.
+                .setup(|app, _| {
+                    plugins::adopt_bundled(app);
+                    Ok(())
+                })
                 // Laeuft vor den Skripten der Seite (app.html): abgesicherter Modus schon beim ersten Bild.
                 .js_init_script(format!("window.__ATELIER_SAFE__ = {};", safemode::on()))
                 .on_navigation(|w, url| {

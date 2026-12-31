@@ -31,12 +31,14 @@ for (const f of files(src)) {
 // Mitgelieferte Plugins (src/extensions/<id>/) kennen nur die Plugin-API (src/lib/plugins/atelier-editor.d.ts), nie App-Module:
 // sonst liefen sie nicht als fertiges Modul aus einem fremden Ordner. Typ-Importe der API und relative Importe im Plugin sind erlaubt.
 const bundled = join(src, "extensions");
+const HOST = /^(@codemirror|@lezer|@tauri-apps)\/|^(codemirror|svelte)(\/|$)/;
 for (const f of files(bundled)) {
   if (f.endsWith(".test.ts")) continue;
   const own = join(bundled, relative(bundled, f).split(sep)[0]);
   // Ueber den ganzen Text: mehrzeilige Importe. `import type` faellt beim Bauen weg.
   for (const m of readFileSync(f, "utf8").matchAll(/\b(?:(?:import|export)\s+(?!type\b)(?:[^"';]*?\bfrom\s*)?|import\s*\(\s*)["']([^"']+)["']/g))
-    if (/^\$(lib|app)\b/.test(m[1]) || (m[1].startsWith(".") && !join(dirname(f), m[1]).startsWith(own + sep))) bad.push(`${relative(root, f)}  mitgeliefertes Plugin importiert App-Code (${m[1]})`);
+    if (HOST.test(m[1])) bad.push(`${relative(root, f)}  mitgeliefertes Plugin buendelt ${m[1]} (zweite Instanz bzw. an der API vorbei): aus ctx nehmen, nur import type`);
+    else if (/^\$(lib|app)\b/.test(m[1]) || (m[1].startsWith(".") && !join(dirname(f), m[1]).startsWith(own + sep))) bad.push(`${relative(root, f)}  mitgeliefertes Plugin importiert App-Code (${m[1]})`);
 }
 
 if (bad.length) {

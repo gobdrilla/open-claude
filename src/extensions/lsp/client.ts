@@ -1,0 +1,278 @@
+// Ein LSP-Client und ein Prozess je (Projekt, Server), gestartet bei Bedarf. Schnittstelle fuer den Rest der Erweiterung:
+//
+//   request(project, path)      Client fuer die Datei, startet den Server bei Bedarf; gleichzeitige Aufrufe teilen sich einen Start.
+//                               Der erste im Projekt oeffnet die Freigabefrage, darum nur aus einem sichtbaren Editor aufrufen; wer
+//                               nicht fragen darf (Claudes Werkzeug), prueft vorher ctx.process.access(). null: kein Server fuer die
+//                               Endung, abgelehnt (still), gescheitert oder abgestuerzt (kein stiller Neustart, erst retry).
+//   stateOf(project, server)    Stand, siehe State; undefined: nie gestartet oder zu Ende, ohne dass es jemanden kuemmert.
+//   onState(listener)           Jede Aenderung davon. Bei "running" neu request() aufrufen und anbinden, sonst den alten Client
+//                               abwerfen; "failed" traegt den Text fuer die Fehlerleiste. Bis clear(), also je Aktivierung neu anmelden.
+//   retry(project, server)      "Erneut versuchen" der Fehlerleiste, startet auch einen laufenden Server neu.
+//   serverFor(path)             (servers.ts) Schluessel des Servers und languageId fuer client.plugin().
+//
+// Was der Client braucht (Workspace, Extensions, notificationHandlers, Server-Anfragen), gehoert nach connect().
+import type { RpcProcess } from "../../lib/plugins/atelier-editor";
+import { LSPClient, type Transport } from "./cm.ts";
+import { ctx } from "./host.ts";
+import { t } from "./i18n.ts";
+import { hint, initOptions, launch, Missing, resetServers, serverFor, SERVERS, SETTINGS } from "./servers.ts";
+import { fileUri } from "./uri.ts";
+
+/** denied: im Projekt abgelehnt, nichts anzeigen. failed: Startfehler oder Absturz, bleibt bis retry oder bis im Projekt kein Dokument mehr offen ist. */
+export type State = { phase: "starting" | "installing" | "running" | "denied" } | { phase: "failed"; error: string };
+type Conn = { project: string; server: string; job: Promise<LSPClient | null>; client?: LSPClient; proc?: RpcProcess };
+
+const conns = new Map<string, Conn>();
+const states = new Map<string, State>();
+const listeners = new Set<(project: string, server: string, state?: State) => void>();
+/** Server, die ein neuer Versuch schon repariert hat: ein zweites Mal hilft es nicht. */
+const repaired = new Set<string>();
+
+const k = (project: string, server: string) => `${project}\n${server}`;
+const message = (e: unknown) => (typeof e === "object" && e && "message" in e ? String(e.message) : String(e));
+
+export const stateOf = (project: string, server: string): State | undefined => states.get(k(project, server));
+
+export function onState(listener: (project: string, server: string, state?: State) => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+function set(project: string, server: string, state?: State) {
+  const id = k(project, server);
+  // Denselben Stand nicht noch einmal melden: ein Zuhoerer, der auf "denied" neu anfragt, liefe sonst im Kreis.
+  if (states.get(id)?.phase === state?.phase) return;
+  if (state) states.set(id, state);
+  else states.delete(id);
+  for (const l of [...listeners])
+    try {
+      l(project, server, state);
+    } catch (e) {
+      console.error("[lsp]", e);
+    }
+}
+
+export async function request(project: string, path: string): Promise<LSPClient | null> {
+  const hit = serverFor(path);
+  return hit ? open(project, hit.server) : null;
+}
+
+/** after: Ende des Vorgaengers, damit nie zwei Prozesse desselben Servers laufen. */
+function open(project: string, server: string, ask = false, after?: Promise<unknown>): Promise<LSPClient | null> {
+  const id = k(project, server);
+  let conn = conns.get(id);
+  if (!conn) {
+    // Erst eintragen, dann starten: run() prueft daran, ob es noch gemeint ist.
+    conn = { project, server, job: Promise.resolve(null) };
+    conns.set(id, conn);
+    conn.job = run(conn, ask, after);
+  }
+  return conn.job;
+}
+
+const live = (conn: Conn) => conns.get(k(conn.project, conn.server)) === conn;
+
+async function run(conn: Conn, ask: boolean, after?: Promise<unknown>): Promise<LSPClient | null> {
+  const { project, server } = conn;
+  // Der eigene ctx: nach dem Ausschalten wirft er, statt fuer die naechste Aktivierung einen zweiten Prozess zu starten.
+  const c = ctx;
+  const mine = () => live(conn);
+  const denied = () => c.process.access({ project }).then((a) => a === "denied");
+  const refuse = () => {
+    // Nicht merken: beim naechsten Mal kann die Freigabe zurueckgesetzt oder erteilt sein.
+    conns.delete(k(project, server));
+    set(project, server, { phase: "denied" });
+    return null;
+  };
+  try {
+    await after;
+    if (!ask && (await denied())) return mine() ? refuse() : null;
+    if (!mine()) return null;
+    set(project, server, { phase: "starting" });
+    for (let repair = false; ; repair = true) {
+      const oninstall = (on: boolean) => void (mine() && set(project, server, { phase: on ? "installing" : "starting" }));
+      const { proc, repairable } = await launch(c, project, server, { ask, repair, live: mine, oninstall });
+      if (!mine()) return proc.dispose(), null;
+      if (repair) repaired.add(server);
+      try {
+        const client = await connect(conn, proc, c.plugin.dataDir);
+        if (!mine()) return null;
+        set(project, server, { phase: "running" });
+        return client;
+      } catch (e) {
+        if (repair || !repairable || repaired.has(server) || !mine()) throw e;
+      }
+    }
+  } catch (e) {
+    if (!mine()) return null;
+    if (!(e instanceof Missing) && (await denied().catch(() => false))) return mine() ? refuse() : null;
+    // Waehrend des Starts geschlossen: das Projekt oder sein letztes Dokument.
+    if (!isOpen(project)) drop(project);
+    else if (!mine()) return null;
+    else if (!hasDocs(project)) forget(conn);
+    else set(project, server, { phase: "failed", error: message(e) });
+    return null;
+  }
+}
+
+// lsp-client meldet Pull-Diagnostics an (textDocument.diagnostic), fragt aber nie: rust-analyzer & Co. schicken
+// dann keine Diagnostics beim Tippen. Gilt fuer @codemirror/lsp-client 6.3.0, bei Updates pruefen.
+const INIT = /^\{"jsonrpc":"2\.0","id":\d+,"method":"initialize",/;
+/** Frist je Anfrage: erste Antworten grosser Server (rust-analyzer beim Indexieren) dauern. */
+const TIMEOUT_MS = 15_000;
+
+/** initialize/initialized ueber proc; wirft, wenn der Server vorher endet, ablehnt oder nicht antwortet (dann ist er beendet). */
+async function connect(conn: Conn, proc: RpcProcess, dataDir: string): Promise<LSPClient> {
+  const { project, server } = conn;
+  const { command } = SERVERS[server];
+  conn.proc = proc;
+  const handlers = new Set<(m: string) => void>();
+  const transport: Transport = {
+    send(m) {
+      if (INIT.test(m)) {
+        const msg = JSON.parse(m);
+        delete msg.params?.capabilities?.textDocument?.diagnostic;
+        m = JSON.stringify(msg);
+      }
+      proc.send(m);
+    },
+    subscribe: (h) => void handlers.add(h),
+    unsubscribe: (h) => void handlers.delete(h),
+  };
+  proc.onMessage((m) => {
+    for (const h of handlers) h(m);
+  });
+  // Letzte Zeilen von stderr fuer die Meldung, falls der Server abstuerzt.
+  const tail: string[] = [];
+  proc.onStderr((s) => {
+    tail.push(...s.trimEnd().split("\n").map((l) => l.slice(0, 2000)));
+    tail.splice(0, tail.length - 20);
+  });
+  const ended = proc.exited.then((code) => new Error(t("{command} beendet (Code {code}). {tail}\nPrüfen/Installieren: {hint}", { command, code: code ?? "–", tail: tail.join("\n"), hint: hint(SERVERS[server]) })));
+  const client = new LSPClient({ rootUri: fileUri(project, ""), timeout: TIMEOUT_MS, initializationOptions: initOptions(server, dataDir) });
+  client.connect(transport);
+  try {
+    await Promise.race([client.initializing, ended.then((e) => Promise.reject(e))]);
+  } catch (e) {
+    client.disconnect();
+    proc.dispose();
+    // Erst nach dem Ende weiter: eine Reparatur ersetzt Dateien, die der Prozess unter Windows sperrt.
+    await proc.exited;
+    if (message(e) === "Request timed out") throw new Error(t("{command} antwortet nicht (nach {s} s beendet).", { command, s: TIMEOUT_MS / 1000 }));
+    // Der Server lehnt initialize ab: Antwort { code, message }, kein Error.
+    throw e instanceof Error ? e : new Error(`${command}: ${message(e)}`);
+  }
+  conn.client = client;
+  const settings = SETTINGS[server];
+  if (settings) client.notification("workspace/didChangeConfiguration", { settings });
+  void ended.then((e) => crashed(conn, e));
+  return client;
+}
+
+/** Der Server ist von selbst zu Ende (beendet ihn die Erweiterung, ist conn schon ausgetragen): kein stiller Neustart. */
+function crashed(conn: Conn, e: Error) {
+  if (!live(conn)) return;
+  const { project, server } = conn;
+  conn.client?.disconnect();
+  conn.client = undefined;
+  conn.job = Promise.resolve(null);
+  if (hasDocs(project)) return set(project, server, { phase: "failed", error: e.message });
+  // Kein Dokument mehr offen (meist ist das Projekt zu, Rust beendet dann seine Prozesse): beim naechsten Bedarf frisch.
+  forget(conn);
+}
+
+const hasDocs = (project: string) => ctx.editor.documents().some((d) => d.project === project);
+
+function forget({ project, server }: Conn) {
+  conns.delete(k(project, server));
+  set(project, server);
+}
+
+export function retry(project: string, server: string): Promise<LSPClient | null> {
+  const id = k(project, server);
+  const old = conns.get(id);
+  const phase = states.get(id)?.phase;
+  // Schon dabei: ein zweiter Start neben dem laufenden waere ein zweiter Prozess.
+  if (old && phase !== "running" && phase !== "failed") return old.job;
+  old?.client?.disconnect();
+  old?.proc?.dispose();
+  return renew(project, server, false, old?.proc?.exited);
+}
+
+/** Neuer Start statt des bisherigen, sofort als "starting" gemeldet: sonst gaelte der alte Stand, bis der Vorgaenger beendet ist. */
+function renew(project: string, server: string, ask: boolean, after?: Promise<unknown>) {
+  conns.delete(k(project, server));
+  const job = open(project, server, ask, after);
+  set(project, server, { phase: "starting" });
+  return job;
+}
+
+/** Hat das Projekt noch einen Editor? storage nimmt nur solche an (InProject). */
+function isOpen(project: string): boolean {
+  try {
+    ctx.storage.project({ project });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function closed(project: string) {
+  if (!isOpen(project)) return drop(project);
+  // Kein Dokument mehr: Gescheitertes vergessen, sonst ueberlebte es Schliessen und Oeffnen des Projekts.
+  if (!hasDocs(project)) for (const c of [...conns.values()]) if (c.project === project && stateOf(project, c.server)?.phase === "failed") forget(c);
+}
+
+/** Projekt geschlossen: alles darin vergessen und beenden. */
+function drop(project: string) {
+  for (const [id, conn] of conns) {
+    if (conn.project !== project) continue;
+    conns.delete(id);
+    conn.client?.disconnect();
+    conn.proc?.dispose();
+  }
+  for (const id of [...states.keys()]) if (id.startsWith(k(project, ""))) set(project, id.slice(project.length + 1));
+}
+
+/** Befehl "erlauben": fragt auch nach einer Ablehnung neu und startet die Server der offenen Dateien. */
+async function allow(project?: string) {
+  if (!project) return;
+  const c = ctx;
+  if ((await c.process.access({ project })) === "granted") return c.ui.notify(t("Language-Server sind in diesem Projekt schon erlaubt."));
+  const keys = (paths: string[]) => [...new Set(paths.flatMap((p) => serverFor(p)?.server ?? []))];
+  let servers = keys(c.editor.documents().filter((d) => d.project === project).map((d) => d.path));
+  // Ohne passendes Dokument einen aus dem Projekt: die Frage haengt an einem Programm.
+  if (!servers.length) servers = keys(await c.fs.files({ project })).slice(0, 1);
+  if (!servers.length) return c.ui.notify(t("Kein Language-Server für die Dateien dieses Projekts."));
+  // Nacheinander, bis die Freigabe da ist: sonst fragte nach einem Nein der naechste gleich noch einmal.
+  for (const server of servers) {
+    const granted = (await c.process.access({ project })) === "granted";
+    // Vorher gescheitert (Programm fehlte): der Klick zaehlt als neuer Versuch.
+    const job = (stateOf(project, server)?.phase === "failed" ? renew : open)(project, server, !granted);
+    if (!granted) await job;
+    if (stateOf(project, server)?.phase === "denied") return;
+  }
+}
+
+export function start() {
+  clear();
+  ctx.commands.register("allow", (call) => allow(call.project));
+  ctx.commands.register("restart", ({ project }) => {
+    const mine = [...conns.values()].filter((c) => c.project === project);
+    if (!mine.length) ctx.ui.notify(t("In diesem Projekt läuft kein Language-Server."));
+    for (const c of mine) void retry(c.project, c.server);
+  });
+  // Beim Schliessen des Projekts gehen erst alle Dokumente zu, dann der Editor: danach nachsehen.
+  ctx.editor.onDidClose((d) => queueMicrotask(() => closed(d.project)));
+}
+
+/** Erweiterung aus: Modulzustand leeren, die Prozesse beendet danach die App (Disposables von ctx.process). */
+export function clear() {
+  const old = [...conns.values()];
+  conns.clear();
+  states.clear();
+  listeners.clear();
+  repaired.clear();
+  resetServers();
+  for (const c of old) c.client?.disconnect();
+}

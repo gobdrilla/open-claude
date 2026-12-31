@@ -37,7 +37,11 @@ const BY_EXT: Record<string, [string, string]> = {
   yml: ["yaml", "yaml"],
 };
 
+/** Bis Schritt 6.8: true, solange statt dieses Clients die Erweiterung "lsp" zustaendig ist (lsp.svelte.ts setzt die Abfrage). */
+export const core = { off: () => false };
+
 export function serverFor(path: string): { server: string; languageId: string } | null {
+  if (core.off()) return null;
   const dot = path.lastIndexOf(".");
   const hit = dot > path.lastIndexOf("/") ? BY_EXT[path.slice(dot + 1).toLowerCase()] : undefined;
   return hit ? { server: hit[0], languageId: hit[1] } : null;

@@ -134,10 +134,14 @@ const translated = (m: Manifest): Manifest => ({
   ...m,
   name: t(m.name),
   description: m.description && t(m.description),
-  contributes: { ...m.contributes, settings: m.contributes.settings.map((s) => ({ ...s, title: t(s.title), description: s.description && t(s.description) })) },
+  contributes: {
+    ...m.contributes,
+    commands: m.contributes.commands?.map((c) => ({ ...c, title: t(c.title) })),
+    settings: m.contributes.settings.map((s) => ({ ...s, title: t(s.title), description: s.description && t(s.description) })),
+  },
 });
 
-const OFF_BY_DEFAULT = new Set(["extras"]);
+const OFF_BY_DEFAULT = new Set(["extras", "lsp"]);
 /** Built-ins default to on (Jira stays inert without a URL) unless listed above; user extensions are off until switched on. */
 // Abgesichert ist keine an; die gespeicherten Schalter bleiben.
 export const isOn = (e: Entry) => !safeMode && !!e.manifest && !e.error && (exts.enabled[e.manifest.id] ?? (e.source === "builtin" && !OFF_BY_DEFAULT.has(e.manifest.id)));

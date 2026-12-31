@@ -42,6 +42,7 @@ type Running = {
   /** teardown lief schon. */
   torn?: boolean;
   mod?: PluginModule;
+  ctx?: Context;
   disposables: Disposable[];
   commands: Map<string, (call: { project?: string }) => unknown>;
   panels: Map<string, Mount>;
@@ -152,8 +153,10 @@ async function start(e: Entry): Promise<Running> {
         ? BUNDLED[`/src/extensions/${m.id}/${m.main!.replace(/\.js$/, ".ts")}`]()
         : import(/* @vite-ignore */ `${urlOf(e, m.main!)}?n=${++loads}`))) as PluginModule;
       if (typeof mod.activate !== "function") throw new Error(t("{main} exportiert kein activate", { main: m.main! }));
+      // Waehrend des Ladens ausgeschaltet: Mitgelieferte teilen sich das Modul, das alte activate liefe sonst in den Zustand des neuen.
+      if (r.dead) throw new Error(t("abgebrochen"));
       r.mod = mod;
-      await mod.activate(makeCtx(r, e));
+      await mod.activate((r.ctx = makeCtx(r, e)));
     })();
     // Haengt activate, bleibt die App bedienbar: nach der Frist gilt es als gescheitert (ein spaeter Abschluss aendert nichts mehr).
     const limit = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error(t("activate antwortet nicht (nach {s} s abgebrochen)", { s: ACTIVATE_MS / 1000 }))), ACTIVATE_MS)));
@@ -191,7 +194,7 @@ async function teardown(r: Running) {
     }
   };
   // Haengt deactivate, bleibt das Plugin nicht ewig halb an.
-  if (r.mod) await safe(() => Promise.race([r.mod!.deactivate?.(), new Promise((ok) => setTimeout(ok, 3000))]));
+  if (r.mod) await safe(() => Promise.race([r.mod!.deactivate?.(r.ctx!), new Promise((ok) => setTimeout(ok, 3000))]));
   for (const d of r.disposables.splice(0).reverse()) await safe(() => d.dispose());
   for (const c of [...r.mounts]) await safe(c);
   r.mounts.clear();

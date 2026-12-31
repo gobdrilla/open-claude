@@ -2,7 +2,7 @@
 //! Rust listet, installiert (Ordner kopieren) und entfernt sie und liefert ihre Dateien ueber das Schema `plugin://<id>/<version>/<pfad>`.
 //! Parsen und Pruefen der Manifest-Felder macht das Frontend (src/lib/plugins/manifest.ts); hier nur, was die Ablage sicher macht.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
@@ -10,6 +10,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::http::{header, HeaderValue, Method, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, Runtime, State};
+use tauri_plugin_store::StoreExt;
 
 use crate::files::{contained, rename_retry, within};
 use crate::git::{blocking, device};
@@ -123,10 +124,102 @@ pub(crate) fn data_dir(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
 const BUNDLED: &[(&str, &str)] = &[
     ("extras", include_str!("../../src/extensions/extras/manifest.json")),
     ("jira", include_str!("../../src/extensions/jira/manifest.json")),
+    ("lsp", include_str!("../../src/extensions/lsp/manifest.json")),
 ];
 
 pub(crate) fn bundled(id: &str) -> Option<&'static str> {
     BUNDLED.iter().find(|(b, _)| *b == id).map(|(_, m)| *m)
+}
+
+/// Je mitgelieferter id der Stempel des fremden Ordners, der zuletzt abgeloest wurde (leer: keiner oder ohne Stempel).
+const ADOPTED: &str = "plugins-bundled.json";
+/// Hierhin wandern abgeloeste Ordner: `<id>-<ms>/plugin` und `/data`.
+const REPLACED: &str = "plugins-replaced";
+
+/// Eine frueher installierte Erweiterung kann die id einer inzwischen mitgelieferten tragen: diese erbt weder Freigaben, Schalter,
+/// Einstellungen noch Daten. Laeuft vor dem ersten Fenster. Fehler stehen im Protokoll, der naechste Start versucht es wieder.
+pub fn adopt_bundled(app: &AppHandle) {
+    let Ok(base) = app.path().app_data_dir() else { return };
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let old = crate::extensions::ids(app);
+    for (id, _) in BUNDLED {
+        // Jira wird laenger mitgeliefert, als es Erweiterungen zum Installieren gibt: Freigaben, Schalter und Daten sind seine eigenen.
+        let fresh = *id != "jira";
+        // v1-Ordner (extensions/) haben nur Schalter und Einstellungen.
+        let v1 = fresh && old.iter().any(|o| o == id);
+        let r = adopt(&base, id, ms, fresh, v1, &|| forget_settings(app, id), &|| {
+            crate::plugin_proc::forget(app, id);
+            let (projects, denied) = crate::plugin_proc::projects(app, id);
+            if !projects.is_empty() || !denied.is_empty() || !crate::plugin_mcp::granted_tools(app, id).is_empty() {
+                return Err(tr!("Freigaben nicht gelöscht", "Permissions not deleted"));
+            }
+            // Eine kaputte Lockdatei gilt als leer, sie haelt den Rest nicht auf.
+            if let Err(e) = crate::plugin_git::lock_set(app, id, None) {
+                crate::plugin_proc::log(app, id, "lock-error", "", &e);
+            }
+            Ok(())
+        });
+        match r {
+            Ok(None) => {}
+            Ok(Some(to)) => crate::plugin_proc::log(app, id, "replaced", "", &to.to_string_lossy()),
+            Err(e) => crate::plugin_proc::log(app, id, "replace-error", "", &e),
+        }
+    }
+}
+
+/// Schalter und globale Einstellungen einer id aus dem Speicher der Seite nehmen.
+fn forget_settings(app: &AppHandle, id: &str) -> Result<(), String> {
+    let store = app.store("settings.json").map_err(|e| e.to_string())?;
+    let Some(mut v) = store.get("extensions") else { return Ok(()) };
+    let mut had = false;
+    for key in ["enabled", "settings"] {
+        had |= v.get_mut(key).and_then(|m| m.as_object_mut()?.remove(id)).is_some();
+    }
+    if had {
+        store.set("extensions", v);
+        store.save().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Kern von adopt_bundled fuer eine id; liefert, wohin ein fremder Ordner gewandert ist. `fresh`: Rechte und Daten sind fremd, solange der
+/// Ordner nicht schon abgeloest wurde. Der Ordner wandert zuletzt: bricht es vorher ab, faengt der naechste Start von vorn an; bleibt nur er
+/// liegen, ist der Rest vermerkt und gehoert ab dann der mitgelieferten.
+fn adopt(base: &Path, id: &str, ms: u128, fresh: bool, v1: bool, settings: &dyn Fn() -> Result<(), String>, grants: &dyn Fn() -> Result<(), String>) -> Result<Option<PathBuf>, String> {
+    // Auch eine Verknuepfung ohne Ziel zaehlt; umbenannt wird immer sie selbst.
+    let there = |p: &Path| p.symlink_metadata().is_ok();
+    let (dir, data, f) = (base.join("plugins").join(id), base.join("plugin-data").join(id), base.join(ADOPTED));
+    let mut seen: BTreeMap<String, String> = crate::plugin_proc::load(&f);
+    let known = seen.get(id).cloned();
+    let stamp = there(&dir).then(|| std::fs::read_to_string(dir.join(STAMP)).unwrap_or_default());
+    let foreign = fresh && stamp.as_ref().is_some_and(|s| known.as_ref().is_none_or(|k| !s.is_empty() && k != s));
+    let aside = base.join(REPLACED).join(format!("{id}-{ms}"));
+    let go = |from: &Path, name: &str| {
+        std::fs::create_dir_all(&aside).and_then(|()| rename_retry(from, aside.join(name))).map_err(|e| {
+            // Nur wenn leer.
+            let _ = std::fs::remove_dir(&aside);
+            format!("{}: {e}", from.display())
+        })
+    };
+    if foreign {
+        grants()?;
+    }
+    if foreign || (v1 && known.is_none()) {
+        settings()?;
+    }
+    if foreign && there(&data) {
+        go(&data, "data")?;
+    }
+    if foreign || known.is_none() {
+        seen.insert(id.into(), stamp.clone().unwrap_or_default());
+        std::fs::create_dir_all(base).map_err(|e| e.to_string())?;
+        crate::plugin_proc::save(&f, &seen)?;
+    }
+    if stamp.is_none() {
+        return Ok(None);
+    }
+    go(&dir, "plugin")?;
+    Ok(Some(aside))
 }
 
 /// Manifest eines mitgelieferten oder installierten Plugins (id schon geprueft), fuer Rechte, die Rust nicht aus JS glauben darf.
@@ -658,6 +751,67 @@ mod tests {
         assert_eq!(origin_of("vsix:a.b@1.0.0"), origin_of("vsix:a.b@2.0.0"));
         assert_ne!(origin_of("vsix:a.b@1.0.0"), origin_of("vsix:c.b@1.0.0"));
         assert_eq!(origin_of("git:ssh://a@host"), "git:ssh://a@host");
+    }
+
+    #[test]
+    fn fremder_ordner_mit_mitgelieferter_id() {
+        use std::cell::Cell;
+        let t = crate::test_util::Tmp::new("plugins-adopt");
+        let (dir, data) = (t.join("plugins").join("lsp"), t.join("plugin-data").join("lsp"));
+        let (sets, grants, fail) = (Cell::new(0), Cell::new(0), Cell::new(false));
+        let run = |ms, v1| {
+            let g = || if fail.get() { Err("x".to_string()) } else { grants.set(grants.get() + 1); Ok(()) };
+            adopt(&t, "lsp", ms, true, v1, &|| { sets.set(sets.get() + 1); Ok(()) }, &g)
+        };
+        let put = |stamp: &str| {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::create_dir_all(&data).unwrap();
+            std::fs::write(dir.join(STAMP), stamp).unwrap();
+            std::fs::write(data.join("x"), stamp).unwrap();
+        };
+        // Scheitern die Freigaben, bleibt alles liegen und der naechste Start holt es nach.
+        put("1");
+        fail.set(true);
+        assert!(run(1, false).is_err());
+        assert!(dir.is_dir() && data.is_dir());
+        fail.set(false);
+        let to = run(2, false).unwrap().unwrap();
+        assert!(!dir.exists() && !data.exists() && to.join("plugin").join(STAMP).is_file() && to.join("data/x").is_file());
+        assert_eq!((grants.get(), sets.get()), (1, 1));
+        // Ohne fremden Ordner, auch neben einem v1-Ordner: nichts mehr anfassen.
+        std::fs::create_dir_all(&data).unwrap();
+        assert_eq!(run(3, true), Ok(None));
+        // Derselbe Ordner wieder da (liess sich nicht verschieben) oder von Hand angelegt: nur er wandert.
+        for stamp in ["1", ""] {
+            put(stamp);
+            assert!(run(if stamp.is_empty() { 4 } else { 5 }, false).unwrap().is_some());
+            assert!(!dir.exists() && data.is_dir());
+        }
+        assert_eq!((grants.get(), sets.get()), (1, 1));
+        // Von einer aelteren App-Version neu installiert: wieder fremd.
+        put("2");
+        assert!(run(6, false).unwrap().is_some());
+        assert!(!data.exists());
+        assert_eq!((grants.get(), sets.get()), (2, 2));
+        // Verknuepfungen: sie selbst wandern, das Ziel bleibt.
+        let target = t.join("ziel");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join(STAMP), "3").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &dir).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&dir, &target]).output().unwrap().status.success());
+        let to = run(7, false).unwrap().unwrap();
+        assert!(!dir.exists() && target.join(STAMP).is_file());
+        assert!(to.join("plugin").read_link().is_ok());
+        // Nur ein v1-Ordner beim ersten Start: Schalter und Einstellungen weg, Freigaben bleiben.
+        std::fs::remove_file(t.join(ADOPTED)).unwrap();
+        assert_eq!(run(8, true), Ok(None));
+        assert_eq!((grants.get(), sets.get()), (3, 4));
+        // Schon immer mitgeliefert: nur der Ordner wandert.
+        put("4");
+        assert!(adopt(&t, "lsp", 9, false, false, &|| panic!(), &|| panic!()).unwrap().is_some());
+        assert!(!dir.exists() && data.is_dir());
     }
 
     fn tmp(name: &str) -> crate::test_util::Tmp {

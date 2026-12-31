@@ -1,0 +1,23 @@
+{
+  "$schema": "../manifest.schema.json",
+  "manifestVersion": 2,
+  "id": "lsp",
+  "name": "Language-Server",
+  "version": "1.0.0",
+  "description": "Fehler, Vervollständigung und Sprünge über Language-Server. Sie führen Projektcode aus, darum fragt die App einmal je Projekt.",
+  "engines": { "atelier": "^2.0.0" },
+  "main": "main.js",
+  "activationEvents": ["onStartup"],
+  "permissions": { "process": true },
+  "contributes": {
+    "commands": [
+      { "id": "allow", "title": "Language-Server in diesem Projekt erlauben" },
+      { "id": "restart", "title": "Language-Server neu starten" }
+    ],
+    "settings": [
+      { "key": "inlay", "type": "boolean", "title": "Inlay-Hinweise", "description": "Typen und Parameternamen grau im Code, vom Language-Server.", "default": true },
+      { "key": "lens", "type": "boolean", "title": "Code Vision", "description": "Verwendungen und Implementierungen über Klassen und Methoden, vom Language-Server; Klick zeigt sie.", "default": true },
+      { "key": "format", "type": "boolean", "title": "Beim Speichern formatieren", "description": "Formatiert die Datei vor dem Speichern über den Language-Server.", "default": false }
+    ]
+  }
+}

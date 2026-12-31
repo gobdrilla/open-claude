@@ -183,9 +183,9 @@
   const lspKey = $derived(sv && `${repo}\n${sv.server}`);
   $effect(() => {
     const v = view;
-    if (!v || plain || !lspKey) return;
-    void lsp.gen[lspKey];
-    const on = s.lsp;
+    if (!v || plain) return;
+    if (lspKey) void lsp.gen[lspKey];
+    const on = lspKey && s.lsp;
     let live = true;
     untrack(() => (on ? attach(repo, path) : Promise.resolve(null))).then((ext) => {
       const next = ext ?? [];

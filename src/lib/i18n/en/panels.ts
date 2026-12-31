@@ -279,6 +279,12 @@ export default {
   "path fehlt": "path missing",
   Mitgeliefert: "Built-in",
   "Ticket-Links (Jira)": "Ticket links (Jira)",
+  "Language-Server": "Language Server",
+  "Fehler, Vervollständigung und Sprünge über Language-Server. Sie führen Projektcode aus, darum fragt die App einmal je Projekt.":
+    "Errors, completion and navigation from language servers. They run project code, so the app asks once per project.",
+  "Language-Server in diesem Projekt erlauben": "Allow language servers in this project",
+  "Language-Server neu starten": "Restart language servers",
+  "Formatiert die Datei vor dem Speichern über den Language-Server.": "Formats the file with the language server before saving.",
   "Ticket-Schlüssel wie ABC-123 in Commit-Nachrichten werden zu Links.": "Turns ticket keys like ABC-123 in commit messages into links.",
   "Ticket-URL": "Ticket URL",
   "$1 steht für den Schlüssel. Leer: keine Links.": "$1 stands for the key. Empty: no links.",

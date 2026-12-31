@@ -60,6 +60,12 @@ pub async fn ext_dir(app: AppHandle) -> Result<String, String> {
     .await
 }
 
+/// ids aller Erweiterungen im Ordner.
+pub(crate) fn ids(app: &AppHandle) -> Vec<String> {
+    let list = root(app).map(|d| scan(&d)).unwrap_or_default();
+    list.iter().filter_map(|f| serde_json::from_str::<serde_json::Value>(f.text.as_ref()?).ok()?["id"].as_str().map(String::from)).collect()
+}
+
 #[tauri::command]
 pub async fn ext_scan(app: AppHandle) -> Result<Vec<ExtFile>, String> {
     let d = root(&app)?;

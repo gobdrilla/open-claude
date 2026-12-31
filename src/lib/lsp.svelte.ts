@@ -36,8 +36,10 @@ import { breadcrumbs } from "./components/editor/breadcrumbs.ts";
 import { semanticTokens } from "./components/editor/semantic.ts";
 import { linkedEditing } from "./components/editor/linked.ts";
 import { initOptions, SETTINGS } from "./inlay.logic.ts";
-import { applyEdits, editsOf, fileUri, flatSymbols, projectScan, renameSummary, serverFor, uriPath, type Edit, type LspPos, type Sym, type TextEdit } from "./lsp.logic.ts";
+import { applyEdits, core, editsOf, fileUri, flatSymbols, projectScan, renameSummary, serverFor, uriPath, type Edit, type LspPos, type Sym, type TextEdit } from "./lsp.logic.ts";
 import { confirm } from "./confirm.svelte.ts";
+import { exts, isOn, watchers } from "./extensions.svelte.ts";
+import { safeMode } from "./safemode.ts";
 import { toLocs, uniqueLocs, type Loc, type LspRange } from "./nav.logic.ts";
 
 type Out = { t: "msg"; m: string } | { t: "exit"; code: number | null; err: string };
@@ -59,6 +61,16 @@ const k = (repo: string, x: string) => `${repo}\n${x}`;
 
 /** mtime: nur bei im Hintergrund geoeffneten Dateien (projektweite Probleme), zum Abgleich mit der Platte. */
 type File = WorkspaceFile & { path: string; view: EditorView | null; stale: boolean; pending?: Text; mtime?: number };
+
+// Uebergang bis Schritt 6.8: Ist die Erweiterung "lsp" an, ruht dieser Client; auch bis ihre Liste geladen ist (sonst starteten beim
+// App-Start erst die alten Server) und abgesichert (dort laufen keine Language-Server). Liest exts, ist in $derived also reaktiv.
+core.off = () => {
+  const e = exts.list.find((x) => x.source === "builtin" && x.manifest?.id === "lsp");
+  return safeMode || !e || isOn(e);
+};
+watchers.list.add(() => {
+  if (core.off()) for (const repo of new Set([...clients.keys()].map((key) => key.split("\n")[0]))) void stop(repo);
+});
 
 /** Dokumente leben hier, nicht an der View: eine abgebaute View schliesst sie beim Server nicht. */
 class StoreWorkspace extends Workspace {
@@ -506,7 +518,7 @@ function scanned(repo: string, path: string): File | undefined {
  * per fs_stat mit der Platte abgleichen (Edits von Claude, git checkout). Erneuter Aufruf nimmt neue Dateien mit.
  */
 export async function scanProject(repo: string): Promise<void> {
-  if (!peek(repo)?.lsp || lsp.scan[repo]?.busy) return;
+  if (core.off() || !peek(repo)?.lsp || lsp.scan[repo]?.busy) return;
   lsp.scan[repo] = { busy: true, capped: 0 };
   try {
     const plan = projectScan(await fs.files(repo));
