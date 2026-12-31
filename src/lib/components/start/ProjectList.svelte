@@ -413,8 +413,8 @@
     aria-label={t("Projekte")}
     class="max-h-none flex-1 overflow-y-auto {showSelected
       ? ''
-      : '[&_[data-selected]]:bg-transparent! [&_[data-selected]_.row-actions]:hidden! [&_[data-selected]_.row-meta]:flex!'} {altHeld
-      ? '[&_[data-selected]_.row-actions]:hidden! [&_[data-selected]_.row-meta]:flex!'
+      : '[&_[data-selected]]:bg-transparent! [&_[data-selected]_.row-actions]:hidden! [&_[data-selected]_.row-meta]:visible! [&_[data-selected]_.row-meta]:flex!'} {altHeld
+      ? '[&_[data-selected]_.row-actions]:hidden! [&_[data-selected]_.row-meta]:visible! [&_[data-selected]_.row-meta]:flex!'
       : ''}"
     onpointermove={() => (navigated = true)}
     onpointerleave={() => (navigated = false)}
@@ -481,6 +481,7 @@
           {#each group.items as item (item.repo.path)}
             {@const nr = flat.indexOf(item) + 1}
             {@const pinned = projects.pins.includes(item.repo.path)}
+            {@const running = sessions.running.has(item.repo.path)}
             {@const altKey = altHeld && nr <= 9 ? keyText(`start.open${nr}`, mac ? "" : "+") : ""}
             <!-- Rechtsklick waehlt die Zeile mit aus, damit klar ist, wofuer das Menue gilt -->
             <ContextMenu.Root onOpenChange={(o) => o && (selected = item.repo.path)}>
@@ -510,11 +511,30 @@
                     </IconButton>
 
                     <!-- Der Name behaelt immer Platz, ein langer Branch kuerzt sich zuerst. -->
-                    <div class="min-w-1/4 flex-1 group-data-selected/command-item:min-w-0 sm:min-w-2/5 sm:group-data-selected/command-item:min-w-0">
-                      <div class="truncate text-body font-semibold" use:clipTitle={item.name}>
-                        {#each item.name.split("") as ch, i}<span
-                            class={item.marks.includes(i) ? "text-primary" : ""}>{ch}</span
-                          >{/each}
+                    <div class="flex-1 {running ? 'min-w-2/5' : 'min-w-1/4 group-data-selected/command-item:min-w-0 sm:min-w-2/5 sm:group-data-selected/command-item:min-w-0'}">
+                      <div class="flex items-center gap-2">
+                        <div class="truncate text-body font-semibold" use:clipTitle={item.name}>
+                          {#each item.name.split("") as ch, i}<span
+                              class={item.marks.includes(i) ? "text-primary" : ""}>{ch}</span
+                            >{/each}
+                        </div>
+                        {#if running}
+                          <Badge variant="outline" class="text-primary -my-1 shrink-0 gap-1.5 pr-0.5 text-meta">
+                            <span class="size-2 animate-pulse rounded-full bg-current"></span>
+                            {t("läuft")}
+                            <IconButton
+                              size="xs"
+                              tone="danger"
+                              onpointerdown={(e) => e.stopPropagation()}
+                              onclick={(e) => {
+                                e.stopPropagation();
+                                const s = sessionOf(item.repo.path);
+                                if (s) endSession(s.id);
+                              }}
+                              label={t("Sitzung beenden")}><XIcon class="size-3" /></IconButton
+                            >
+                          </Badge>
+                        {/if}
                       </div>
                       {#if item.dir}
                         <div class="text-muted-foreground truncate font-mono text-meta" title={item.dir}>
@@ -523,27 +543,12 @@
                       {/if}
                     </div>
 
-                    {#if sessions.running.has(item.repo.path)}
-                      <Badge variant="outline" class="text-primary gap-1.5 pr-0.5 text-meta">
-                        <span class="size-2 animate-pulse rounded-full bg-current"></span>
-                        {t("läuft")}
-                        <IconButton
-                          size="xs"
-                          tone="danger"
-                          onpointerdown={(e) => e.stopPropagation()}
-                          onclick={(e) => {
-                            e.stopPropagation();
-                            const s = sessionOf(item.repo.path);
-                            if (s) endSession(s.id);
-                          }}
-                          label={t("Sitzung beenden")}><XIcon class="size-3" /></IconButton
-                        >
-                      </Badge>
-                    {/if}
-
                     {@const prof = profileName(item.repo)}
-                    <!-- Meta gives way to the view actions on hover/keyboard selection -->
-                    <span class="row-meta flex min-w-0 items-center gap-3 group-data-selected/command-item:hidden">
+                    <!-- Meta gives way to the view actions on hover/keyboard selection. Laeuft eine Sitzung, bleibt die Breite dabei
+                         gleich (min-w-52 = Platz der drei Aktionen): sonst spraenge das Schild samt X unter dem Zeiger weg.
+                         Ohne Uebergang, sonst laegen die Schilder noch 150 ms ueber den Aktionen. -->
+                    <div class="relative flex items-center {running ? 'min-w-52' : 'min-w-0'}">
+                    <span class="row-meta flex min-w-0 items-center gap-3 {running ? 'flex-1 justify-end group-data-selected/command-item:invisible **:transition-none' : 'group-data-selected/command-item:hidden'}">
                       {#if prof}
                         <Badge variant="outline" class="text-muted-foreground gap-1 text-meta" title={t("Skill-Profil")}>
                           <SparklesIcon class="size-3" />
@@ -594,7 +599,7 @@
                     </span>
                     <!-- Only the selected row renders its actions: 3 buttons per row cost ~24k nodes at 300 projects. -->
                     {#if selected === item.repo.path}
-                    <div class="row-actions -my-1 hidden items-center gap-0.5 group-data-selected/command-item:flex">
+                    <div class="row-actions -my-1 hidden items-center gap-0.5 group-data-selected/command-item:flex {running ? 'absolute inset-y-0 right-0' : ''}">
                       {#each ROW_VIEWS as [name, key, Icon, view] (key)}
                         <Button
                           variant="ghost"
@@ -610,6 +615,7 @@
                       {/each}
                     </div>
                     {/if}
+                    </div>
                   </Command.Item>
                 {/snippet}
               </ContextMenu.Trigger>
