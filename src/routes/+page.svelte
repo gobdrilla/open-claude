@@ -2094,6 +2094,10 @@
       {@render keys("Editor", [
         [`${mod} + S`, t("Datei speichern")],
         [`${mod} + P`, t("Datei suchen und öffnen")],
+        [`${mod} + ${SHIFT} + P`, t("Befehlspalette")],
+        [`${mod} + ${SHIFT} + F`, t("In Dateien suchen")],
+        [`${mod} + ${SHIFT} + O / ${mod} + T`, t("Symbol in der Datei / im Projekt suchen")],
+        [`${mod} + ${SHIFT} + M`, t("Probleme ein- und ausblenden")],
         [`${mac ? "⌃" : t("Strg")} + G`, t("Zu Zeile springen")],
         [`${mac ? "⌃" : t("Strg")} + Tab / ${mac ? "⌃" : t("Strg")} + ${SHIFT} + Tab`, t("Zuletzt verwendete Dateien durchgehen, Loslassen öffnet")],
         [t("Doppelklick auf Tab"), t("Vorschau-Tab (kursiv) behalten")],
