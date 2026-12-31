@@ -33,7 +33,8 @@ pub fn dev_bridge_reply(id: u64, ok: bool, value: Value) {
 }
 
 pub fn file() -> std::path::PathBuf {
-    std::env::temp_dir().join("ocui-dev-bridge.json")
+    // Own folder per test app (scripts/ui.mjs reads the same variable): two running at once would drive each other.
+    std::env::var_os("OCUI_BRIDGE_DIR").map_or_else(std::env::temp_dir, Into::into).join("ocui-dev-bridge.json")
 }
 
 pub fn start(app: &AppHandle) {
