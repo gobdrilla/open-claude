@@ -427,9 +427,12 @@ export interface ViewerFile {
  * );
  */
 export interface EditorApi {
-  /** Dokument des aktiven Editor-Tabs, sonst undefined (z. B. Viewer-Tab oder kein Editor offen). */
+  /**
+   * Dokument des aktiven Editor-Tabs, sonst undefined: bei einem Viewer-Tab und immer, wenn der Editor nicht zu sehen ist
+   * (Claude-Ansicht, Git, Projektliste). Werkzeuge fuer Claude nehmen deshalb `documents()`.
+   */
   active(): Doc | undefined;
-  /** Alle offenen Dokumente aller Projekte. */
+  /** Alle offenen Dokumente aller Projekte, auch wenn der Editor nicht zu sehen ist. Zurueck zur Projektliste schliesst sie. */
   documents(): readonly Doc[];
   /** Sprach-ID, die ein Dokument dieses Pfads haette (Doc.languageId), ohne es zu oeffnen. */
   languageId(path: string): string;

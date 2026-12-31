@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "L'Atelier de Claude – Erweiterung (manifest.json)",
+  "description": "App extension. v1: settings and link patterns, no code (src/lib/extensions.logic.ts). v2 (engines.atelier required) adds languages and code, see src/lib/plugins/atelier-editor.d.ts (checked by src/lib/plugins/manifest.ts). Unknown fields only warn. Not expressed here, checked by the app: unique ids, keybindings naming an own command, key combinations, invisible characters, size limits of JSON values.",
+  "type": "object",
+  "required": ["manifestVersion", "id", "name", "version"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "manifestVersion": {"enum": [1, 2]},
+    "id": {"$ref": "#/$defs/ident", "description": "Also part of the git config key ocui.ext.<id>.<key>. v2: at most 16 characters."},
+    "name": {"type": "string", "minLength": 1, "maxLength": 60, "description": "v2: at most 32 characters."},
+    "version": {"type": "string", "minLength": 1, "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"},
+    "description": {"type": "string", "maxLength": 200},
+    "author": {"type": "string", "maxLength": 100},
+    "homepage": {"type": "string", "maxLength": 300},
+    "contributes": {
+      "type": "object",
+      "properties": {"settings": {"type": "array", "items": {"$ref": "#/$defs/setting"}}, "linkProviders": {"type": "array", "items": {"$ref": "#/$defs/linkProvider"}}}
+    },
+    "main": {"type": "string", "description": "v2: ES module with activate(ctx), relative to the extension folder; v1 rejects manifests that set it."},
+    "permissions": {"description": "v2: { process?: boolean }; must be absent or an empty list in v1."},
+    "engines": {"description": "v2: { atelier: \"^2.0.0\" }, API semver range (not the app version)."},
+    "activationEvents": {"description": "v2: additional triggers; most follow from contributes."}
+  },
+  "if": {"required": ["manifestVersion"], "properties": {"manifestVersion": {"const": 2}}},
+  "then": {
+    "required": ["engines"],
+    "properties": {
+      "id": {"maxLength": 16},
+      "name": {"maxLength": 32},
+      "main": {"pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[^\\\\:\\u0000]+\\.m?js$"},
+      "permissions": {"type": "object", "properties": {"process": {"type": "boolean", "description": "May start programs; the app asks per project."}}},
+      "engines": {
+        "type": "object",
+        "required": ["atelier"],
+        "properties": {
+          "atelier": {
+            "type": "string",
+            "pattern": "^\\s*(\\*|(\\^|~|>=|<=|>|<)?\\d+(\\.\\d+){0,2}(\\s+(\\^|~|>=|<=|>|<)?\\d+(\\.\\d+){0,2})*)\\s*$",
+            "description": "Range that the API version of the app must satisfy."
+          }
+        }
+      },
+      "activationEvents": {"type": "array", "items": {"type": "string", "pattern": "^(onStartup$|onLanguage:.)"}},
+      "contributes": {
+        "type": "object",
+        "properties": {
+          "commands": {"type": "array", "items": {"$ref": "#/$defs/command"}},
+          "keybindings": {"type": "array", "items": {"$ref": "#/$defs/keybinding"}},
+          "panels": {"type": "array", "items": {"$ref": "#/$defs/panel"}},
+          "languages": {"type": "array", "items": {"$ref": "#/$defs/language"}},
+          "viewers": {"type": "array", "items": {"$ref": "#/$defs/viewer"}},
+          "mcpTools": {"type": "array", "description": "Tools for Claude, named <id>__<name>.", "items": {"$ref": "#/$defs/mcpTool"}},
+          "languageServers": {
+            "type": "array",
+            "maxItems": 8,
+            "description": "Started by the built-in extension lsp, after a question per project.",
+            "items": {"$ref": "#/$defs/languageServer"}
+          }
+        }
+      }
+    }
+  },
+  "else": {"properties": {"permissions": {"type": "array", "maxItems": 0}}, "not": {"required": ["main"]}},
+  "$defs": {
+    "ident": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 64},
+    "localId": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 32, "description": "Local to the extension."},
+    "setting": {
+      "type": "object",
+      "allOf": [
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "enum"}}},
+          "then": {
+            "required": ["enum"],
+            "properties": {"enum": {"type": "array", "minItems": 1, "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string"}}}}
+          }
+        },
+        {
+          "if": {"required": ["type"], "properties": {"type": {"const": "boolean"}}},
+          "then": {"properties": {"default": {"type": "boolean"}}},
+          "else": {"properties": {"default": {"type": "string"}}}
+        },
+        {"if": {"required": ["format"]}, "then": {"properties": {"type": {"const": "string"}}}}
+      ],
+      "required": ["key", "type", "title"],
+      "properties": {
+        "key": {"$ref": "#/$defs/ident"},
+        "type": {"enum": ["string", "boolean", "enum"]},
+        "title": {"type": "string", "minLength": 1, "maxLength": 80},
+        "description": {"type": "string", "maxLength": 300},
+        "default": {"type": ["string", "boolean"], "description": "Boolean for type boolean, otherwise a string (for enum one of the values)."},
+        "enum": {"description": "type enum only: list of [label, value]."},
+        "placeholder": {"type": "string", "maxLength": 200},
+        "format": {"enum": ["url-template", "regex"], "description": "type string only."},
+        "scope": {"enum": ["global", "repo"], "default": "global"}
+      }
+    },
+    "linkProvider": {
+      "type": "object",
+      "required": ["id", "title", "pattern", "url"],
+      "properties": {
+        "id": {"$ref": "#/$defs/ident"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 80},
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "description": "JS regex, flags always g. Group 1 is $1, without a group $1 = $0. ${config:<key>} inserts a setting."
+        },
+        "prefixes": {"type": "string", "description": "Comma-separated; only matches whose $1 starts with <KEY>-."},
+        "url": {"type": "string", "minLength": 1, "description": "Template: $0–$9, %BUGID% (= $1), ${config:<key>}. Must give an http(s) URL."}
+      }
+    },
+    "command": {
+      "type": "object",
+      "required": ["id", "title"],
+      "properties": {
+        "id": {"$ref": "#/$defs/localId"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 80},
+        "icon": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Lucide name."}
+      }
+    },
+    "keybinding": {
+      "type": "object",
+      "required": ["command", "key"],
+      "properties": {
+        "command": {"type": "string", "minLength": 1, "maxLength": 32, "description": "Id of an own command."},
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "E.g. Mod+Shift+V (Mod = Cmd on macOS, else Ctrl). Modifiers Mod, Ctrl, Alt, Shift, Meta; only F keys work without Mod, Ctrl, Alt or Meta. System shortcuts and Alt on character keys are rejected."
+        }
+      }
+    },
+    "panel": {
+      "type": "object",
+      "required": ["id", "title"],
+      "properties": {
+        "id": {"$ref": "#/$defs/localId"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 40},
+        "icon": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Lucide name."},
+        "area": {"enum": ["left", "right", "bottom", "editor"], "default": "right"}
+      }
+    },
+    "viewer": {
+      "type": "object",
+      "required": ["id", "title", "extensions"],
+      "properties": {
+        "id": {"$ref": "#/$defs/localId"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 40},
+        "extensions": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^\\.[^/\\\\]+$"}}
+      }
+    },
+    "mcpTool": {
+      "type": "object",
+      "required": ["name", "description", "inputSchema", "readOnly"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "maxLength": 16, "pattern": "^[a-z0-9_]+$"},
+        "description": {"type": "string", "minLength": 1, "maxLength": 1000},
+        "inputSchema": {"type": "object", "description": "JSON Schema of the arguments.", "required": ["type"], "properties": {"type": {"const": "object"}}},
+        "readOnly": {"type": "boolean", "description": "false: the app asks on every call."}
+      }
+    },
+    "file": {"type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[^\\\\:\\u0000]+$", "description": "Path inside the extension folder."},
+    "scope": {"type": "string", "pattern": "^[A-Za-z0-9_+-]+(\\.[A-Za-z0-9_+-]+)*$", "description": "TextMate scopeName, e.g. source.nix."},
+    "plain": {"type": "string", "minLength": 1, "description": "No control or invisible characters (checked by the app)."},
+    "serverId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
+    "languageServer": {
+      "type": "object",
+      "required": ["id", "title", "languages", "command"],
+      "properties": {
+        "id": {"$ref": "#/$defs/serverId"},
+        "title": {"$ref": "#/$defs/plain", "maxLength": 40},
+        "languages": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"$ref": "#/$defs/serverId"}},
+        "command": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9._+-]{0,63}$", "description": "Program name, no path."},
+        "args": {
+          "type": "array",
+          "maxItems": 16,
+          "description": "At most 1000 characters together with command.",
+          "items": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\"]*$"}
+        },
+        "initializationOptions": {"type": ["object", "null"], "description": "At most 2000 characters as JSON; shown in the question."},
+        "settings": {"type": ["object", "null"], "description": "At most 2000 characters as JSON; sent with workspace/didChangeConfiguration."},
+        "hint": {"type": ["string", "null"], "minLength": 1, "maxLength": 300, "description": "How to install the program if it is missing."}
+      }
+    },
+    "language": {
+      "type": "object",
+      "required": ["id", "title"],
+      "properties": {
+        "id": {"$ref": "#/$defs/localId"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 40},
+        "extensions": {"type": "array", "items": {"type": "string", "pattern": "^\\.[^/\\\\]+$"}},
+        "filenames": {"type": "array", "items": {"type": "string", "pattern": "^[^\\\\/]+$"}},
+        "grammar": {
+          "type": "object",
+          "description": "TextMate grammar (JSON/JSONC or plist), only used where the app has no grammar of its own.",
+          "required": ["path", "scopeName"],
+          "properties": {
+            "path": {"$ref": "#/$defs/file"},
+            "scopeName": {"$ref": "#/$defs/scope"},
+            "embedded": {
+              "type": "object",
+              "description": "scopeName -> grammar file, for include.",
+              "propertyNames": {"$ref": "#/$defs/scope"},
+              "additionalProperties": {"$ref": "#/$defs/file"}
+            }
+          }
+        },
+        "configuration": {"$ref": "#/$defs/file", "description": "VS Code language-configuration.json."}
+      }
+    }
+  }
+}

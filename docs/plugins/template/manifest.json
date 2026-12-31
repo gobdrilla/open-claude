@@ -1,0 +1,23 @@
+{
+  "$schema": "./manifest.schema.json",
+  "manifestVersion": 2,
+  "id": "my-extension",
+  "name": "Meine Erweiterung",
+  "version": "0.1.0",
+  "description": "Zeigt Zeilen und Zeichen der aktiven Datei.",
+  "engines": { "atelier": "^2.0.0" },
+  "main": "main.js",
+  "contributes": {
+    "commands": [{ "id": "show", "title": "Datei-Info zeigen" }],
+    "panels": [{ "id": "info", "title": "Datei-Info" }],
+    "settings": [{ "key": "skip-empty", "type": "boolean", "title": "Leere Zeilen nicht zählen", "default": false }],
+    "mcpTools": [
+      {
+        "name": "open_files",
+        "description": "Zeilen und Zeichen der Dateien, die im Editor dieses Projekts offen sind.",
+        "inputSchema": { "type": "object" },
+        "readOnly": true
+      }
+    ]
+  }
+}

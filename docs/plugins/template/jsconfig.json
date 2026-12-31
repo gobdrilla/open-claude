@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "checkJs": true,
+    "strict": true,
+    "noEmit": true,
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "types": [],
+    // Ohne die @codemirror-Pakete meldet die d.ts sonst fehlende Module; die Typen von ctx.cm sind dann any.
+    "skipLibCheck": true
+  }
+}
