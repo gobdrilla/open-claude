@@ -73,7 +73,10 @@
   import UnityCloseDialog from "$lib/components/unity/UnityCloseDialog.svelte";
   import ProfilesDialog from "$lib/components/skills/ProfilesDialog.svelte";
   import SkillsDialog from "$lib/components/skills/SkillsDialog.svelte";
-  import { sync, touched, profileFor, managed, pkey, emptyProject, migrateNamespace, type SkillStore, type ProjectSkills } from "$lib/skills";
+  import { managed } from "$lib/skills";
+  import { notices } from "$lib/notices.svelte";
+  import { addPath, isFree, projects, rescan, saveCache, scanned, split, togglePin, unlist, type Cache, type Repo } from "$lib/projects.svelte";
+  import { loadSkills, profileName, saveProfiles, setProjectSkills, skillState, syncSkills } from "$lib/projectskills.svelte";
   import SparklesIcon from "@lucide/svelte/icons/sparkles";
   import DownloadIcon from "@lucide/svelte/icons/download";
   import FolderPlusIcon from "@lucide/svelte/icons/folder-plus";
@@ -88,16 +91,6 @@
   import { shares } from "$lib/share.svelte";
   import { LANG, LOCALE, t } from "$lib/i18n";
   import SessionOverview, { type Panel } from "$lib/components/start/SessionOverview.svelte";
-
-  type Repo = {
-    path: string;
-    rel: string;
-    branch: string;
-    last_commit: string;
-    langs: string[];
-    /** Projekttyp (Unity, Tauri, ...); fehlt in alten Caches. */
-    kind?: string | null;
-  };
 
   // Farben wie auf GitHub, damit die Sprache ohne Lesen erkennbar ist.
   const LANG_COLOR: Record<string, string> = {
@@ -125,8 +118,6 @@
     Angular: "#dd0031",
     Django: "#44b78b",
   };
-  type Cache = { root: string; repos: Repo[]; at: number };
-
   const isUnity = (repo: Repo) => repo.kind === "Unity";
   /** Badges: der Projekttyp sagt mehr als die Sprache (Unity statt C#). */
   // Ohne erkannten Typ ist kind die Hauptsprache: dann weiter alle Sprachen zeigen.
@@ -134,22 +125,13 @@
 
   // raw: die Store-Instanz nicht proxien; null bis onMount geladen hat.
   let store = $state.raw<Store>(null!);
-  // Leer = ohne Dev-Ordner, dann nur die einzeln hinzugefuegten Projekte (extra).
-  let root = $state("");
-  let extra = $state<string[]>([]);
   let home = $state("");
-  let repos = $state<Repo[]>([]);
   let query = $state("");
   let selected = $state("");
   // Command always keeps one row selected; show it only once the user navigates, hovers or types.
   let navigated = $state(false);
   const showSelected = $derived(navigated || query !== "");
-  let error = $state("");
-  let scanning = $state(true);
-  let scannedAt = $state(0);
-  let fromCache = $state(false);
   let help = $state(false);
-  let pins = $state<string[]>([]);
   let autostart = $state(false);
   let tray = $state(true);
   // Zugeklappt wach, nur solange Claude arbeitet (src-tauri/src/awake.rs); Standard aus.
@@ -173,7 +155,6 @@
   const lastShown = $state<Record<string, string>>({});
   // sendToClaude (Kontextmenues "An Claude") schreibt in die Projekt-Sitzung.
   claudeTarget.find = (p) => sessionOf(p)?.id;
-  let repoGroups = $state<RepoGroup[]>([]);
   // Gruppe im Dialog; orig = bisheriger Name (null = neu)
   let groupEdit = $state<{ orig: string | null; g: RepoGroup } | null>(null);
   let active = $state<string | null>(null);
@@ -236,7 +217,7 @@
   const groupRepos = $derived.by(() => {
     const s = sessions.find((x) => x.id === groupFrom);
     if (!s || view === "term") return [];
-    const list = [s.repo, ...(s.dirs ?? []).flatMap((p) => repos.filter((r) => r.path === p))];
+    const list = [s.repo, ...(s.dirs ?? []).flatMap((p) => projects.repos.filter((r) => r.path === p))];
     // Opened elsewhere (Claude's open_file in another project): no stale group picker.
     return list.some((r) => r.path === viewRepo?.path) ? list : [];
   });
@@ -250,7 +231,6 @@
   let shareOpen = $state(false);
   let joinOpen = $state(false);
   let accounts = $state<Account[]>([]);
-  let skillStore = $state<SkillStore>({ profiles: {}, kindProfiles: {}, projects: {} });
   let profilesOpen = $state(false);
   let skillsOpen = $state(false);
   let claudeOpen = $state(false);
@@ -283,15 +263,12 @@
     returnTo = null;
     reopen();
   });
-  // Sync-Fehler sichtbar in jeder Ansicht (Liste, Terminal, Git).
-  let skillNotice = $state("");
-
   async function toggleAutostart() {
     try {
       await (autostart ? disable() : enable());
       autostart = await isEnabled();
     } catch (e) {
-      notice = String(e);
+      notices.notice = String(e);
     }
   }
 
@@ -325,20 +302,9 @@
     store.set("amongUs", $state.snapshot(amongUs));
   }
 
-  async function togglePin(path: string) {
-    pins = pins.includes(path) ? pins.filter((p) => p !== path) : [...pins, path];
-    await store.set("pins", pins);
-  }
-
-  /** Repo-Pfad in Ordner + Name trennen. */
-  function split(rel: string): [string, string] {
-    const i = Math.max(rel.lastIndexOf("/"), rel.lastIndexOf("\\"));
-    return i < 0 ? ["", rel] : [rel.slice(0, i), rel.slice(i + 1)];
-  }
-
   const hits = $derived.by(() => {
     const q = query.trim();
-    return repos
+    return projects.repos
       .map((repo) => {
         const [dir, name] = split(repo.rel);
         // Name zaehlt doppelt: wer "backend" tippt, meint das Projekt, nicht den Ordner.
@@ -364,16 +330,16 @@
   });
 
   // Only by name: a member match would put the group on top and Enter would launch it instead of the project.
-  const shownGroups = $derived(query.trim() ? repoGroups.filter((g) => fuzzy(g.name, query.trim())) : repoGroups);
+  const shownGroups = $derived(query.trim() ? projects.repoGroups.filter((g) => fuzzy(g.name, query.trim())) : projects.repoGroups);
 
   /** Angepinntes zuerst, dann Laufendes, sonst nach Ordner gruppiert — bei Suche eine Liste nach Relevanz. */
   const groups = $derived.by(() => {
     // Laufende Sessions oben, sonst bleibt die Reihenfolge (sort ist stabil).
     const pinned = hits
-      .filter((h) => pins.includes(h.repo.path))
+      .filter((h) => projects.pins.includes(h.repo.path))
       .sort((a, b) => +running.has(b.repo.path) - +running.has(a.repo.path));
-    const live = hits.filter((h) => !pins.includes(h.repo.path) && running.has(h.repo.path));
-    const rest = hits.filter((h) => !pins.includes(h.repo.path) && !running.has(h.repo.path));
+    const live = hits.filter((h) => !projects.pins.includes(h.repo.path) && running.has(h.repo.path));
+    const rest = hits.filter((h) => !projects.pins.includes(h.repo.path) && !running.has(h.repo.path));
     const head = [
       ...(pinned.length ? [{ heading: t("Angepinnt"), items: pinned }] : []),
       ...(live.length ? [{ heading: t("Aktiv"), items: live }] : []),
@@ -384,7 +350,7 @@
     const by = new Map<string, typeof hits>();
     for (const h of rest) {
       // Einzelprojekte liegen ausserhalb des Dev-Ordners, ihr Pfad sagt dort nichts
-      const top = extra.includes(h.repo.path) ? t("Einzeln hinzugefügt") : h.dir.split(/[\\/]/)[0] || t("Direkt im Ordner");
+      const top = projects.extra.includes(h.repo.path) ? t("Einzeln hinzugefügt") : h.dir.split(/[\\/]/)[0] || t("Direkt im Ordner");
       (by.get(top) ?? by.set(top, []).get(top)!).push(h);
     }
     return [...head, ...[...by].map(([heading, items]) => ({ heading, items }))];
@@ -459,7 +425,7 @@
   }
 
   restarter.run = async (safe) => {
-    if (await mayRestart(safe ? t("Ohne Erweiterungen neu starten?") : t("Normal neu starten?"))) await invoke("app_restart", { safe }).catch((e) => (notice = String(e)));
+    if (await mayRestart(safe ? t("Ohne Erweiterungen neu starten?") : t("Normal neu starten?"))) await invoke("app_restart", { safe }).catch((e) => (notices.notice = String(e)));
   };
 
   async function installUpdate(ask = confirm) {
@@ -472,7 +438,7 @@
       await updates.update!.install();
       await relaunch();
     } catch (e) {
-      notice = String(e);
+      notices.notice = String(e);
       updates.updating = false;
     }
   }
@@ -482,11 +448,11 @@
     // Vor allem anderen, damit auch der Erststart-Dialog gezoomt ist.
     applyZoom(clampZoom(await store.get("zoom")));
     const saved = await store.get<string>("root");
-    root = saved ?? (await invoke<string>("default_root"));
-    extra = (await store.get<string[]>("extra")) ?? [];
+    projects.root = saved ?? (await invoke<string>("default_root"));
+    projects.extra = (await store.get<string[]>("extra")) ?? [];
     home = await homeDir();
-    pins = (await store.get<string[]>("pins")) ?? [];
-    repoGroups = (await store.get<RepoGroup[]>("repoGroups")) ?? [];
+    projects.pins = (await store.get<string[]>("pins")) ?? [];
+    projects.repoGroups = (await store.get<RepoGroup[]>("repoGroups")) ?? [];
     accounts = (await store.get<Account[]>("accounts")) ?? [];
     // Not awaited: the extension scan must not delay the start.
     // Abgesichert laeuft die Plugin-Laufzeit gar nicht an: so bleiben auch Tabs und Panels der Erweiterungen gespeichert.
@@ -501,68 +467,39 @@
     lidAwake = (await store.get<boolean>("lidAwake")) ?? false;
     // Meldung vom Aufraeumen nach einem Absturz kam vor diesem Listener: hier abholen.
     const awakeErr = await invoke<string | null>("set_awake", { on: lidAwake });
-    if (awakeErr) notice = awakeErr;
+    if (awakeErr) notices.notice = awakeErr;
     amongUs = { ...amongUs, ...(await store.get<typeof amongUs>("amongUs")) };
-    const storedSkills: SkillStore = {
-      profiles: (await store.get<SkillStore["profiles"]>("skillProfiles")) ?? {},
-      kindProfiles: (await store.get<SkillStore["kindProfiles"]>("kindProfiles")) ?? {},
-      projects: (await store.get<SkillStore["projects"]>("projectSkills")) ?? {},
-    };
-    skillStore = migrateNamespace(storedSkills);
-    // settings.local.json follows on the next sync (terminal start)
-    if (JSON.stringify(skillStore) !== JSON.stringify(storedSkills)) await saveSkills();
+    await loadSkills();
     await invoke("set_tray", { on: tray });
 
     // Erster Start: Dev-Ordner erst bestaetigen lassen, dann einlesen.
     if (saved == null) {
       setup = true;
-      scanning = false;
+      projects.scanning = false;
       return;
     }
 
     // Zuerst den letzten Stand zeigen, dann im Hintergrund frisch einlesen.
     const cached = await store.get<Cache>("cache");
-    if (cached?.root === root && cached.repos.length) {
-      repos = cached.repos;
-      scannedAt = cached.at;
-      fromCache = true;
-      scanning = false;
+    if (cached?.root === projects.root && cached.repos.length) {
+      projects.repos = cached.repos;
+      projects.scannedAt = cached.at;
+      projects.fromCache = true;
+      projects.scanning = false;
     }
     await rescan();
   });
 
-  // Nur der zuletzt gestartete Scan zaehlt, sonst ueberschreibt ein alter Ordner den neuen.
-  let scanGen = 0;
-
-  async function rescan() {
-    const g = ++scanGen;
-    const r = root;
-    scanning = true;
-    error = "";
-    try {
-      const found = await invoke<Repo[]>("scan", { root: r, extra });
-      if (g !== scanGen) return;
-      repos = found;
-      scannedAt = Date.now();
-      fromCache = false;
-      await store.set("cache", { root: r, repos, at: scannedAt } satisfies Cache);
-    } catch (e) {
-      if (g !== scanGen) return;
-      repos = [];
-      error = String(e);
-    }
-    scanning = false;
-    input?.focus();
-  }
+  scanned.done = () => input?.focus();
 
   let setup = $state(false);
   let rootOpen = $state(false);
 
   async function chooseRoot(r: string) {
-    root = r;
-    await store.set("root", root);
+    projects.root = r;
+    await store.set("root", projects.root);
     setup = rootOpen = false;
-    repos = [];
+    projects.repos = [];
     await rescan();
   }
 
@@ -574,53 +511,6 @@
     const path = await homeDir();
     launch({ path, rel: "~", branch: "", last_commit: "", langs: [] });
   }
-  const isFree = (repo?: Repo) => repo?.rel === "~" && !repo.branch;
-
-  // ---------- Skills ----------
-
-  async function saveSkills() {
-    const s = $state.snapshot(skillStore);
-    await Promise.all([
-      store.set("skillProfiles", s.profiles),
-      store.set("kindProfiles", s.kindProfiles),
-      store.set("projectSkills", s.projects),
-    ]);
-  }
-
-  // Pro Projekt nacheinander, jeweils mit dem Stand beim Start: sonst ueberholt ein alter Sync einen neuen.
-  const syncQueue = new Map<string, Promise<unknown>>();
-
-  /** Ergebnis in settings.local.json der Projekte schreiben; Fehler nur melden. */
-  async function syncSkills(paths: string[]) {
-    const run = (p: string) => {
-      const next = (syncQueue.get(pkey(p)) ?? Promise.resolve())
-        .then(() => sync($state.snapshot(skillStore), p, repos.find((r) => r.path === p)?.kind))
-        .then(() => "", (e) => `${p}: ${e}`);
-      syncQueue.set(pkey(p), next);
-      return next;
-    };
-    const errs = await Promise.all(paths.map(run));
-    const msg = errs.filter(Boolean).join("\n");
-    if (msg) skillNotice = t("Skills nicht geschrieben: {msg}", { msg });
-  }
-
-  async function setProjectSkills(path: string, ps: ProjectSkills) {
-    skillStore.projects[pkey(path)] = ps;
-    await saveSkills();
-    await syncSkills([path]);
-  }
-
-  async function saveProfiles(next: SkillStore) {
-    const paths = touched($state.snapshot(skillStore), next, repos);
-    // Betroffene gelten ab jetzt als verwaltet, sonst bleibt nach Entfernen des Profils der alte Stand liegen.
-    for (const p of paths) next.projects[pkey(p)] ??= emptyProject();
-    skillStore = next;
-    await saveSkills();
-    await syncSkills(paths);
-  }
-
-  const profileName = (repo: Repo) => profileFor(skillStore.projects[pkey(repo.path)], repo.kind, skillStore.kindProfiles);
-
   // Tab-Status nachziehen; Rueckfrage oder fertig bei Fenster im Hintergrund: Dock-Icon huepft, Badge zaehlt Hinweise.
   onMount(() => {
     const win = getCurrentWindow();
@@ -668,7 +558,7 @@
       const heads = await invoke<string[]>("repo_branches", { paths }).catch(() => []);
       const now = new Map(paths.map((p, i) => [p, heads[i]]));
       let moved = false;
-      for (const r of [...open, ...repos]) {
+      for (const r of [...open, ...projects.repos]) {
         const b = now.get(r.path);
         if (b && b !== r.branch) {
           r.branch = b;
@@ -717,7 +607,7 @@
     if (gitRepo && gitView && !(await gitView.canLeave())) return;
     // Vor dem Start schreiben, damit claude die Skills schon sieht; ein Fehler haelt den Start nicht auf.
     // Nie konfigurierte Projekte bleiben unberuehrt.
-    if (!isFree(repo) && !running.has(repo.path) && managed(skillStore, repo.path, repo.kind)) await syncSkills([repo.path]);
+    if (!isFree(repo) && !running.has(repo.path) && managed(skillState.store, repo.path, repo.kind)) await syncSkills([repo.path]);
     leaveGit();
     editRepo = null;
     let s = neu ? undefined : sessionOf(repo.path);
@@ -729,9 +619,9 @@
   /** Repo-Gruppe: eine Sitzung im Haupt-Repo, die anderen Repos als weitere Arbeitsordner. Offene zeigen. */
   /** neu: weitere Sitzung der Gruppe statt zur offenen zu wechseln. */
   async function launchGroup(g: RepoGroup, neu = false) {
-    const [main, ...rest] = g.paths.map((p) => repos.find((r) => r.path === p)).filter((r) => r !== undefined);
+    const [main, ...rest] = g.paths.map((p) => projects.repos.find((r) => r.path === p)).filter((r) => r !== undefined);
     // Nicht still ein anderes Repo zum Haupt-Repo machen: claude startete sonst im falschen Ordner
-    if (main?.path !== g.paths[0]) return void (notice = t("Gruppe „{name}“: Haupt-Repo nicht gefunden ({path}).", { name: g.name, path: g.paths[0] }));
+    if (main?.path !== g.paths[0]) return void (notices.notice = t("Gruppe „{name}“: Haupt-Repo nicht gefunden ({path}).", { name: g.name, path: g.paths[0] }));
     if (gitRepo && gitView && !(await gitView.canLeave())) return;
     leaveGit();
     editRepo = null;
@@ -741,17 +631,17 @@
   }
 
   async function saveGroup(orig: string | null, g: RepoGroup) {
-    repoGroups = orig === null ? [...repoGroups, g] : repoGroups.map((x) => (x.name === orig ? g : x));
+    projects.repoGroups = orig === null ? [...projects.repoGroups, g] : projects.repoGroups.map((x) => (x.name === orig ? g : x));
     // Laufende Sitzung behaelt ihre Ordner bis zum Neustart, nur der Name zieht mit
     for (const s of sessions) if (orig !== null && s.group === orig) s.group = g.name;
     groupEdit = null;
-    await store.set("repoGroups", $state.snapshot(repoGroups));
+    await store.set("repoGroups", $state.snapshot(projects.repoGroups));
   }
 
   async function deleteGroup(name: string) {
     if (!(await confirm(t("Die Projekte selbst bleiben unverändert."), t("Löschen"), t("Gruppe „{name}“ löschen?", { name })))) return;
-    repoGroups = repoGroups.filter((g) => g.name !== name);
-    await store.set("repoGroups", $state.snapshot(repoGroups));
+    projects.repoGroups = projects.repoGroups.filter((g) => g.name !== name);
+    await store.set("repoGroups", $state.snapshot(projects.repoGroups));
   }
 
   /** Git-Ansicht schliessen; der Branch kann sich dort geaendert haben, Liste und Titel nachziehen. */
@@ -862,7 +752,7 @@
   function resumeSession(sid: string, here: boolean) {
     const cur = activeSession;
     if (!cur) return;
-    if (here) return void typeCommand(cur.id, "resume", sid).catch((e) => (notice = String(e)));
+    if (here) return void typeCommand(cur.id, "resume", sid).catch((e) => (notices.notice = String(e)));
     const s = { id: crypto.randomUUID(), repo: cur.repo, group: cur.group, dirs: cur.dirs, resume: sid };
     sessions.push(s);
     active = s.id;
@@ -872,10 +762,10 @@
     const sid = panels[id]?.sid;
     const cwd = sessions.find((s) => s.id === id)?.repo.path;
     if (!cwd) return;
-    if (!sid) return void (notice = t("Sitzung noch nicht bereit, bitte gleich nochmal"));
+    if (!sid) return void (notices.notice = t("Sitzung noch nicht bereit, bitte gleich nochmal"));
     // No message yet = no transcript, --resume would fail ("No conversation found"): then start fresh in that mode.
     const past = await invoke<Past[]>("claude_sessions", { cwd }).catch(() => null);
-    if (!past) return void (notice = t("Sitzung noch nicht bereit, bitte gleich nochmal"));
+    if (!past) return void (notices.notice = t("Sitzung noch nicht bereit, bitte gleich nochmal"));
     const i = sessions.findIndex((s) => s.id === id);
     if (i < 0) return;
     const s = { ...sessions[i], id: crypto.randomUUID(), resume: past.some((p) => p.sid === sid) ? sid : undefined, mode };
@@ -888,7 +778,7 @@
   /** /rename in that session; claude keeps the name (also for /resume). Shown at once, confirmed by the next poll. */
   function renameSession(id: string, name: string) {
     titles[id] = name;
-    typeCommand(id, "rename", name).catch((e) => (notice = String(e)));
+    typeCommand(id, "rename", name).catch((e) => (notices.notice = String(e)));
   }
 
   /** Editor-Ansicht fuer das Projekt; Terminal laeuft weiter, ungespeicherte Puffer bleiben beim Wechsel erhalten. */
@@ -913,7 +803,7 @@
     const off = listen<string>("awake-error", (e) => {
       lidAwake = false;
       store?.set("lidAwake", false);
-      notice = e.payload;
+      notices.notice = e.payload;
     });
     return () => void off.then((f) => f());
   });
@@ -921,7 +811,7 @@
   // Claude (Tool open_file) zeigt eine Datei: Editor des Projekts oeffnen.
   onMount(() => {
     const off = listenIde(async (path, file, line) => {
-      const repo = sessions.find((s) => s.repo.path === path)?.repo ?? repos.find((r) => r.path === path);
+      const repo = sessions.find((s) => s.repo.path === path)?.repo ?? projects.repos.find((r) => r.path === path);
       if (!repo) return;
       await openEdit(repo);
       if (editRepo === repo) await openFile(repo.path, file, line);
@@ -934,18 +824,9 @@
     return () => void off.then((f) => f());
   });
 
-  /** Nach Klonen/Hinzufuegen neu einlesen und das Projekt markieren. Liegt es nicht im Dev-Ordner,
-   *  merkt es sich die Liste als Einzelprojekt. */
+  /** Nach Klonen/Hinzufuegen neu einlesen und das Projekt markieren. */
   async function cloned(path: string) {
-    await rescan();
-    const norm = (p: string) => p.replace(/\\/g, "/").toLowerCase();
-    let hit = repos.find((r) => norm(r.path) === norm(path));
-    if (!hit) {
-      extra = [...extra, path];
-      await store.set("extra", extra);
-      await rescan();
-      hit = repos.find((r) => norm(r.path) === norm(path));
-    }
+    const hit = await addPath(path);
     if (hit) {
       query = "";
       // Der Suchwechsel waehlt per afterTick (Microtasks) den ersten Eintrag, daher danach setzen.
@@ -955,16 +836,8 @@
   }
 
   async function addProject() {
-    const picked = await invoke<string | null>("pick_path", { directory: true, title: t("Projektordner hinzufügen"), defaultPath: root || home });
+    const picked = await invoke<string | null>("pick_path", { directory: true, title: t("Projektordner hinzufügen"), defaultPath: projects.root || home });
     if (typeof picked === "string") await cloned(picked);
-  }
-
-  /** Einzelprojekt nur aus der Liste nehmen, der Ordner bleibt. */
-  async function unlist(path: string) {
-    extra = extra.filter((p) => p !== path);
-    await store.set("extra", extra);
-    repos = repos.filter((r) => r.path !== path);
-    if (pins.includes(path)) await togglePin(path);
   }
 
   async function reveal(repo?: Repo) {
@@ -972,13 +845,9 @@
     try {
       await invoke("reveal", { path: repo.path });
     } catch (e) {
-      notice = String(e);
+      notices.notice = String(e);
     }
   }
-
-  // Fehler ausserhalb des Scans als Leiste, error wuerde die ganze Liste ersetzen.
-  let notice = $state("");
-  let okNotice = $state("");
 
   // ---------- Unity ----------
 
@@ -1014,7 +883,7 @@
       // Kehrt erst zurueck, wenn der Editor laeuft (bis 180 s).
       await unity.open(repo.path);
     } catch (e) {
-      notice = String(e);
+      notices.notice = String(e);
     }
     await loadUnityInfo(repo.path, true);
   }
@@ -1024,9 +893,9 @@
   async function setupUnity(repo: Repo) {
     try {
       const log = await unity.setup(repo.path);
-      okNotice = log.trim().split("\n").slice(-2).join(" · ") || t("Unity-Support eingerichtet.");
+      notices.okNotice = log.trim().split("\n").slice(-2).join(" · ") || t("Unity-Support eingerichtet.");
     } catch (e) {
-      notice = String(e);
+      notices.notice = String(e);
     }
     await loadUnityInfo(repo.path, true);
   }
@@ -1039,7 +908,7 @@
       if (!url) throw t("Kein Remote mit Web-Adresse.");
       await forge.openUrl(url);
     } catch (e) {
-      notice = String(e);
+      notices.notice = String(e);
     }
   }
 
@@ -1076,20 +945,20 @@
     trashing = true;
     try {
       // Erst pruefen, ob geloescht werden darf: sonst stuerben die Prozesse unten umsonst.
-      await invoke("trash_check", { path: repo.path, root });
+      await invoke("trash_check", { path: repo.path, root: projects.root });
       // Laufende Sitzung zuerst beenden, unter Windows sperrt ihr cwd sonst den Ordner (Programme der Erweiterungen beendet trash_repo).
       for (const s of sessions) if (s.repo.path === repo.path) forget(s.id);
       sessions = sessions.filter((s) => s.repo.path !== repo.path);
       await tick();
-      await invoke("trash_repo", { path: repo.path, root });
+      await invoke("trash_repo", { path: repo.path, root: projects.root });
       // Der Dialog hat das Loeschen schon bestaetigt: Puffer des Projekts ohne zweite Frage verwerfen.
       drop(repo.path, true);
-      repos = repos.filter((r) => r.path !== repo.path);
-      if (pins.includes(repo.path)) await togglePin(repo.path);
-      await store.set("cache", { root, repos, at: scannedAt } satisfies Cache);
+      projects.repos = projects.repos.filter((r) => r.path !== repo.path);
+      if (projects.pins.includes(repo.path)) await togglePin(repo.path);
+      await saveCache();
       doomed = null;
     } catch (e) {
-      notice = String(e);
+      notices.notice = String(e);
       doomed = null;
     }
     trashing = false;
@@ -1252,10 +1121,10 @@
 
   // Home-Ordner als ~ (alle Plattformen); bis homeDir() da ist, wenigstens das Windows-Muster.
   const short = $derived.by(() => {
-    if (!root) return t("Kein Dev-Ordner");
+    if (!projects.root) return t("Kein Dev-Ordner");
     const h = home.replace(/[\\/]+$/, "");
-    if (h && (root === h || root.startsWith(h + "/") || root.startsWith(h + "\\"))) return "~" + root.slice(h.length);
-    return root.replace(/^[A-Za-z]:[\\/]Users[\\/][^\\/]+/, "~");
+    if (h && (projects.root === h || projects.root.startsWith(h + "/") || projects.root.startsWith(h + "\\"))) return "~" + projects.root.slice(h.length);
+    return projects.root.replace(/^[A-Za-z]:[\\/]Users[\\/][^\\/]+/, "~");
   });
 </script>
 
@@ -1376,7 +1245,7 @@
       size="xs"
       class="mr-1 gap-1.5 text-warning"
       disabled={updates.installingDeps}
-      onclick={() => installDeps((m) => (okNotice = m), (m) => (notice = m))}
+      onclick={installDeps}
       aria-label={updates.installingDeps ? t("Installiere…") : t("{list} installieren", { list: updates.missing.map((n) => DEPS[n]).join(" + ") })}
       title={t("Fehlt auf diesem Rechner: {list}. Klick installiert.", { list: updates.missing.map((n) => DEPS[n]).join(", ") })}
       ><DownloadIcon class="size-3.5" />
@@ -1425,10 +1294,10 @@
 
 <!-- The theme editor docks on the right (fixed, 340px): the app keeps working beside it as the live preview. -->
 <div class="flex h-[calc(100vh-2.25rem)] flex-col" style:padding-right={themeEditor.open ? "340px" : undefined}>
-  <Notice bind:text={skillNotice} />
+  <Notice bind:text={notices.skillNotice} />
   <!-- Ueber allen Ansichten: Fehler aus Update, Wach-Halt oder Alt+E kommen auch aus Terminal und Git -->
-  <Notice bind:text={notice} />
-  {#if !notice}<Notice bind:text={okNotice} kind="ok" />{/if}
+  <Notice bind:text={notices.notice} />
+  {#if !notices.notice}<Notice bind:text={notices.okNotice} kind="ok" />{/if}
   <Notice bind:text={ide.notice} kind="note" timeout={3000} />
   <!-- Meldungen von Erweiterungen in jeder Ansicht, wie ihre Dialoge -->
   <Notice bind:text={plugins.notice} kind={plugins.noticeKind} />
@@ -1462,7 +1331,7 @@
         />
       </div>
       <!-- Belongs to the list it reloads, not to the three actions. -->
-      <IconButton size="md" onclick={rescan} label={t("Neu einlesen ({mod}+R)", { mod })}><RefreshIcon class="size-3.5 {scanning ? 'animate-spin' : ''}" /></IconButton>
+      <IconButton size="md" onclick={rescan} label={t("Neu einlesen ({mod}+R)", { mod })}><RefreshIcon class="size-3.5 {projects.scanning ? 'animate-spin' : ''}" /></IconButton>
       <!-- At most three actions, all labelled except the gear; the rest lives in the + Projekt menu and the settings. -->
       <div class="flex items-center gap-1.5">
         <Button
@@ -1515,15 +1384,15 @@
       onpointermove={() => (navigated = true)}
       onpointerleave={() => (navigated = false)}
     >
-      {#if error}
-        <p class="text-destructive px-4 py-6 text-body">{error}</p>
-      {:else if scanning && repos.length === 0}
+      {#if projects.error}
+        <p class="text-destructive px-4 py-6 text-body">{projects.error}</p>
+      {:else if projects.scanning && projects.repos.length === 0}
         <p class="text-muted-foreground px-4 py-6 text-body">{t("Lese Git-Repos …")}</p>
       {:else}
         <Command.Empty class="px-4 py-6 text-left text-body">
-          {repos.length
+          {projects.repos.length
             ? t("Kein Projekt passt zu „{q}“.", { q: query.trim() })
-            : root
+            : projects.root
               ? t("Hier liegen keine Git-Repos.")
               : t("Noch keine Projekte: Ordner hinzufügen oder Dev-Ordner wählen ({mod}+O).", { mod })}
         </Command.Empty>
@@ -1533,14 +1402,14 @@
             onopen={openSessionTab}
           />
           <h2 class="text-muted-foreground text-meta flex gap-1.5 px-3 pt-4 font-semibold tracking-wide uppercase">
-            {t("Projekte")} <span class="font-normal">{repos.length}</span>
+            {t("Projekte")} <span class="font-normal">{projects.repos.length}</span>
           </h2>
         {/if}
         {#if shownGroups.length}
           <Command.Group heading={t("Gruppen")} class={subHead}>
             {#each shownGroups as g (g.name)}
               {@const live = sessions.some((s) => s.group === g.name)}
-              {@const members = g.paths.map((p) => split(repos.find((r) => r.path === p)?.rel ?? p)[1]).join(" · ")}
+              {@const members = g.paths.map((p) => split(projects.repos.find((r) => r.path === p)?.rel ?? p)[1]).join(" · ")}
               <ContextMenu.Root>
                 <ContextMenu.Trigger>
                   {#snippet child({ props })}
@@ -1576,7 +1445,7 @@
           <Command.Group heading={group.heading || undefined} class={subHead}>
             {#each group.items as item (item.repo.path)}
               {@const nr = flat.indexOf(item) + 1}
-              {@const pinned = pins.includes(item.repo.path)}
+              {@const pinned = projects.pins.includes(item.repo.path)}
               <!-- Rechtsklick waehlt die Zeile mit aus, damit klar ist, wofuer das Menue gilt -->
               <ContextMenu.Root onOpenChange={(o) => o && (selected = item.repo.path)}>
                 <ContextMenu.Trigger>
@@ -1730,7 +1599,7 @@
                       {@render repoItem(t("Unity-Support einrichten"), "", () => setupUnity(item.repo))}
                     {/if}
                     <ContextMenu.Separator class={menuSeparator} />
-                    {#if extra.includes(item.repo.path)}
+                    {#if projects.extra.includes(item.repo.path)}
                       {@render repoItem(t("Aus der Liste entfernen"), "", () => unlist(item.repo.path))}
                     {:else}
                       {@render repoItem(t("Vom Gerät löschen …"), "", () => askTrash(item.repo), true)}
@@ -1749,7 +1618,7 @@
   <div class="flex min-h-0 flex-1 flex-col {view === 'term' ? '' : 'hidden'}">
     {#if activeSession}
       {@const s = activeSession}
-      {@const g = s.group ? repoGroups.find((x) => x.name === s.group) : undefined}
+      {@const g = s.group ? projects.repoGroups.find((x) => x.name === s.group) : undefined}
       <ClaudeBar
         id={s.id}
         mode={modes[s.id]}
@@ -1856,17 +1725,17 @@
     {/if}
     <span class="flex-1"></span>
     <span class="tabular-nums">
-      {flat.length === repos.length ? t("{n} Projekte", { n: repos.length }) : t("{n} von {total}", { n: flat.length, total: repos.length })}
+      {flat.length === projects.repos.length ? t("{n} Projekte", { n: projects.repos.length }) : t("{n} von {total}", { n: flat.length, total: projects.repos.length })}
     </span>
     <TextButton
       class="max-w-44 gap-1 font-mono"
       onclick={pickRoot}
-      title={root ? t("Dev-Ordner wechseln ({mod}+O): {root}", { mod, root }) : t("Dev-Ordner wählen ({mod}+O)", { mod })}
+      title={projects.root ? t("Dev-Ordner wechseln ({mod}+O): {root}", { mod, root: projects.root }) : t("Dev-Ordner wählen ({mod}+O)", { mod })}
       ><FolderIcon class="size-3 shrink-0" /><span class="truncate">{short}</span></TextButton
     >
     <span class="flex items-center gap-1 opacity-70">
-      {#if scanning}{t("Lese ein …")}{:else if fromCache}{t("Stand gespeichert")}{:else if scannedAt}{t("aktualisiert {time}", {
-          time: new Date(scannedAt).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }),
+      {#if projects.scanning}{t("Lese ein …")}{:else if projects.fromCache}{t("Stand gespeichert")}{:else if projects.scannedAt}{t("aktualisiert {time}", {
+          time: new Date(projects.scannedAt).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }),
         })}{/if}
     </span>
     <TextButton tone="plain" class="gap-1.5" onclick={() => (help = true)}>
@@ -1889,7 +1758,7 @@
   <kbd class="bg-secondary text-foreground/80 border-border rounded border px-1.5 py-px font-mono text-[10px]">{key}</kbd>
 {/snippet}
 
-<RootDialog open={setup || rootOpen} first={setup} {root} onchoose={chooseRoot} onclose={() => (rootOpen = false)} />
+<RootDialog open={setup || rootOpen} first={setup} root={projects.root} onchoose={chooseRoot} onclose={() => (rootOpen = false)} />
 
 <Dialog.Root open={doomed !== null} onOpenChange={(o) => !o && !trashing && (doomed = null)}>
   <Dialog.Content class="sm:max-w-md">
@@ -1948,8 +1817,8 @@
 <JoinDialog bind:open={joinOpen} onjoin={join} />
 <GroupDialog
   group={groupEdit?.g ?? null}
-  {repos}
-  taken={repoGroups.map((g) => g.name).filter((n) => n !== groupEdit?.orig)}
+  repos={projects.repos}
+  taken={projects.repoGroups.map((g) => g.name).filter((n) => n !== groupEdit?.orig)}
   onsave={(g) => saveGroup(groupEdit?.orig ?? null, g)}
   oncancel={() => (groupEdit = null)}
 />
@@ -1961,11 +1830,11 @@
     repo={r.path}
     name={split(r.rel)[1]}
     kind={r.kind}
-    store={skillStore}
+    store={skillState.store}
     onproject={(ps) => setProjectSkills(r.path, ps)}
   />
 {/if}
-<ProfilesDialog bind:open={profilesOpen} store={skillStore} {repos} repo={current?.repo.path} onsave={saveProfiles} />
+<ProfilesDialog bind:open={profilesOpen} store={skillState.store} repos={projects.repos} repo={current?.repo.path} onsave={saveProfiles} />
 
 <UnityCloseDialog bind:path={unityClosePath} onclosed={(p) => loadUnityInfo(p, true)} />
 
@@ -1975,15 +1844,15 @@
 <CloneDialog
   bind:open={cloneOpen}
   {accounts}
-  root={root || home}
-  existing={repos.map((r) => r.path)}
+  root={projects.root || home}
+  existing={projects.repos.map((r) => r.path)}
   onclone={cloned}
   onaccounts={() => openSub("accounts", "clone")}
 />
 <CreateDialog
   bind:open={createOpen}
   {accounts}
-  root={root || home}
+  root={projects.root || home}
   oncreate={cloned}
   onaccounts={() => openSub("accounts", "create")}
 />

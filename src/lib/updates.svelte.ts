@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { t } from "./i18n.ts";
+import { notices } from "./notices.svelte.ts";
 
 export const updates = $state({
   update: null as Update | null,
@@ -37,13 +38,13 @@ export const DEPS: Record<string, string> = { claude: "Claude Code", git: "Git" 
 export async function loadMissing() {
   updates.missing = await invoke<string[]>("deps_missing").catch(() => []);
 }
-export async function installDeps(ok: (msg: string) => void, fail: (msg: string) => void) {
+export async function installDeps() {
   updates.installingDeps = true;
   for (const name of updates.missing) {
     try {
-      ok((await invoke<string>("deps_install", { name })) || t("{name} installiert.", { name: DEPS[name] }));
+      notices.okNotice = (await invoke<string>("deps_install", { name })) || t("{name} installiert.", { name: DEPS[name] });
     } catch (e) {
-      fail(String(e));
+      notices.notice = String(e);
       break;
     }
   }
