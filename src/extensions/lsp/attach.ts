@@ -6,7 +6,9 @@ import { bar } from "./bar.ts";
 import * as client from "./client.ts";
 import { ViewPlugin, type EditorView, type Extension, type LSPClient, type ViewUpdate } from "./cm.ts";
 import { clearDiagnostics, moved, settle, unpublish, unpublishServer } from "./diagnostics.ts";
+import { expandSelection } from "./expandSel.ts";
 import { ctx } from "./host.ts";
+import { foldingOf } from "./lspFold.ts";
 import { serverFor } from "./servers.ts";
 import { fileUri } from "./uri.ts";
 import type { StoreWorkspace } from "./workspace.ts";
@@ -78,9 +80,14 @@ export function start() {
   clear();
   client.start();
   handle = ctx.cm.registerExtension(extensionFor);
+  // Ohne Server: Auswahl erweitern (Grammatik-Schritte) und Faltung ueber den Server, je Dokument.
+  ctx.cm.registerExtension(expandSelection);
+  const folds = ctx.cm.registerFolding(foldingOf);
   client.onState((project, server, state) => {
     if (state?.phase !== "running") unpublishServer(project, server, !client.isOpen(project));
     handle.refresh();
+    // Die Faltung fragte beim Oeffnen schon, als der Server noch nicht lief: sonst kaeme sie erst nach dem ersten Tippen.
+    if (state?.phase === "running") folds.refresh();
   });
   ctx.editor.onDidSave(onDisk);
   ctx.editor.onDidChange(({ doc }) => {

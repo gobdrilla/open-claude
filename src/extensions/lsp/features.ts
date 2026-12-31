@@ -2,7 +2,11 @@
 // (6.7: Umbenennen, Quick-Fixes, Formatieren) kommen mit in diese Liste; ihre Client-Faehigkeiten als { clientCapabilities }.
 import { hoverTooltip, LSPPlugin, serverDiagnostics, signatureHelp, type Extension, type LSPClientExtension } from "./cm.ts";
 import { completion } from "./completion.ts";
+import { docHighlight } from "./docHighlight.ts";
+import { inlayHints } from "./inlay.ts";
+import { linkedEditing } from "./linked.ts";
 import type { LspPos, LspRange } from "./position.ts";
+import { semanticTokens } from "./semantic.ts";
 
 type Marked = string | { language: string; value: string };
 type Hover = { contents: Marked | Marked[] | { kind: "markdown" | "plaintext"; value: string }; range?: LspRange };
@@ -48,5 +52,11 @@ export const features: readonly (Extension | LSPClientExtension)[] = [
   signatureHelp(),
   // Nur wegen des automatischen Syncs nach 500 ms; die Befunde meldet diagnostics.ts.
   serverDiagnostics(),
+  // 6.6a: Anzeige. Faltung laeuft ueber ctx.cm.registerFolding (attach.ts), braucht hier nur die Faehigkeit.
+  semanticTokens,
+  docHighlight,
+  linkedEditing,
+  inlayHints,
+  { clientCapabilities: { textDocument: { foldingRange: { lineFoldingOnly: true } } } },
   { clientCapabilities: { workspace: { applyEdit: true, workspaceEdit: { documentChanges: true } } } },
 ];

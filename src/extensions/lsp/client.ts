@@ -14,13 +14,15 @@
 // (diagnostics.ts), Anfragen des Servers (REQUESTS).
 import DOMPurify from "dompurify";
 import type { RpcProcess } from "../../lib/plugins/atelier-editor";
-import type { LSPClient, Transport } from "./cm.ts";
+import type { LSPClient, StateEffectType, Transport } from "./cm.ts";
 import { Client } from "./completion.ts";
 import { publish } from "./diagnostics.ts";
 import { serverEdit } from "./edits.ts";
 import { features } from "./features.ts";
 import { ctx } from "./host.ts";
 import { t } from "./i18n.ts";
+import { refreshInlay } from "./inlay.ts";
+import { refreshSemantic } from "./semantic.ts";
 import { hint, initOptions, launch, Missing, resetServers, serverFor, SERVERS, SETTINGS } from "./servers.ts";
 import { fileUri } from "./uri.ts";
 import { StoreWorkspace } from "./workspace.ts";
@@ -129,9 +131,17 @@ const INIT = /^\{"jsonrpc":"2\.0","id":\d+,"method":"initialize",/;
 /** Frist je Anfrage: erste Antworten grosser Server (rust-analyzer beim Indexieren) dauern. */
 const TIMEOUT_MS = 15_000;
 
-/** Anfragen des Servers, die lsp-client mit MethodNotFound beantwortete. 6.6: hier auch codeLens/refresh und inlayHint/refresh. */
+/** Refresh-Anfrage: jeder sichtbare Editor dieses Servers fragt neu. */
+const refresh = (effect: StateEffectType<null>) => (client: LSPClient) => {
+  for (const f of (client.workspace as StoreWorkspace).files) f.view?.dispatch({ effects: effect.of(null) });
+  return Promise.resolve(null);
+};
+
+/** Anfragen des Servers, die lsp-client mit MethodNotFound beantwortete. 6.6: hier auch codeLens/refresh. */
 const REQUESTS: Record<string, (client: LSPClient, params: never) => Promise<unknown>> = {
   "workspace/applyEdit": (client, params: { edit: Parameters<typeof serverEdit>[1] }) => serverEdit(client, params.edit),
+  "workspace/inlayHint/refresh": refresh(refreshInlay),
+  "workspace/semanticTokens/refresh": refresh(refreshSemantic),
 };
 
 /** initialize/initialized ueber proc; wirft, wenn der Server vorher endet, ablehnt oder nicht antwortet (dann ist er beendet). */

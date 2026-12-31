@@ -22,3 +22,15 @@ export type Text = state.Text;
 export const { EditorView, ViewPlugin, hoverTooltip, showPanel } = ctx.cm.view;
 export type EditorView = view.EditorView;
 export type ViewUpdate = view.ViewUpdate;
+
+// 6.6a: Anzeige-Funktionen (semantic, docHighlight, linked, inlay, expandSel, lspFold).
+export const { Prec, RangeSetBuilder, StateEffect, StateField, EditorSelection } = ctx.cm.state;
+export type ChangeSpec = state.ChangeSpec;
+export type StateEffectType<T> = state.StateEffectType<T>;
+export type EditorSelection = state.EditorSelection;
+export type Range<T extends state.RangeValue> = state.Range<T>;
+export type Transaction = state.Transaction;
+export const { Decoration, WidgetType, keymap } = ctx.cm.view;
+export type Decoration = view.Decoration;
+export type DecorationSet = view.DecorationSet;
+export const { selectParentSyntax } = ctx.cm.commands;
