@@ -10,6 +10,8 @@
   import { ContextMenu } from "bits-ui";
   import { invoke } from "@tauri-apps/api/core";
   import { git, type FileChange, type Status } from "$lib/git";
+  import { draftOf } from "$lib/gitstore.svelte";
+  import { untrack } from "svelte";
   import { cleanSuggestion, prefixes, ticketFromBranch, withPrefix, withTicket } from "$lib/commitmsg.logic";
   import { prefs } from "$lib/editor.svelte";
   import { hunkPatch, linesPatch, type DiffFile, type Hunk } from "$lib/diff";
@@ -30,8 +32,13 @@
     onedit,
     onsubmodule,
     oncommand,
+    busy: viewBusy,
+    track,
   }: {
     repo: string;
+    /** Laeuft gerade eine Git-Aktion der Ansicht; Anzeige und Sperre macht GitView ueber track. */
+    busy: boolean;
+    track: <T>(label: string, action: () => Promise<T>) => Promise<T>;
     /** Run a custom command (Settings › Git) with these vars. */
     oncommand?: (c: GitCmd, vars: Record<string, string>) => void;
     status: Status;
@@ -42,6 +49,12 @@
     onsubmodule: (path: string) => void;
   } = $props();
 
+  // Entwurf, Sperre und Fehler liegen im Store: ein Commit laeuft weiter, wenn die Ansicht abgebaut wird.
+  // GitView baut das Panel beim Ebenenwechsel neu, `repo` steht also je Instanz fest.
+  const dir = untrack(() => repo);
+  const changed = untrack(() => onchange);
+  const d = draftOf(dir);
+
   const fileCmds = $derived(gitCmds.filter(usesFile));
   const conflicts = $derived(status.files.filter((f) => f.conflict));
   const staged = $derived(status.files.filter((f) => !f.conflict && f.index !== "." && f.index !== "?"));
@@ -50,7 +63,6 @@
   let sel = $state<{ path: string; staged: boolean } | null>(null);
   // null = Diff der gewaehlten Datei laedt noch
   let diff = $state<string | null>("");
-  let error = $state("");
 
   // Nach Statuswechsel: Datei auf der anderen Seite weiter zeigen, falls sie nur dort noch liegt.
   $effect(() => {
@@ -110,23 +122,23 @@
       .diff(repo, cur.path, cur.staged)
       .then((d) => sel === cur && (diff = d))
       .catch((e) => {
-        error = String(e);
+        d.error = String(e);
         if (sel === cur) diff = "";
       });
   });
 
   // busy sperrt den Commit, solange eine Aktion laeuft (sonst zwei Commits per doppeltem Strg+Enter).
-  let busy = $state(false);
+  const busy = $derived(d.busy > 0);
   async function run(action: () => Promise<unknown>) {
-    error = "";
-    busy = true;
+    d.error = "";
+    d.busy++;
     try {
       await action();
-      onchange();
+      changed();
     } catch (e) {
-      error = String(e);
+      d.error = String(e);
     } finally {
-      busy = false;
+      d.busy--;
     }
   }
 
@@ -164,7 +176,7 @@
     lines.size ? linesPatch(file, hunk, lines, reverse) : hunkPatch(file, hunk);
 
   function apply(p: string, cached: boolean, reverse: boolean) {
-    if (!p) error = t("Keine geänderte Zeile gewählt.");
+    if (!p) d.error = t("Keine geänderte Zeile gewählt.");
     else run(() => git.apply(repo, p, cached, reverse));
   }
 
@@ -254,9 +266,7 @@
   }
 
   // ---------- Commit ----------
-  let message = $state("");
-  let amend = $state(false);
-  const subjectLen = $derived(message.split("\n")[0].length);
+  const subjectLen = $derived(d.message.split("\n")[0].length);
   let msgRef = $state<HTMLTextAreaElement | null>(null);
 
   // Hints: commit types the project already uses, ticket key from the branch name.
@@ -274,66 +284,80 @@
   // Disabled rather than hidden once typing starts: the hint row must not jump away.
   const canSuggest = $derived(prefs.ai && staged.length > 0);
   function hint(next: string) {
-    message = next;
+    d.message = next;
     msgRef?.focus();
   }
 
-  let suggesting = $state(false);
   async function suggest() {
-    error = "";
-    suggesting = true;
+    d.error = "";
+    d.suggesting = true;
+    // Shaped like git's own COMMIT_EDITMSG (cursor on top, diff below the scissors), recent subjects for the style.
+    const recent = subjects.slice(0, 10).map((s) => `# ${s}\n`).join("");
     try {
-      const d = await git.diff(repo, null, true);
-      // Shaped like git's own COMMIT_EDITMSG (cursor on top, diff below the scissors), recent subjects for the style.
-      const recent = subjects.slice(0, 10).map((s) => `# ${s}\n`).join("");
+      const patch = await git.diff(dir, null, true);
       const raw = await invoke<string>("ai_complete", {
         path: "COMMIT_EDITMSG",
         before: "",
-        after: `\n# Please enter the commit message for your changes.\n# Recent commits:\n${recent}# ------------------------ >8 ------------------------\n${d.slice(0, 12000)}`,
+        after: `\n# Please enter the commit message for your changes.\n# Recent commits:\n${recent}# ------------------------ >8 ------------------------\n${patch.slice(0, 12000)}`,
       });
       const s = cleanSuggestion(raw);
-      if (!s) error = t("Kein Vorschlag, gleich noch mal versuchen.");
-      else if (!message.trim()) message = s;
+      if (!s) d.error = t("Kein Vorschlag, gleich noch mal versuchen.");
+      else if (!d.message.trim()) d.message = s;
     } catch (e) {
-      error = String(e);
+      d.error = String(e);
     } finally {
-      suggesting = false;
+      d.suggesting = false;
     }
   }
-  const canCommit = $derived(!busy && message.trim() !== "" && (amend || staged.length > 0));
-  // Fuer Amend geladene Nachricht; beim Abwaehlen wieder weg, sofern unveraendert.
-  let amendMsg = "";
+  const canCommit = $derived(!busy && d.message.trim() !== "" && (d.amend || staged.length > 0));
 
   async function toggleAmend() {
-    if (!amend) {
-      if (message === amendMsg) message = "";
-      amendMsg = "";
+    if (!d.amend) {
+      if (d.message === d.amendMsg) d.message = "";
+      d.amendMsg = d.amendHead = "";
       return;
     }
-    if (message.trim()) return;
+    d.error = "";
+    d.amendHead = status.head;
+    if (d.message.trim()) return;
     try {
-      const d = await git.show(repo, "HEAD");
-      if (!amend || message.trim()) return;
-      message = amendMsg = d.body.trim() ? `${d.commit.subject}\n\n${d.body.trim()}` : d.commit.subject;
+      const head = await git.show(dir, "HEAD");
+      if (!d.amend || d.message.trim()) return;
+      d.message = d.amendMsg = head.body.trim() ? `${head.commit.subject}\n\n${head.body.trim()}` : head.commit.subject;
     } catch (e) {
-      error = String(e);
+      d.error = String(e);
     }
   }
+  // Amend gilt dem Commit, bei dem es angehakt wurde: kommt ein neuer dazu (Claude, Terminal), abwaehlen statt
+  // den falschen umzuschreiben. Eine selbst getippte Nachricht bleibt.
+  $effect(() => {
+    if (!d.amend || d.busy || !d.amendHead || status.head === d.amendHead) return;
+    untrack(() => {
+      d.amend = false;
+      toggleAmend();
+      d.error = t("Amend abgewählt: Inzwischen gibt es einen anderen letzten Commit.");
+    });
+  });
 
   function commit(push = false) {
     if (!canCommit) return;
-    run(async () => {
-      await git.commit(repo, message, amend);
-      message = amendMsg = "";
-      amend = false;
+    const action = async () => {
+      const sent = d.message;
+      await git.commit(dir, sent, d.amend);
+      // Waehrend des Commits (Hooks) Getipptes bleibt stehen.
+      if (d.message === sent) d.message = "";
+      d.amendMsg = d.amendHead = "";
+      d.amend = false;
       if (!push) return;
       // Der Commit steht schon: Liste sofort aktualisieren, ein Push-Fehler darf ihn nicht verstecken.
-      onchange();
-      await git.push(repo, false).catch((e) => {
+      changed();
+      await git.push(dir, false).catch((e) => {
         throw t("Commit erstellt, Push fehlgeschlagen: {error}", { error: String(e) });
       });
-      onchange(true);
-    });
+      changed(true);
+    };
+    // Laeuft schon etwas (z. B. ein Push), dessen Anzeige und Sperre stehen lassen.
+    run(() => (viewBusy ? action() : track(push ? "Commit + Push" : "Commit", action)));
   }
 
   const color: Record<string, string> = {
@@ -517,7 +541,7 @@
 {/snippet}
 
 <div data-ui="git.changes" class="flex h-full min-h-0 flex-col text-ui">
-  <Notice bind:text={error} />
+  <Notice bind:text={d.error} />
   <div class="flex min-h-0 flex-1">
     <!-- Schrumpft mit, damit auch im kleinen Fenster Platz fuer den Diff bleibt -->
     <!-- Unter lg die halbe Breite: bei 900 px wurden sonst Listentitel und Commit-Bereich gequetscht -->
@@ -548,25 +572,25 @@
           placeholder={t("Commit-Nachricht ({mod}+Enter · mit {shift} auch pushen)", { mod: MOD, shift: SHIFT })}
           spellcheck={true}
           bind:ref={msgRef}
-          bind:value={message}
+          bind:value={d.message}
           onkeydown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
               // Amend braeuchte nach einem Push Force: das bleibt dem Force-Push in der Toolbar.
-              commit(e.shiftKey && !amend);
+              commit(e.shiftKey && !d.amend);
             }
           }}
         />
-        {#if (types.length || ticket || canSuggest) && !amend}
+        {#if (types.length || ticket || canSuggest) && !d.amend}
           <!-- Schmale Chips: die Typen passen auch in der schmalen Spalte in eine Zeile -->
           <div class="flex flex-wrap gap-0.5">
             {#each types as ty (ty)}
-              <Button variant="ghost" size="2xs" class="px-1 font-mono" title={t("Am Anfang einfügen")} onclick={() => hint(withPrefix(message, ty + ": "))}>
+              <Button variant="ghost" size="2xs" class="px-1 font-mono" title={t("Am Anfang einfügen")} onclick={() => hint(withPrefix(d.message, ty + ": "))}>
                 {ty}:
               </Button>
             {/each}
             {#if ticket}
-              <Button variant="ghost" size="2xs" class="font-mono" title={t("Am Anfang einfügen")} onclick={() => hint(withTicket(message, ticket))}>
+              <Button variant="ghost" size="2xs" class="font-mono" title={t("Am Anfang einfügen")} onclick={() => hint(withTicket(d.message, ticket))}>
                 {ticket}
               </Button>
             {/if}
@@ -575,17 +599,17 @@
                 variant="ghost"
                 size="2xs"
                 class="ml-auto"
-                disabled={suggesting || !!message.trim()}
-                title={message.trim() ? t("Nur bei leerer Nachricht") : t("Claude schreibt eine Nachricht zu den gestagten Änderungen")}
+                disabled={d.suggesting || !!d.message.trim()}
+                title={d.message.trim() ? t("Nur bei leerer Nachricht") : t("Claude schreibt eine Nachricht zu den gestagten Änderungen")}
                 onclick={suggest}
               >
-                {suggesting ? t("Claude schreibt …") : t("Vorschlag von Claude")}
+                {d.suggesting ? t("Claude schreibt …") : t("Vorschlag von Claude")}
               </Button>
             {/if}
           </div>
         {/if}
         <div class="flex flex-wrap items-center gap-2">
-          <Checkbox size="sm" bind:checked={amend} onchange={toggleAmend}>Amend</Checkbox>
+          <Checkbox size="sm" bind:checked={d.amend} onchange={toggleAmend}>Amend</Checkbox>
           <span
             class="flex-1 font-mono text-meta {subjectLen > 72
               ? 'text-destructive'
@@ -598,7 +622,7 @@
           </span>
           <!-- Wraps as one unit at narrow widths, and inside itself when even that is too wide; primary last as in dialog footers -->
           <div class="ml-auto flex flex-wrap justify-end gap-2">
-            {#if !amend}
+            {#if !d.amend}
               <Button size="xs" variant="outline" disabled={!canCommit} onclick={() => commit(true)} title="{MOD}+{SHIFT}+Enter">
                 Commit + Push
               </Button>
@@ -609,7 +633,7 @@
               disabled={!canCommit}
               onclick={() => commit()}
             >
-              {amend ? "Amend" : "Commit"}{staged.length ? ` (${staged.length})` : ""}
+              {d.amend ? "Amend" : "Commit"}{staged.length ? ` (${staged.length})` : ""}
             </Button>
           </div>
         </div>

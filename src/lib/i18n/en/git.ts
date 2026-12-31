@@ -187,6 +187,7 @@ export default {
   "Unstagen und verwerfen?": "Unstage and discard?",
   "{path} ist neu und wird gelöscht.": "{path} is new and will be deleted.",
   "Alle Änderungen in {path} (gestaget und nicht gestaget) gehen verloren.": "All changes in {path} (staged and unstaged) will be lost.",
+  "Amend abgewählt: Inzwischen gibt es einen anderen letzten Commit.": "Amend unticked: the last commit has changed in the meantime.",
   "Kein Vorschlag, gleich noch mal versuchen.": "No suggestion, try again in a moment.",
   "Commit erstellt, Push fehlgeschlagen: {error}": "Commit created, push failed: {error}",
   "Alles unstagen": "Unstage all",

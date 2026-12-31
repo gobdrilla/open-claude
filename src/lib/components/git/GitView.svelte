@@ -1,9 +1,9 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
-  import { confirm as ask } from "$lib/confirm.svelte";
+  import { canLeave, curOf, gitOf, refresh, run, track } from "$lib/gitstore.svelte";
   import Notice from "$lib/components/Notice.svelte";
   import { Button, Checkbox, ConfirmDialog, Dialog, DiffDialog, IconButton, PromptDialog, RefreshButton, Tabs, TextButton, menuContent, menuItem, menuSeparator, menuShortcut } from "$lib/atelier-ui";
-  import { tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { DropdownMenu } from "bits-ui";
   import { invoke } from "@tauri-apps/api/core";
   import { FILES_APP, MOD, SHIFT } from "$lib/editor.logic";
@@ -55,44 +55,29 @@
 
   const isUnity = $derived(unity);
 
-  // Geoeffnete Submodule, je Ebene relativ zur vorigen; alle Git-Aufrufe laufen auf cur.
-  let trail = $state<string[]>([]);
-  const cur = $derived(trail.length ? `${repo}/${trail.join("/")}` : repo);
+  // Geteilter Zustand des Projekts; das {#key} der Seite haelt `repo` je Instanz fest.
+  const s = gitOf(untrack(() => repo));
+  const cur = $derived(curOf(s));
+  const status = $derived(s.status);
+  const busy = $derived(s.busy);
   // Panels see paths inside the shown submodule; the editor wants them relative to the project.
-  const edit = $derived(onedit && ((p: string, line?: number) => onedit([...trail, p].join("/"), line)));
-  $effect(() => {
-    repo;
-    trail = [];
-  });
+  const edit = $derived(onedit && ((p: string, line?: number) => onedit([...s.trail, p].join("/"), line)));
   /** Ebene wechseln (ins Submodul oder per Pfadleiste zurueck). */
   async function goto(next: string[]) {
-    if (!(await canLeave())) return;
-    conflictPath = null;
-    status = null;
-    trail = next;
+    // Ein Submodul, das nach dem Verlassen der Ansicht fertig geladen ist, wechselt die Ebene nicht mehr.
+    if (gone || !(await canLeave(repo))) return;
+    s.conflictPath = null;
+    s.status = null;
+    s.trail = next;
   }
 
-  let status = $state<Status | null>(null);
-  let refreshKey = $state(0);
-  // Forge-Panels kosten API-Calls: nur nachziehen, wenn sich HEAD/Branch bewegt oder das Remote angefasst wurde.
-  let forgeKey = $state(0);
   let side = $state(stored("git.side", 240));
-  let tab = $state<"changes" | "history" | "releases" | "ci" | "unity">("changes");
   // Forge-Tabs erst beim ersten Oeffnen mounten: sonst API-Calls, obwohl nie hingeschaut wird.
   let seen = $state({ releases: false, ci: false, unity: false });
   let ciKind = $state<ForgeKind | null>(null);
   $effect(() => {
-    if (tab !== "changes" && tab !== "history") seen[tab] = true;
+    if (s.tab !== "changes" && s.tab !== "history") seen[s.tab] = true;
   });
-  let conflictPath = $state<string | null>(null);
-  let jumpTo = $state<string | null>(null);
-  let busy = $state("");
-  let error = $state("");
-  // Notice blendet error aus; ohne eigenes Flag stuende danach ewig "Lese Status …".
-  let loadError = $state(false);
-  let note = $state("");
-  // Full output of the last action when note only shows its last 2 lines.
-  let cmdOut = $state<{ title: string; text: string } | null>(null);
   let outOpen = $state(false);
   let shown = $state<{ title: string; diff: string } | null>(null);
   let confirm = $state<{ title: string; message: string; label: string; run: () => Promise<unknown> } | null>(null);
@@ -108,39 +93,44 @@
   const conflicts = $derived(status?.files.filter((f) => f.conflict).length ?? 0);
   const STATE_LABEL = { merge: "Merge", rebase: "Rebase", "cherry-pick": "Cherry-Pick", revert: "Revert" };
 
-  /** Status neu lesen; refreshKey laesst Sidebar und Verlauf nachziehen. Beim Fokus nur, wenn HEAD sich bewegt hat. */
-  export async function refresh(force = true, remote = false) {
-    const before = `${status?.head}|${status?.branch}`;
-    try {
-      status = await git.status(cur);
-      loadError = false;
-      // Nach Abbrechen/Fortsetzen (auch extern) steht die Datei nicht mehr im Konflikt: Editor zu, sonst zeigt er Altes.
-      if (conflictPath && !status.files.some((f) => f.conflict && f.path === conflictPath)) conflictPath = null;
-    } catch (e) {
-      error = `Status: ${e}`;
-      loadError = true;
-    }
-    const moved = before !== `${status?.head}|${status?.branch}`;
-    if (moved && status && cur === repo) onbranch?.(status.branch ?? status.head.slice(0, 7));
-    if (force || moved) refreshKey++;
-    if (remote || moved) forgeKey++;
-  }
+  /** Sidebar und Verlauf zeigen ihre Fehler selbst; ist die Ansicht schon zu, zeigt sie der naechste Besuch. */
+  const trackPanel = <T,>(label: string, action: () => Promise<T>) =>
+    track(s, label, action).catch((e) => {
+      if (gone) {
+        s.error = String(e);
+        refresh(s);
+      }
+      throw e;
+    });
 
   /** Fuer den Aktualisieren-Knopf in der Kopfleiste und F5; alte Meldungen gelten dann nicht mehr. */
-  export const reload = () => {
-    error = note = "";
-    return refresh(true, true);
+  const reload = () => {
+    s.error = s.note = "";
+    return refresh(s, true, true);
   };
 
-  let mergeDirty = $state(false);
-  /** Offener Merge-Editor mit Entscheidungen: erst nachfragen. */
-  export async function canLeave() {
-    return !conflictPath || !mergeDirty || (await ask(t("Merge-Editor schließen? Entscheidungen gehen verloren."), t("Schließen")));
-  }
-
+  // Der gemerkte Status steht sofort da und wird im Hintergrund erneuert.
   $effect(() => {
     cur;
-    untrack(refresh); // refresh liest status, sonst laedt jeder neue Status erneut: Endlosschleife
+    // Offene Dialoge galten der vorigen Ebene (Submodul inzwischen entfernt).
+    confirm = null;
+    branchOpen = stashOpen = tagOpen = jumpOpen = extOpen = false;
+    untrack(() => refresh(s, false)); // refresh liest status, sonst laedt jeder neue Status erneut: Endlosschleife
+  });
+
+  // Nur frisch gelesene Staende melden: der gemerkte kann einen alten Branch zeigen.
+  const remembered = untrack(() => s.status);
+  $effect(() => {
+    const st = s.status;
+    if (st && st !== remembered && !s.trail.length) untrack(() => onbranch?.(st.branch ?? st.head.slice(0, 7)));
+  });
+
+  // Entscheidungen im Merge-Editor und das Sprungziel gehoeren zu dieser Instanz.
+  let gone = false;
+  onDestroy(() => {
+    gone = true;
+    s.conflictPath = s.jumpTo = null;
+    s.mergeDirty = false;
   });
 
   // Konto des Repos (git config ocui.account) fuer Push/Pull/API und die Commit-Identitaet.
@@ -161,7 +151,7 @@
       const res = await forge.repoAccount(r);
       if (r === cur) acct = res;
     } catch (e) {
-      if (r === cur) error = t("Konto: {error}", { error: String(e) });
+      if (r === cur) s.error = t("Konto: {error}", { error: String(e) });
     }
   }
 
@@ -178,62 +168,33 @@
     lastAccounts = accounts;
     untrack(() => {
       loadAccount();
-      forgeKey++;
+      s.forgeKey++;
     });
   });
 
   /** Neues Konto setzen; Forge-Panels laden danach mit dessen Token nach. */
   async function setAccount(id: string | null) {
-    error = "";
+    s.error = "";
     try {
       acct = await forge.setRepoAccount(cur, id);
     } catch (e) {
-      error = String(e);
+      s.error = String(e);
     }
-    await refresh(true, true);
-  }
-
-  /** Aktion mit Ladeanzeige; Ausgabe von git als Hinweis, Fehler rot. */
-  async function run(label: string, action: () => Promise<unknown>) {
-    if (busy) return;
-    busy = label;
-    error = "";
-    note = "";
-    cmdOut = null;
-    try {
-      const out = await action();
-      const lines = typeof out === "string" ? out.trim().split("\n") : [];
-      if (lines[0]) note = lines.slice(-2).join(" · ");
-      if (lines.length > 2) cmdOut = { title: label, text: lines.join("\n") };
-    } catch (e) {
-      error = String(e);
-    }
-    busy = "";
-    await refresh(true, ["Fetch", "Pull", "Push", "Force-Push", "Tag-Push"].includes(label));
-  }
-
-  /** Ladeanzeige fuer Aktionen aus Sidebar und Verlauf; Fehler und Refresh bleiben beim Aufrufer. */
-  async function track<T>(label: string, action: () => Promise<T>): Promise<T> {
-    busy = label;
-    try {
-      return await action();
-    } finally {
-      busy = "";
-    }
+    await refresh(s, true, true);
   }
 
   const reveal = () =>
-    invoke("reveal", { path: repo.includes("\\") ? cur.replaceAll("/", "\\") : cur }).catch((e) => (error = String(e)));
+    invoke("reveal", { path: repo.includes("\\") ? cur.replaceAll("/", "\\") : cur }).catch((e) => (s.error = String(e)));
   // Only one filled action: pull first when behind (push would be rejected anyway), else push when ahead.
   // None during merge/rebase: git refuses both, the banner's Fortsetzen is the action then.
   const hot = $derived(status?.state !== "clean" ? null : status?.behind ? "pull" : status?.ahead ? "push" : null);
 
   const runCmd = (c: GitCmd, vars: Record<string, string> = {}) =>
-    run(c.name, () => git.custom(cur, c.command, { REPO: cur, SHA: status?.head ?? "", BRANCH: status?.branch ?? "", ...vars }));
+    run(s, c.name, () => git.custom(cur, c.command, { REPO: cur, SHA: status?.head ?? "", BRANCH: status?.branch ?? "", ...vars }));
 
-  const doFetch = () => run("Fetch", () => git.fetch(cur));
-  const pull = (rebase = false) => run("Pull", () => git.pull(cur, rebase));
-  const push = () => run("Push", () => git.push(cur, false));
+  const doFetch = () => run(s, "Fetch", () => git.fetch(cur));
+  const pull = (rebase = false) => run(s, "Pull", () => git.pull(cur, rebase));
+  const push = () => run(s, "Push", () => git.push(cur, false));
   const forcePush = () =>
     (confirm = {
       title: "Force-Push",
@@ -248,21 +209,21 @@
   async function doConfirm() {
     const c = confirm;
     confirm = null;
-    if (c) await run(c.title, c.run);
+    if (c) await run(s, c.title, c.run);
   }
 
   async function createBranch() {
     if (!branchOpen) return; // doppeltes Enter
     const name = branchName.trim();
     branchOpen = false;
-    if (name) await run("Branch", () => git.checkout(cur, name, true, null));
+    if (name) await run(s, "Branch", () => git.checkout(cur, name, true, null));
   }
 
   async function doStash() {
     if (!stashOpen) return; // doppeltes Enter
-    const s = stash;
+    const { message, untracked } = stash;
     stashOpen = false;
-    await run("Stash", () => git.stashPush(cur, s.message.trim() || null, s.untracked));
+    await run(s, "Stash", () => git.stashPush(cur, message.trim() || null, untracked));
   }
 
   const openJump = () => ((jumpRev = ""), (jumpOpen = true));
@@ -286,20 +247,21 @@
 
   function doTag(name: string, message: string | null, push: boolean) {
     tagOpen = false;
-    run(push ? "Tag-Push" : "Tag", async () => {
-      await git.tagCreate(cur, name, "HEAD", message);
-      if (push) return git.tagPush(cur, name);
+    const dir = cur; // nach dem await ist die Ansicht evtl. abgebaut
+    run(s, push ? "Tag-Push" : "Tag", async () => {
+      await git.tagCreate(dir, name, "HEAD", message);
+      if (push) return git.tagPush(dir, name);
     });
   }
 
   /** Gleiche Ref zweimal anklicken soll erneut springen, daher kurz auf null. */
   async function selectRef(ref: string) {
-    if (!(await canLeave())) return;
-    conflictPath = null;
-    tab = "history";
-    jumpTo = null;
+    if (!(await canLeave(repo))) return;
+    s.conflictPath = null;
+    s.tab = "history";
+    s.jumpTo = null;
     await tick();
-    jumpTo = ref;
+    s.jumpTo = ref;
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -307,11 +269,11 @@
     const k = e.key.toLowerCase();
     // Strg+1/2/3 switch views globally, so tabs use Alt+digit (e.code: macOS Option changes e.key).
     const alt = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
-    if (alt && e.code === "Digit1") tab = "changes";
-    else if (alt && e.code === "Digit2") tab = "history";
-    else if (alt && e.code === "Digit3") tab = "releases";
-    else if (alt && e.code === "Digit4") tab = "ci";
-    else if (alt && e.code === "Digit5" && isUnity) tab = "unity";
+    if (alt && e.code === "Digit1") s.tab = "changes";
+    else if (alt && e.code === "Digit2") s.tab = "history";
+    else if (alt && e.code === "Digit3") s.tab = "releases";
+    else if (alt && e.code === "Digit4") s.tab = "ci";
+    else if (alt && e.code === "Digit5" && isUnity) s.tab = "unity";
     else if (ctrl && e.shiftKey && k === "f") doFetch();
     else if (ctrl && e.shiftKey && k === "p") push();
     else if (ctrl && e.shiftKey && k === "l") pull();
@@ -322,7 +284,7 @@
   }
 </script>
 
-<svelte:window {onkeydown} onfocus={() => refresh(false)} />
+<svelte:window {onkeydown} onfocus={() => refresh(s, false)} />
 
 <!-- iconOnly: unter lg nur das Icon (Tooltip behaelt den Text), damit der Branch-Name im Kopf Platz hat. -->
 {#snippet tool(label: string, title: string, onclick: () => void, Icon: typeof CloudDownloadIcon, hot = false, iconOnly = false)}
@@ -381,10 +343,10 @@
         </div>
         <div class="flex min-w-0 flex-col leading-tight">
           <span class="text-muted-foreground flex min-w-0 items-center gap-1 truncate text-meta">
-            {#each [repo.split(/[\\/]/).filter(Boolean).pop(), ...trail] as name, i (i)}
+            {#each [repo.split(/[\\/]/).filter(Boolean).pop(), ...s.trail] as name, i (i)}
               {#if i}<span class="opacity-60">›</span>{/if}
-              {#if i < trail.length}
-                <TextButton tone="plain" underline class="block truncate" title={t("Zurück zu {name}", { name: name ?? "" })} onclick={() => goto(trail.slice(0, i))}>{name}</TextButton>
+              {#if i < s.trail.length}
+                <TextButton tone="plain" underline class="block truncate" title={t("Zurück zu {name}", { name: name ?? "" })} onclick={() => goto(s.trail.slice(0, i))}>{name}</TextButton>
               {:else}
                 <span class="truncate">{name}</span>
               {/if}
@@ -510,7 +472,7 @@
             ? t("{op} läuft – {n} Konflikte offen", { op: STATE_LABEL[status.state], n: conflicts })
             : t("{op} läuft – keine Konflikte mehr", { op: STATE_LABEL[status.state] })}
       </span>
-      <Button size="xs" variant={conflicts ? "secondary" : "default"} disabled={!!busy} onclick={() => run(t("Fortsetzen"), () => git.continue(cur))}
+      <Button size="xs" variant={conflicts ? "secondary" : "default"} disabled={!!busy} onclick={() => run(s, t("Fortsetzen"), () => git.continue(cur))}
         >{t("Fortsetzen")}</Button
       >
       <Button
@@ -528,11 +490,11 @@
     </div>
   {/if}
 
-  <Notice bind:text={error} />
-  {#if !error}
+  <Notice bind:text={s.error} />
+  {#if !s.error}
     <!-- Long output stays until closed: 5 s is too short to reach the button. -->
-    <Notice bind:text={note} kind="note" timeout={cmdOut ? 0 : 5000}>
-      {#if cmdOut}<TextButton class="shrink-0" onclick={() => (outOpen = true)}>{t("Ausgabe anzeigen")}</TextButton>{/if}
+    <Notice bind:text={s.note} kind="note" timeout={s.cmdOut ? 0 : 5000}>
+      {#if s.cmdOut}<TextButton class="shrink-0" onclick={() => (outOpen = true)}>{t("Ausgabe anzeigen")}</TextButton>{/if}
     </Notice>
   {/if}
 
@@ -543,33 +505,34 @@
         <Sidebar
           repo={cur}
           {status}
-          {refreshKey}
-          {forgeKey}
+          refreshKey={s.refreshKey}
+          forgeKey={s.forgeKey}
           busy={!!busy}
-          {track}
-          onchange={refresh}
+          track={trackPanel}
+          onchange={() => refresh(s)}
           onselectref={selectRef}
           onshowdiff={(title, diff) => (shown = { title, diff })}
-          onsubmodule={(p) => goto([...trail, p])}
+          onsubmodule={(p) => goto([...s.trail, p])}
           oncommand={runCmd}
         />
       </div>
       <Splitter bind:size={side} min={160} max={480} key="git.side" />
       <div class="flex min-w-0 flex-1 flex-col">
-        {#if conflictPath}
+        {#if s.conflictPath}
           <MergeEditor
             repo={cur}
-            path={conflictPath}
-            bind:dirty={mergeDirty}
+            path={s.conflictPath}
+            bind:dirty={s.mergeDirty}
             onclose={() => {
-              conflictPath = null;
-              refresh();
+              s.conflictPath = null;
+              s.mergeDirty = false;
+              refresh(s);
             }}
           />
         {:else}
           <Tabs
             pill
-            bind:value={tab}
+            bind:value={s.tab}
             tabs={[
               { id: "changes", label: t("Änderungen"), title: `${t("Änderungen")} (Alt+1)`, count: status.files.length },
               { id: "history", label: t("Verlauf"), title: `${t("Verlauf")} (Alt+2)` },
@@ -580,30 +543,32 @@
           />
           <div class="min-h-0 flex-1">
             <!-- Einmal geoeffnet bleiben alle gemountet: Auswahl und Scrollstand ueberleben den Tabwechsel. -->
-            <div class="h-full {tab === 'changes' ? '' : 'hidden'}">
+            <div class="h-full {s.tab === 'changes' ? '' : 'hidden'}">
               <ChangesPanel
                 repo={cur}
                 {status}
                 onedit={edit}
-                onsubmodule={(p) => goto([...trail, p])}
+                onsubmodule={(p) => goto([...s.trail, p])}
                 oncommand={runCmd}
-                onchange={(remote = false) => refresh(remote, remote)} onconflict={(p) => (conflictPath = p)} />
+                busy={!!busy}
+                track={(label, action) => track(s, label, action)}
+                onchange={(remote = false) => refresh(s, remote, remote)} onconflict={(p) => (s.conflictPath = p)} />
             </div>
-            <div class="h-full {tab === 'history' ? '' : 'hidden'}">
-              <HistoryPanel repo={cur} {jumpTo} {refreshKey} busy={!!busy} {track} onchange={refresh} onedit={edit} oncommand={runCmd} />
+            <div class="h-full {s.tab === 'history' ? '' : 'hidden'}">
+              <HistoryPanel repo={cur} jumpTo={s.jumpTo} refreshKey={s.refreshKey} busy={!!busy} track={trackPanel} onchange={() => refresh(s)} onedit={edit} oncommand={runCmd} />
             </div>
             {#if seen.releases}
-              <div class="h-full {tab === 'releases' ? '' : 'hidden'}">
-                <ReleasesPanel repo={cur} refreshKey={forgeKey} />
+              <div class="h-full {s.tab === 'releases' ? '' : 'hidden'}">
+                <ReleasesPanel repo={cur} refreshKey={s.forgeKey} />
               </div>
             {/if}
             {#if seen.ci}
-              <div class="h-full {tab === 'ci' ? '' : 'hidden'}">
-                <PipelinesPanel repo={cur} refreshKey={forgeKey} visible={tab === "ci"} bind:kind={ciKind} />
+              <div class="h-full {s.tab === 'ci' ? '' : 'hidden'}">
+                <PipelinesPanel repo={cur} refreshKey={s.forgeKey} visible={s.tab === "ci"} bind:kind={ciKind} />
               </div>
             {/if}
             {#if seen.unity}
-              <div class="h-full {tab === 'unity' ? '' : 'hidden'}">
+              <div class="h-full {s.tab === 'unity' ? '' : 'hidden'}">
                 <UnityPanel {repo} />
               </div>
             {/if}
@@ -611,12 +576,12 @@
         {/if}
       </div>
     </div>
-  {:else if loadError}
+  {:else if s.loadError}
     <div class="text-muted-foreground flex items-center gap-2 px-4 py-6">
       {t("Status konnte nicht gelesen werden.")}
       <RefreshButton loading={false} onclick={reload} />
     </div>
-  {:else if !error}
+  {:else if !s.error}
     <p class="text-muted-foreground px-4 py-6">{t("Lese Status …")}</p>
   {/if}
 </div>
@@ -626,9 +591,9 @@
 <Dialog.Root bind:open={outOpen}>
   <Dialog.Content class="sm:max-w-2xl">
     <Dialog.Header>
-      <Dialog.Title>{cmdOut?.title}</Dialog.Title>
+      <Dialog.Title>{s.cmdOut?.title}</Dialog.Title>
     </Dialog.Header>
-    <pre class="max-h-96 overflow-auto font-mono text-meta whitespace-pre-wrap">{cmdOut?.text}</pre>
+    <pre class="max-h-96 overflow-auto font-mono text-meta whitespace-pre-wrap">{s.cmdOut?.text}</pre>
     <div class="flex justify-end">
       <Button variant="ghost" size="sm" onclick={() => (outOpen = false)}>{t("Schließen")}</Button>
     </div>
@@ -672,7 +637,7 @@
 
 <TagDialog target={tagOpen ? "HEAD" : null} onsubmit={doTag} oncancel={() => (tagOpen = false)} />
 
-<RepoExtensionsDialog bind:open={extOpen} repo={cur} name={[repo.split(/[\\/]/).filter(Boolean).pop(), ...trail].join(" › ")} />
+<RepoExtensionsDialog bind:open={extOpen} repo={cur} name={[repo.split(/[\\/]/).filter(Boolean).pop(), ...s.trail].join(" › ")} />
 
 <PromptDialog
   open={stashOpen}

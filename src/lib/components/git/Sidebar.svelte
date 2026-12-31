@@ -134,13 +134,14 @@
       ? many ? t("Remote-Branches löschen") : t("Remote-Branch löschen")
       : many ? t("Branches löschen") : t("Branch löschen");
     const what = shown(list);
+    const dir = repo; // die Ebene kann waehrend der Schleife wechseln
     askConfirm(title, remote ? t("{what} auf dem Server löschen?", { what }) : t("{what} lokal löschen?", { what }), async () => {
       const unmerged: string[] = [];
       try {
         // shortcut: one git call (remote: one push) per branch, batch in Rust if deleting dozens of remote branches is too slow.
         for (const n of list) {
           try {
-            await git.branchDelete(repo, n, false, remote);
+            await git.branchDelete(dir, n, false, remote);
           } catch (e) {
             if (remote || !String(e).includes("not fully merged")) throw e;
             unmerged.push(n);
@@ -156,7 +157,7 @@
             ? t("{what} enthält Commits, die in keinem anderen Branch liegen. Trotzdem löschen?", { what: shown(unmerged) })
             : t("{what} enthalten Commits, die in keinem anderen Branch liegen. Trotzdem löschen?", { what: shown(unmerged) }),
           async () => {
-            for (const n of unmerged) await git.branchDelete(repo, n, true, false);
+            for (const n of unmerged) await git.branchDelete(dir, n, true, false);
           },
         );
     });
@@ -360,7 +361,10 @@
   const notIn = t("Nicht in {base}").split("{base}");
   const updateSub = (path: string | null) => run(t("Submodule"), () => git.submoduleUpdate(repo, path));
   // Nicht geladen: leerer Ordner, erst holen
-  const openSub = (m: Submodule) => (m.state === "-" ? updateSub(m.path).then(() => onsubmodule(m.path)) : onsubmodule(m.path));
+  const openSub = (m: Submodule) => {
+    const dir = repo;
+    return m.state === "-" ? updateSub(m.path).then(() => repo === dir && onsubmodule(m.path)) : onsubmodule(m.path);
+  };
 
   async function showStash(s: Stash) {
     try {

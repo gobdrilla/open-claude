@@ -53,6 +53,7 @@
   import { typeCommand } from "$lib/claudecmd";
   import Splitter, { stored } from "$lib/components/Splitter.svelte";
   import GitView from "$lib/components/git/GitView.svelte";
+  import { canLeave, dropGit, gitOf, refresh } from "$lib/gitstore.svelte";
   import EditorView from "$lib/components/editor/EditorView.svelte";
   import { drop, isDirty, open as openFile } from "$lib/editor.svelte";
   import { claudeTarget, ide, listenIde } from "$lib/ide.svelte";
@@ -194,7 +195,6 @@
   const running = $derived(new Set(sessions.filter((s) => !s.group).map((s) => s.repo.path)));
   // Git-Ansicht ueberdeckt Liste und Terminal; Terminals laufen darunter weiter.
   let gitRepo = $state<Repo | null>(null);
-  let gitView = $state<GitView>();
   // Editor-Ansicht: wie Git nur gemountet, solange sie zu sehen ist; die Puffer liegen in $lib/editor.svelte.
   let editRepo = $state<Repo | null>(null);
   // Empfehlungen des Projekts im Editor (nie automatisch installiert).
@@ -565,7 +565,7 @@
           moved ||= r.path === gitRepo?.path;
         }
       }
-      if (moved) gitView?.refresh(false);
+      if (moved && gitRepo) refresh(gitOf(gitRepo.path), false);
     };
     const poll = async () => {
       followBranches().catch(() => {});
@@ -604,7 +604,7 @@
   /** neu: weitere Sitzung im selben Projekt statt zur offenen zu wechseln. */
   async function launch(repo?: Repo, neu = false) {
     if (!repo) return;
-    if (gitRepo && gitView && !(await gitView.canLeave())) return;
+    if (gitRepo && !(await canLeave(gitRepo.path))) return;
     // Vor dem Start schreiben, damit claude die Skills schon sieht; ein Fehler haelt den Start nicht auf.
     // Nie konfigurierte Projekte bleiben unberuehrt.
     if (!isFree(repo) && !running.has(repo.path) && managed(skillState.store, repo.path, repo.kind)) await syncSkills([repo.path]);
@@ -622,7 +622,7 @@
     const [main, ...rest] = g.paths.map((p) => projects.repos.find((r) => r.path === p)).filter((r) => r !== undefined);
     // Nicht still ein anderes Repo zum Haupt-Repo machen: claude startete sonst im falschen Ordner
     if (main?.path !== g.paths[0]) return void (notices.notice = t("Gruppe „{name}“: Haupt-Repo nicht gefunden ({path}).", { name: g.name, path: g.paths[0] }));
-    if (gitRepo && gitView && !(await gitView.canLeave())) return;
+    if (gitRepo && !(await canLeave(gitRepo.path))) return;
     leaveGit();
     editRepo = null;
     let s = neu ? undefined : sessions.find((s) => s.group === g.name);
@@ -666,7 +666,7 @@
 
   /** Genau diese Sitzung im Terminal zeigen: wie launch, ohne nach Projekt oder Gruppe aufzuloesen. */
   async function openSessionTab(id: string) {
-    if (gitRepo && gitView && !(await gitView.canLeave())) return;
+    if (gitRepo && !(await canLeave(gitRepo.path))) return;
     leaveGit();
     editRepo = null;
     active = id;
@@ -677,7 +677,7 @@
   /** Another repo of the group in the same view; the git view may hold back (unfinished merge etc.). */
   async function switchRepo(r: Repo) {
     if (view === "git") {
-      if (gitView && !(await gitView.canLeave())) return;
+      if (gitRepo && !(await canLeave(gitRepo.path))) return;
       leaveGit();
       openGit(r);
     } else await openEdit(r);
@@ -784,7 +784,7 @@
   /** Editor-Ansicht fuer das Projekt; Terminal laeuft weiter, ungespeicherte Puffer bleiben beim Wechsel erhalten. */
   async function openEdit(repo?: Repo) {
     if (!repo || isFree(repo)) return;
-    if (gitRepo && gitView && !(await gitView.canLeave())) return;
+    if (gitRepo && !(await canLeave(gitRepo.path))) return;
     leaveGit();
     active = null;
     editRepo = repo;
@@ -953,6 +953,7 @@
       await invoke("trash_repo", { path: repo.path, root: projects.root });
       // Der Dialog hat das Loeschen schon bestaetigt: Puffer des Projekts ohne zweite Frage verwerfen.
       drop(repo.path, true);
+      dropGit(repo.path);
       projects.repos = projects.repos.filter((r) => r.path !== repo.path);
       if (projects.pins.includes(repo.path)) await togglePin(repo.path);
       await saveCache();
@@ -965,7 +966,7 @@
   }
 
   async function back() {
-    if (gitRepo && gitView && !(await gitView.canLeave())) return;
+    if (gitRepo && !(await canLeave(gitRepo.path))) return;
     // Zurueck zur Liste schliesst den Editor des Projekts: bei ungespeicherten Aenderungen fragt drop nach.
     if (editRepo && !(await drop(editRepo.path))) return;
     // Back on the list the project just left is selected, so Strg+D/Enter act on it and not on a stale hover.
@@ -990,7 +991,7 @@
 
   /** Geteilter Sitzung beitreten: eigener Tab, das Terminal verbindet sich zum Host. */
   async function join(ticket: string) {
-    if (gitRepo && gitView && !(await gitView.canLeave())) return;
+    if (gitRepo && !(await canLeave(gitRepo.path))) return;
     leaveGit();
     editRepo = null;
     const id = crypto.randomUUID();
@@ -1600,7 +1601,7 @@
                     {/if}
                     <ContextMenu.Separator class={menuSeparator} />
                     {#if projects.extra.includes(item.repo.path)}
-                      {@render repoItem(t("Aus der Liste entfernen"), "", () => unlist(item.repo.path))}
+                      {@render repoItem(t("Aus der Liste entfernen"), "", () => (dropGit(item.repo.path), unlist(item.repo.path)))}
                     {:else}
                       {@render repoItem(t("Vom Gerät löschen …"), "", () => askTrash(item.repo), true)}
                     {/if}
@@ -1694,7 +1695,6 @@
     <div class="min-h-0 flex-1">
       {#key gitRepo.path}
         <GitView
-          bind:this={gitView}
           repo={gitRepo.path}
           unity={isUnity(gitRepo)}
           onedit={async (path, line) => {

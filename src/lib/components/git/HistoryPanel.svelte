@@ -313,10 +313,11 @@
   let tagSha = $state<string | null>(null);
   function doTag(name: string, message: string | null, push: boolean) {
     const sha = tagSha!;
+    const dir = repo;
     tagSha = null;
     run("Tag", async () => {
-      await git.tagCreate(repo, name, sha, message);
-      if (push) await git.tagPush(repo, name);
+      await git.tagCreate(dir, name, sha, message);
+      if (push) await git.tagPush(dir, name);
     });
   }
 
