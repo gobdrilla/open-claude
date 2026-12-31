@@ -8,7 +8,6 @@
   import { homeDir } from "@tauri-apps/api/path";
   import { settings, type Store } from "$lib/settings";
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
-  import { check, type Update } from "@tauri-apps/plugin-updater";
   import { FILES_APP, SHIFT } from "$lib/editor.logic";
   import { relaunch } from "@tauri-apps/plugin-process";
   import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
@@ -40,6 +39,9 @@
   import TerminalIcon from "@lucide/svelte/icons/terminal";
   import { fuzzy } from "$lib/fuzzy";
   import { clampZoom, zoomKey, zoomStep } from "$lib/zoom";
+  import { installDrag, installLinkLock, installZoomGestures, windowOp } from "$lib/shell";
+  import { DEPS, checkUpdate, installDeps, installUpdateCheck, loadMissing, updates } from "$lib/updates.svelte";
+  import HelpDialog from "$lib/components/shell/HelpDialog.svelte";
   import IdleAmongUs from "$lib/components/IdleAmongUs.svelte";
   import Terminal from "$lib/components/Terminal.svelte";
   import ClaudeBar from "$lib/components/ClaudeBar.svelte";
@@ -397,21 +399,11 @@
   // macOS: native Ampeln im Overlay-Titelbalken (tauri.macos.conf.json) statt eigener Knoepfe.
   const mac = navigator.userAgent.includes("Mac");
   const mod = mac ? "⌘" : t("Strg");
-  // Windows/Linux spell keys out like the OS does (Strg+Umschalt+N, Enter); the symbols are the Mac way.
-  const enter = mac ? "⏎" : "Enter";
   // Im macOS-Vollbild sind die Ampeln weg, dann kein Platz dafuer freihalten.
   let fullscreen = $state(false);
   const lights = $derived(mac && !fullscreen);
-  // Eigene Commands statt core:window-Rechte: die naehmen jedes Label, auch das der Sicherheitsfrage (src-tauri/src/ask.rs).
-  const windowOp = (op: string) => invoke("window_op", { op }).catch(() => {});
   onMount(() => {
-    // data-drag: Fenster ziehen, Doppelklick maximiert (Ersatz fuer data-tauri-drag-region).
-    const drag = (e: MouseEvent) => {
-      if (e.button !== 0 || !(e.target as Element).hasAttribute("data-drag")) return;
-      e.preventDefault();
-      windowOp(e.detail === 2 ? "maximize" : "drag");
-    };
-    window.addEventListener("mousedown", drag);
+    const offDrag = installDrag();
     // Rust messages (errors, tray) in the UI language.
     invoke("set_lang", { lang: LANG }).catch(() => {});
     const win = getCurrentWindow();
@@ -421,7 +413,7 @@
     };
     sync();
     const off = win.onResized(sync);
-    return () => (window.removeEventListener("mousedown", drag), off.then((f) => f()));
+    return () => (offDrag(), off.then((f) => f()));
   });
 
   // Zoom in Prozent ueber den nativen Webview-Zoom: skaliert alle Ansichten und Dialoge gleich.
@@ -434,133 +426,14 @@
     applyZoom(zoomStep(zoom, dir));
     store?.set("zoom", zoom);
   }
-  onMount(() => {
-    // Flaechen mit eigenem Zoom (Bildansicht) bekommen ihre Ereignisse selbst.
-    const own = (e: Event) => !!(e.target as Element | null)?.closest?.("[data-own-zoom]");
-    // Mausrad-Raste = ein Schritt; Touchpad-Pinch (viele kleine Deltas) wird gesammelt, je 40 Einheiten ein
-    // Schritt. Eine Zeitsperre liess beim durchgehenden Pinchen nur einen Schritt pro Geste durch.
-    let acc = 0;
-    let lastAt = 0;
-    const onWheel = (e: WheelEvent) => {
-      if (!(e.ctrlKey || (mac && e.metaKey)) || !e.deltaY || own(e)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || Math.abs(e.deltaY) >= 50) {
-        acc = 0;
-        return setZoom(-Math.sign(e.deltaY));
-      }
-      if (e.timeStamp - lastAt > 300) acc = 0;
-      lastAt = e.timeStamp;
-      acc += e.deltaY;
-      while (Math.abs(acc) >= 40) {
-        const d = Math.sign(acc);
-        acc -= d * 40;
-        setZoom(-d);
-      }
-    };
-    // WebKit (macOS) meldet Pinch als GestureEvent mit kumulativem scale statt als Strg+Rad: je ~12 % ein
-    // Schritt. preventDefault verhindert zudem das native Vergroessern der ganzen Seite.
-    let base = 1;
-    const onGesture = (e: Event) => {
-      e.preventDefault();
-      if (own(e)) return;
-      const scale = (e as Event & { scale: number }).scale;
-      if (e.type === "gesturestart") base = 1;
-      else if (e.type === "gesturechange" && Math.abs(Math.log(scale / base)) >= 0.12) {
-        setZoom(scale > base ? 1 : -1);
-        base = scale;
-      }
-    };
-    const gestures = ["gesturestart", "gesturechange"];
-    // Nicht passiv, sonst wirkt preventDefault nicht; Capture, damit es auch ueber dem Terminal greift.
-    window.addEventListener("wheel", onWheel, { capture: true, passive: false });
-    for (const t of gestures) window.addEventListener(t, onGesture, { passive: false });
-    return () => {
-      window.removeEventListener("wheel", onWheel, { capture: true });
-      for (const t of gestures) window.removeEventListener(t, onGesture);
-    };
-  });
+  onMount(() => installZoomGestures(setZoom, mac));
 
-  // Links nie in der App-Webview oder einem neuen App-Fenster oeffnen (zeigte sonst 404 vom Dev-Server bzw.
-  // ein leeres Fenster): http(s) im System-Browser, alles andere (relativ, file:, javascript:) verwerfen.
-  onMount(() => {
-    const external = (href: string) => {
-      try {
-        const u = new URL(href, location.href);
-        if (u.origin !== location.origin && (u.protocol === "https:" || u.protocol === "http:")) forge.openUrl(u.href).catch(() => {});
-      } catch {}
-    };
-    const open = window.open;
-    window.open = (url) => (url && external(String(url)), null);
-    // Bubble-Phase: Markdown.svelte u. a. erledigen ihre Links selbst (defaultPrevented).
-    const onClick = (e: MouseEvent) => {
-      const a = (e.target as Element | null)?.closest?.("a[href]");
-      if (!a || e.defaultPrevented) return;
-      e.preventDefault();
-      external(a.getAttribute("href")!);
-    };
-    // Natives WebView-Kontextmenue nie zeigen (Browser-Eintraege, auf Links "In neuem Fenster oeffnen").
-    // Bubble-Phase: eigene Menues (bits-ui) haben ihr contextmenu da schon verarbeitet.
-    // Opt-in spellcheck fields keep the native menu: it carries the correction suggestions.
-    const onMenu = (e: MouseEvent) => {
-      if (!(e.target as Element | null)?.closest?.('[spellcheck="true"]')) e.preventDefault();
-    };
-    window.addEventListener("click", onClick);
-    window.addEventListener("auxclick", onClick);
-    window.addEventListener("contextmenu", onMenu);
-    return () => {
-      window.open = open;
-      window.removeEventListener("click", onClick);
-      window.removeEventListener("auxclick", onClick);
-      window.removeEventListener("contextmenu", onMenu);
-    };
-  });
+  onMount(installLinkLock);
 
-  // Neue Version aus GitHub-Releases, beim Start und alle 4 h; Fehler (offline, Dev-Build) still ignorieren.
-  let update = $state<Update | null>(null);
   let version = $state("");
   getVersion().then((v) => (version = v));
-  let updating = $state(false);
-  let checking = $state(false);
-  /** Returns the result message for a manual check (shown in the settings dialog). */
-  async function checkUpdate(manual = false) {
-    if (updating || checking) return "";
-    checking = true;
-    try {
-      update = (await check()) ?? update;
-      return manual && !update ? t("L'Atelier ist aktuell.") : "";
-    } catch (e) {
-      return manual ? t("Update-Prüfung fehlgeschlagen: {e}", { e: String(e) }) : "";
-    } finally {
-      checking = false;
-    }
-  }
-  onMount(() => {
-    checkUpdate();
-    const id = setInterval(checkUpdate, 4 * 60 * 60 * 1000);
-    return () => clearInterval(id);
-  });
-
-  // Fehlende Voraussetzungen (claude, unter Windows Git): Knopf in der Titelleiste installiert sie.
-  const DEPS: Record<string, string> = { claude: "Claude Code", git: "Git" };
-  let missing = $state<string[]>([]);
-  let installingDeps = $state(false);
-  onMount(async () => {
-    missing = await invoke<string[]>("deps_missing").catch(() => []);
-  });
-  async function installDeps() {
-    installingDeps = true;
-    for (const name of missing) {
-      try {
-        okNotice = (await invoke<string>("deps_install", { name })) || t("{name} installiert.", { name: DEPS[name] });
-      } catch (e) {
-        notice = String(e);
-        break;
-      }
-    }
-    missing = await invoke<string[]>("deps_missing").catch(() => missing);
-    installingDeps = false;
-  }
+  onMount(installUpdateCheck);
+  onMount(loadMissing);
 
   const sessionsLost = () =>
     sessions.length === 1 ? t("1 laufende Claude-Sitzung wird dabei beendet.") : t("{n} laufende Claude-Sitzungen werden dabei beendet.", { n: sessions.length });
@@ -591,16 +464,16 @@
 
   async function installUpdate(ask = confirm) {
     if (!(await mayRestart(t("Update installieren?"), ask))) return;
-    updating = true;
+    updates.updating = true;
     try {
-      await update!.download();
+      await updates.update!.download();
       // Windows: install() beendet die App per process::exit, RunEvent::Exit (Aufraeumen) liefe nicht.
       if (!mac) await invoke("before_update");
-      await update!.install();
+      await updates.update!.install();
       await relaunch();
     } catch (e) {
       notice = String(e);
-      updating = false;
+      updates.updating = false;
     }
   }
 
@@ -1485,29 +1358,29 @@
       ><RotateCcwIcon class="size-3.5 lg:hidden" /><span class="max-lg:hidden">{t("Normal neu starten")}</span></Button
     >
   {/if}
-  {#if update}
+  {#if updates.update}
     <Button
       variant="ghost"
       size="xs"
       class="text-primary mr-1 gap-1.5"
-      disabled={updating}
+      disabled={updates.updating}
       onclick={() => installUpdate()}
-      aria-label={updating ? t("Aktualisiere…") : `Update ${update.version}`}
-      title={t("Update installieren und neu starten") + (update.body ? `\n\n${update.body}` : "")}
-      ><DownloadIcon class="size-3.5" /> <span class="max-lg:hidden">{updating ? t("Aktualisiere…") : `Update ${update.version}`}</span></Button
+      aria-label={updates.updating ? t("Aktualisiere…") : `Update ${updates.update.version}`}
+      title={t("Update installieren und neu starten") + (updates.update.body ? `\n\n${updates.update.body}` : "")}
+      ><DownloadIcon class="size-3.5" /> <span class="max-lg:hidden">{updates.updating ? t("Aktualisiere…") : `Update ${updates.update.version}`}</span></Button
     >
   {/if}
-  {#if missing.length}
+  {#if updates.missing.length}
     <Button
       variant="ghost"
       size="xs"
       class="mr-1 gap-1.5 text-warning"
-      disabled={installingDeps}
-      onclick={installDeps}
-      aria-label={installingDeps ? t("Installiere…") : t("{list} installieren", { list: missing.map((n) => DEPS[n]).join(" + ") })}
-      title={t("Fehlt auf diesem Rechner: {list}. Klick installiert.", { list: missing.map((n) => DEPS[n]).join(", ") })}
+      disabled={updates.installingDeps}
+      onclick={() => installDeps((m) => (okNotice = m), (m) => (notice = m))}
+      aria-label={updates.installingDeps ? t("Installiere…") : t("{list} installieren", { list: updates.missing.map((n) => DEPS[n]).join(" + ") })}
+      title={t("Fehlt auf diesem Rechner: {list}. Klick installiert.", { list: updates.missing.map((n) => DEPS[n]).join(", ") })}
       ><DownloadIcon class="size-3.5" />
-      <span class="max-lg:hidden">{installingDeps ? t("Installiere…") : t("{list} installieren", { list: missing.map((n) => DEPS[n]).join(" + ") })}</span></Button
+      <span class="max-lg:hidden">{updates.installingDeps ? t("Installiere…") : t("{list} installieren", { list: updates.missing.map((n) => DEPS[n]).join(" + ") })}</span></Button
     >
   {/if}
   {#if !mac}
@@ -2016,19 +1889,6 @@
   <kbd class="bg-secondary text-foreground/80 border-border rounded border px-1.5 py-px font-mono text-[10px]">{key}</kbd>
 {/snippet}
 
-{#snippet keys(title: string, list: string[][])}
-  <section>
-    <h3 class="text-muted-foreground text-meta mb-2 font-semibold tracking-wide uppercase">{title}</h3>
-    <!-- 16rem, same in every section: spelled-out keys ("Umschalt + Esc / Strg + Umschalt + W") wrapped at 12rem. -->
-    <dl class="text-body grid grid-cols-[16rem_1fr] items-center gap-x-4 gap-y-1.5">
-      {#each list as [key, what] (key)}
-        <dt class="border-border text-meta justify-self-start rounded border px-1.5 py-0.5 font-mono whitespace-nowrap">{key}</dt>
-        <dd class="text-muted-foreground">{what}</dd>
-      {/each}
-    </dl>
-  </section>
-{/snippet}
-
 <RootDialog open={setup || rootOpen} first={setup} {root} onchoose={chooseRoot} onclose={() => (rootOpen = false)} />
 
 <Dialog.Root open={doomed !== null} onOpenChange={(o) => !o && !trashing && (doomed = null)}>
@@ -2061,9 +1921,9 @@
   bind:amongUs
   {mac}
   {version}
-  {update}
-  {checking}
-  {updating}
+  update={updates.update}
+  checking={updates.checking}
+  updating={updates.updating}
   {autostart}
   {tray}
   {lidAwake}
@@ -2081,64 +1941,7 @@
   ongitaccounts={() => openSub("accounts", "settings")}
   onhelp={() => openSub("help", "settings")}
 />
-<Dialog.Root bind:open={help}>
-  <!-- 3xl: room for the spelled-out keys and a one-line description next to them -->
-  <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-    <Dialog.Header>
-      <Dialog.Title>{t("Tastenkürzel")}</Dialog.Title>
-      <Dialog.Description>{t("Ein Schema für alle Ansichten. Alles lässt sich auch ohne Maus bedienen.")}</Dialog.Description>
-    </Dialog.Header>
-    <div class="grid gap-5">
-      {@render keys(t("Überall"), [
-        [`${mod} + 1 / 2 / 3`, t("Claude / Editor / Git des Projekts (auf der Startseite: des gewählten)")],
-        [`${mod} + ${SHIFT} + E`, t("Projektordner im {app} öffnen", { app: FILES_APP })],
-        [`${SHIFT} + Esc / ${mod} + ${SHIFT} + W`, t("Zurück zu den Projekten, Sitzung läuft weiter")],
-        [`F1 / ${mod} + /`, t("Diese Übersicht")],
-        [`${mod} + + / − / 0`, t("Zoom größer / kleiner / zurücksetzen")],
-        [t("{mod} + Mausrad", { mod }), t("Zoom")],
-      ])}
-      {@render keys(t("Startseite"), [
-        [t("{enter} / Klick", { enter }), t("Claude im Projekt öffnen")],
-        ["↑ ↓", t("Projekt wählen")],
-        [`${mac ? "⌥" : "Alt"} + 1 … 9`, t("Treffer 1 … 9 öffnen (Ziffern erscheinen, solange die Taste gedrückt ist)")],
-        [`${mod} + K`, t("Suche fokussieren")],
-        [`${mod} + D`, t("Projekt anpinnen")],
-        [`${mod} + N`, t("Repo klonen")],
-        [`${mod} + ${SHIFT} + N`, t("Neues Repo anlegen")],
-        [`${mod} + T`, t("Claude ohne Projekt (im Home-Ordner)")],
-        [`${mod} + R`, t("Neu einlesen")],
-        [`${mod} + O`, t("Dev-Ordner wechseln")],
-        [t("Rechtsklick"), t("Weitere Aktionen, z. B. vom Gerät löschen")],
-        ["Esc", t("Suche leeren, sonst schließen (bzw. ins Tray)")],
-      ])}
-      {@render keys("Claude", [[mac ? "⌘ + C / ⌘ + V" : `${t("Strg")} + ${SHIFT} + C / ${t("Strg")} + V`, t("Im Terminal kopieren / einfügen")]])}
-      {@render keys("Editor", [
-        [`${mod} + S`, t("Datei speichern")],
-        [`${mod} + P`, t("Datei suchen und öffnen")],
-        [`${mod} + ${SHIFT} + P`, t("Befehlspalette")],
-        [`${mod} + ${SHIFT} + F`, t("In Dateien suchen")],
-        [`${mod} + ${SHIFT} + O / ${mod} + T`, t("Symbol in der Datei / im Projekt suchen")],
-        [`${mod} + ${SHIFT} + M`, t("Probleme ein- und ausblenden")],
-        [`${mac ? "⌃" : t("Strg")} + G`, t("Zu Zeile springen")],
-        [`${mac ? "⌃" : t("Strg")} + Tab / ${mac ? "⌃" : t("Strg")} + ${SHIFT} + Tab`, t("Zuletzt verwendete Dateien durchgehen, Loslassen öffnet")],
-        [t("Doppelklick auf Tab"), t("Vorschau-Tab (kursiv) behalten")],
-        [t("Tab ziehen"), t("Umsortieren, an eine Kante ziehen teilt den Bereich")],
-      ])}
-      {@render keys("Git", [
-        ["Esc", t("Zurück zu den Projekten")],
-        ["Alt + 1 … 5", t("Änderungen / Verlauf / Releases / CI / Unity")],
-        [`${mod} + ${SHIFT} + F`, "Fetch"],
-        [`${mod} + ${SHIFT} + L`, "Pull"],
-        [`${mod} + ${SHIFT} + P`, "Push"],
-        ["F5", t("Aktualisieren")],
-        [`${mod} + ${enter}`, "Commit"],
-        [t("Leertaste"), t("Datei stagen / unstagen")],
-        [`F7 / ${SHIFT} + F7`, t("Merge-Editor: nächster / vorheriger Konflikt")],
-        [`${mod} + S`, t("Merge-Editor: speichern")],
-      ])}
-    </div>
-  </Dialog.Content>
-</Dialog.Root>
+<HelpDialog bind:open={help} {mac} {mod} />
 <ClaudeSettingsDialog bind:open={claudeOpen} />
 <ClaudeAccountsDialog bind:open={claudeAccountsOpen} running={sessions.length} />
 {#if activeSession && !activeSession.guest}<ShareDialog bind:open={shareOpen} id={activeSession.id} cwd={activeSession.repo.path} />{/if}
