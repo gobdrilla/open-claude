@@ -2,11 +2,19 @@
   import { Dialog } from "$lib/atelier-ui";
   import { FILES_APP, SHIFT } from "$lib/editor.logic";
   import { t } from "$lib/i18n";
+  import { keyLabels, keyPair, keyRange } from "$lib/keys.logic";
+  import { keys as keymap } from "$lib/keys.svelte";
 
   let { open = $bindable(), mac, mod }: { open: boolean; mac: boolean; mod: string } = $props();
 
   // Windows/Linux spell keys out like the OS does (Strg+Umschalt+N, Enter); the symbols are the Mac way.
   const enter = $derived(mac ? "⏎" : "Enter");
+  // Die Hilfe schreibt mit Leerzeichen; "" laesst die Zeile weg.
+  const all = (id: string) => keyLabels(keymap.map, id, " + ");
+  const key = (id: string) => all(id)[0] ?? "";
+  const alt = (...list: string[]) => list.filter(Boolean).join(" / ");
+  const range = (dots: boolean, ...ids: string[]) => keyRange(keymap.map, ids, dots, " + ");
+  const nine = Array.from({ length: 9 }, (_, i) => `start.open${i + 1}`);
 </script>
 
 {#snippet keys(title: string, list: string[][])}
@@ -14,8 +22,8 @@
     <h3 class="text-muted-foreground text-meta mb-2 font-semibold tracking-wide uppercase">{title}</h3>
     <!-- 16rem, same in every section: spelled-out keys ("Umschalt + Esc / Strg + Umschalt + W") wrapped at 12rem. -->
     <dl class="text-body grid grid-cols-[16rem_1fr] items-center gap-x-4 gap-y-1.5">
-      {#each list as [key, what] (key)}
-        <dt class="border-border text-meta justify-self-start rounded border px-1.5 py-0.5 font-mono whitespace-nowrap">{key}</dt>
+      {#each list.filter(([key]) => key) as [key, what] (what)}
+        <dt class="border-border text-meta justify-self-start rounded border px-1.5 py-0.5 font-mono whitespace-pre">{key}</dt>
         <dd class="text-muted-foreground">{what}</dd>
       {/each}
     </dl>
@@ -31,51 +39,51 @@
     </Dialog.Header>
     <div class="grid gap-5">
       {@render keys(t("Überall"), [
-        [`${mod} + 1 / 2 / 3`, t("Claude / Editor / Git des Projekts (auf der Startseite: des gewählten)")],
-        [`${mod} + ${SHIFT} + E`, t("Projektordner im {app} öffnen", { app: FILES_APP })],
-        [`${SHIFT} + Esc / ${mod} + ${SHIFT} + W`, t("Zurück zu den Projekten, Sitzung läuft weiter")],
-        [`F1 / ${mod} + /`, t("Diese Übersicht")],
+        [range(false, "view.claude", "view.editor", "view.git"), t("Claude / Editor / Git des Projekts (auf der Startseite: des gewählten)")],
+        [key("project.reveal"), t("Projektordner im {app} öffnen", { app: FILES_APP })],
+        [alt(...all("view.back").reverse()), t("Zurück zu den Projekten, Sitzung läuft weiter")],
+        [alt("F1", key("help.toggle")), t("Diese Übersicht")],
         [`${mod} + + / − / 0`, t("Zoom größer / kleiner / zurücksetzen")],
         [t("{mod} + Mausrad", { mod }), t("Zoom")],
       ])}
       {@render keys(t("Startseite"), [
         [t("{enter} / Klick", { enter }), t("Claude im Projekt öffnen")],
         ["↑ ↓", t("Projekt wählen")],
-        [`${mac ? "⌥" : "Alt"} + 1 … 9`, t("Treffer 1 … 9 öffnen (Ziffern erscheinen, solange die Taste gedrückt ist)")],
-        [`${mod} + K`, t("Suche fokussieren")],
-        [`${mod} + D`, t("Projekt anpinnen")],
-        [`${mod} + N`, t("Repo klonen")],
-        [`${mod} + ${SHIFT} + N`, t("Neues Repo anlegen")],
-        [`${mod} + T`, t("Claude ohne Projekt (im Home-Ordner)")],
-        [`${mod} + R`, t("Neu einlesen")],
-        [`${mod} + O`, t("Dev-Ordner wechseln")],
+        [range(true, ...nine), t("Treffer 1 … 9 öffnen (Ziffern erscheinen, solange die Taste gedrückt ist)")],
+        [key("start.search"), t("Suche fokussieren")],
+        [key("start.pin"), t("Projekt anpinnen")],
+        [key("start.clone"), t("Repo klonen")],
+        [key("start.create"), t("Neues Repo anlegen")],
+        [key("start.free"), t("Claude ohne Projekt (im Home-Ordner)")],
+        [key("start.rescan"), t("Neu einlesen")],
+        [key("start.root"), t("Dev-Ordner wechseln")],
         [t("Rechtsklick"), t("Weitere Aktionen, z. B. vom Gerät löschen")],
         ["Esc", t("Suche leeren, sonst schließen (bzw. ins Tray)")],
       ])}
       {@render keys("Claude", [[mac ? "⌘ + C / ⌘ + V" : `${t("Strg")} + ${SHIFT} + C / ${t("Strg")} + V`, t("Im Terminal kopieren / einfügen")]])}
       {@render keys("Editor", [
-        [`${mod} + S`, t("Datei speichern")],
-        [`${mod} + P`, t("Datei suchen und öffnen")],
-        [`${mod} + ${SHIFT} + P`, t("Befehlspalette")],
-        [`${mod} + ${SHIFT} + F`, t("In Dateien suchen")],
-        [`${mod} + ${SHIFT} + O / ${mod} + T`, t("Symbol in der Datei / im Projekt suchen")],
-        [`${mod} + ${SHIFT} + M`, t("Probleme ein- und ausblenden")],
-        [`${mac ? "⌃" : t("Strg")} + G`, t("Zu Zeile springen")],
+        [key("editor.save"), t("Datei speichern")],
+        [key("editor.quickOpen"), t("Datei suchen und öffnen")],
+        [key("editor.commands"), t("Befehlspalette")],
+        [key("editor.search"), t("In Dateien suchen")],
+        [keyPair(key("editor.fileSymbols"), key("editor.projectSymbols")), t("Symbol in der Datei / im Projekt suchen")],
+        [key("editor.problems"), t("Probleme ein- und ausblenden")],
+        [key("editor.gotoLine"), t("Zu Zeile springen")],
         [`${mac ? "⌃" : t("Strg")} + Tab / ${mac ? "⌃" : t("Strg")} + ${SHIFT} + Tab`, t("Zuletzt verwendete Dateien durchgehen, Loslassen öffnet")],
         [t("Doppelklick auf Tab"), t("Vorschau-Tab (kursiv) behalten")],
         [t("Tab ziehen"), t("Umsortieren, an eine Kante ziehen teilt den Bereich")],
       ])}
       {@render keys("Git", [
         ["Esc", t("Zurück zu den Projekten")],
-        ["Alt + 1 … 5", t("Änderungen / Verlauf / Releases / CI / Unity")],
-        [`${mod} + ${SHIFT} + F`, "Fetch"],
-        [`${mod} + ${SHIFT} + L`, "Pull"],
-        [`${mod} + ${SHIFT} + P`, "Push"],
-        ["F5", t("Aktualisieren")],
-        [`${mod} + ${enter}`, "Commit"],
+        [range(true, "git.changes", "git.history", "git.releases", "git.ci", "git.unity"), t("Änderungen / Verlauf / Releases / CI / Unity")],
+        [key("git.fetch"), "Fetch"],
+        [key("git.pull"), "Pull"],
+        [key("git.push"), "Push"],
+        [key("git.refresh"), t("Aktualisieren")],
+        [key("git.commit").replace("Enter", enter), "Commit"],
         [t("Leertaste"), t("Datei stagen / unstagen")],
-        [`F7 / ${SHIFT} + F7`, t("Merge-Editor: nächster / vorheriger Konflikt")],
-        [`${mod} + S`, t("Merge-Editor: speichern")],
+        [keyPair(key("merge.next"), key("merge.prev")), t("Merge-Editor: nächster / vorheriger Konflikt")],
+        [key("merge.save"), t("Merge-Editor: speichern")],
       ])}
     </div>
   </Dialog.Content>

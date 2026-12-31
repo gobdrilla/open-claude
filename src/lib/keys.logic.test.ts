@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildKeymap, command, conflicts, keyLabel, parseKeys, type KeyEvent } from "./keys.logic.ts";
+import { buildKeymap, command, conflicts, keyLabel, keyLabels, keyPair, keyRange, parseKeys, type KeyEvent } from "./keys.logic.ts";
 
 type Mod = "ctrl" | "meta" | "alt" | "shift" | "altgr";
 const ev = (key: string, code: string, ...m: Mod[]): KeyEvent => ({
@@ -107,4 +107,20 @@ test("mehrere Kontexte: eine lokale User-Regel nimmt dem globalen Standard die T
   const map = buildKeymap([{ command: "git.push", key: "Ctrl+1" }], [], false);
   assert.equal(command(map, ev("1", "Digit1", "ctrl"), ["global", "git"]), "git.push");
   assert.equal(command(map, ev("1", "Digit1", "ctrl"), ["global", "editor"]), "view.claude");
+});
+
+test("Anzeige: alle Tasten, Trenner, Bereiche und Paare", () => {
+  assert.deepEqual(keyLabels(std, "view.back", " + "), ["Strg + Umschalt + W", "Umschalt + Esc"]);
+  assert.equal(keyLabel(buildKeymap([], [], true), "start.open1", ""), "⌥1");
+  const views = ["view.claude", "view.editor", "view.git"];
+  const nine = Array.from({ length: 9 }, (_, i) => `start.open${i + 1}`);
+  assert.equal(keyRange(std, views, false, " + "), "Strg + 1 / 2 / 3");
+  assert.equal(keyRange(std, nine, true), "Alt+1 … 9");
+  const own = buildKeymap([{ command: "view.editor", key: "Ctrl+J" }], [], false);
+  assert.equal(keyRange(own, views, false), "Strg+1\nStrg+J\nStrg+3");
+  const none = buildKeymap(views.map((command) => ({ command, remove: true })), [], false);
+  assert.equal(keyRange(none, views, false), "");
+  assert.equal(keyRange(buildKeymap([{ command: "view.claude", remove: true }], [], false), views, false), "—\nStrg+2\nStrg+3");
+  assert.equal(keyPair("F7", ""), "F7 / —");
+  assert.equal(keyPair("", ""), "");
 });

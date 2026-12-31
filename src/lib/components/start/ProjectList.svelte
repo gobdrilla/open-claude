@@ -10,9 +10,9 @@
   export const isUnity = (repo: Repo) => repo.kind === "Unity";
 
   export const ROW_VIEWS = [
-    ["Claude", "term", TerminalIcon, 1],
-    ["Editor", "edit", FileCodeIcon, 2],
-    ["Git", "git", GitBranchIcon, 3],
+    ["Claude", "term", TerminalIcon, "view.claude"],
+    ["Editor", "edit", FileCodeIcon, "view.editor"],
+    ["Git", "git", GitBranchIcon, "view.git"],
   ] as const;
 
   export async function reveal(repo?: Repo) {
@@ -48,7 +48,8 @@
   import TrashDialog from "$lib/components/start/TrashDialog.svelte";
   import UnityCloseDialog from "$lib/components/unity/UnityCloseDialog.svelte";
   import { confirm } from "$lib/confirm.svelte";
-  import { FILES_APP, SHIFT } from "$lib/editor.logic";
+  import { FILES_APP } from "$lib/editor.logic";
+  import { keyText, withKey } from "$lib/keys.svelte";
   import { fuzzy } from "$lib/fuzzy";
   import { git, forge } from "$lib/git";
   import { dropGit } from "$lib/gitstore.svelte";
@@ -65,7 +66,6 @@
   let {
     home,
     mac,
-    mod,
     altHeld,
     onclone,
     oncreate,
@@ -77,7 +77,6 @@
   }: {
     home: string;
     mac: boolean;
-    mod: string;
     altHeld: boolean;
     onclone: () => void;
     oncreate: () => void;
@@ -367,7 +366,7 @@
       />
     </div>
     <!-- Belongs to the list it reloads, not to the three actions. -->
-    <IconButton size="md" onclick={rescan} label={t("Neu einlesen ({mod}+R)", { mod })}><RefreshIcon class="size-3.5 {projects.scanning ? 'animate-spin' : ''}" /></IconButton>
+    <IconButton size="md" onclick={rescan} label={withKey(t("Neu einlesen"), "start.rescan")}><RefreshIcon class="size-3.5 {projects.scanning ? 'animate-spin' : ''}" /></IconButton>
     <!-- At most three actions, all labelled except the gear; the rest lives in the + Projekt menu and the settings. -->
     <div class="flex items-center gap-1.5">
       <Button
@@ -375,7 +374,7 @@
         size="sm"
         class="gap-1.5 {sessions.list.some((s) => isFree(s.repo)) ? 'text-primary' : ''}"
         onclick={launchFree}
-        title={t("Claude im Home-Ordner starten, ohne Git ({mod}+T)", { mod })}><TerminalIcon class="size-3.5" /> {t("Claude ohne Projekt")}</Button
+        title={withKey(t("Claude im Home-Ordner starten, ohne Git"), "start.free")}><TerminalIcon class="size-3.5" /> {t("Claude ohne Projekt")}</Button
       >
       <DropdownMenu.Root>
         <DropdownMenu.Trigger>
@@ -386,11 +385,11 @@
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={4} class={cn(menuContent, "min-w-56 rounded-lg shadow-lg")}>
             {#each [
-              [FolderDownIcon, t("Repo klonen …"), `${mod}+N`, onclone],
-              [FolderPlusIcon, t("Neues Repo anlegen …"), `${mod}+${SHIFT}+N`, oncreate],
+              [FolderDownIcon, t("Repo klonen …"), keyText("start.clone"), onclone],
+              [FolderPlusIcon, t("Neues Repo anlegen …"), keyText("start.create"), oncreate],
               [FolderInputIcon, t("Ordner hinzufügen …"), "", addProject],
               [UserPlusIcon, t("Sitzung beitreten …"), "", onjoin],
-              [FolderIcon, t("Dev-Ordner wechseln …"), `${mod}+O`, pickRoot],
+              [FolderIcon, t("Dev-Ordner wechseln …"), keyText("start.root"), pickRoot],
             ] as const as [Icon, label, key, onSelect], i (label)}
               {#if i === 4}<DropdownMenu.Separator class={menuSeparator} />{/if}
               <DropdownMenu.Item class={cn(menuItem, "py-1.5")} {onSelect}>
@@ -430,7 +429,7 @@
           ? t("Kein Projekt passt zu „{q}“.", { q: query.trim() })
           : projects.root
             ? t("Hier liegen keine Git-Repos.")
-            : t("Noch keine Projekte: Ordner hinzufügen oder Dev-Ordner wählen ({mod}+O).", { mod })}
+            : `${withKey(t("Noch keine Projekte: Ordner hinzufügen oder Dev-Ordner wählen"), "start.root")}.`}
       </Command.Empty>
       {#if nav.view === "list" && sessions.list.some((s) => sessions.tabs[s.id] === "ask") && !query.trim()}
         <SessionOverview
@@ -482,6 +481,7 @@
           {#each group.items as item (item.repo.path)}
             {@const nr = flat.indexOf(item) + 1}
             {@const pinned = projects.pins.includes(item.repo.path)}
+            {@const altKey = altHeld && nr <= 9 ? keyText(`start.open${nr}`, mac ? "" : "+") : ""}
             <!-- Rechtsklick waehlt die Zeile mit aus, damit klar ist, wofuer das Menue gilt -->
             <ContextMenu.Root onOpenChange={(o) => o && (selected = item.repo.path)}>
               <ContextMenu.Trigger>
@@ -582,9 +582,9 @@
                         </Badge>
                       {/if}
                       <!-- Alt+1..9 hint replaces the age only while Alt is held -->
-                      {#if altHeld && nr <= 9}
-                        <kbd class="text-muted-foreground border-border text-meta w-12 shrink-0 rounded border text-center font-mono"
-                          >{mac ? `⌥${nr}` : `Alt+${nr}`}</kbd
+                      {#if altKey}
+                        <kbd class="text-muted-foreground border-border text-meta min-w-12 shrink-0 rounded border text-center font-mono"
+                          >{altKey}</kbd
                         >
                       {:else}
                         <span class="text-muted-foreground w-12 shrink-0 text-right font-mono text-meta tabular-nums">
@@ -595,12 +595,12 @@
                     <!-- Only the selected row renders its actions: 3 buttons per row cost ~24k nodes at 300 projects. -->
                     {#if selected === item.repo.path}
                     <div class="row-actions -my-1 hidden items-center gap-0.5 group-data-selected/command-item:flex">
-                      {#each ROW_VIEWS as [name, key, Icon, n] (key)}
+                      {#each ROW_VIEWS as [name, key, Icon, view] (key)}
                         <Button
                           variant="ghost"
                           size="xs"
                           class="text-ui gap-1.5 {key === 'term' && sessions.running.has(item.repo.path) ? 'text-primary' : ''}"
-                          title="{name} ({mod}+{n})"
+                          title={withKey(name, view)}
                           onpointerdown={(e) => e.stopPropagation()}
                           onclick={(e) => {
                             e.stopPropagation();
@@ -617,17 +617,17 @@
                 <ContextMenu.Content
                   class={cn(menuContent, "min-w-52 rounded-lg shadow-lg")}
                 >
-                  {@render repoItem(sessions.running.has(item.repo.path) ? t("Zur Claude-Sitzung") : t("Claude starten"), `${mod}+1`, () => launch(item.repo))}
+                  {@render repoItem(sessions.running.has(item.repo.path) ? t("Zur Claude-Sitzung") : t("Claude starten"), keyText("view.claude"), () => launch(item.repo))}
                   {#if sessions.running.has(item.repo.path)}
                     {@render repoItem(t("Weitere Claude-Sitzung"), "", () => launch(item.repo, true))}
                   {/if}
-                  {@render repoItem("Editor", `${mod}+2`, () => openEdit(item.repo))}
-                  {@render repoItem(t("Git-Ansicht"), `${mod}+3`, () => openGit(item.repo))}
+                  {@render repoItem("Editor", keyText("view.editor"), () => openEdit(item.repo))}
+                  {@render repoItem(t("Git-Ansicht"), keyText("view.git"), () => openGit(item.repo))}
                   <ContextMenu.Separator class={menuSeparator} />
-                  {@render repoItem(t("Im {app} zeigen", { app: FILES_APP }), `${mod}+${SHIFT}+E`, () => reveal(item.repo))}
+                  {@render repoItem(t("Im {app} zeigen", { app: FILES_APP }), keyText("project.reveal"), () => reveal(item.repo))}
                   {@render repoItem(t("Im Browser öffnen"), "", () => browse(item.repo))}
                   {@render repoItem(t("Pfad kopieren"), "", () => navigator.clipboard.writeText(item.repo.path))}
-                  {@render repoItem(pinned ? t("Nicht mehr anpinnen") : t("Anpinnen"), `${mod}+D`, () => togglePin(item.repo.path))}
+                  {@render repoItem(pinned ? t("Nicht mehr anpinnen") : t("Anpinnen"), keyText("start.pin"), () => togglePin(item.repo.path))}
                   {@render repoItem(t("Repo-Gruppe erstellen …"), "", () => (groupEdit = { orig: null, g: { name: "", paths: [item.repo.path] } }))}
                   {#if isUnity(item.repo)}
                     <ContextMenu.Separator class={menuSeparator} />
@@ -670,7 +670,7 @@
   <TextButton
     class="max-w-44 gap-1 font-mono"
     onclick={pickRoot}
-    title={projects.root ? t("Dev-Ordner wechseln ({mod}+O): {root}", { mod, root: projects.root }) : t("Dev-Ordner wählen ({mod}+O)", { mod })}
+    title={projects.root ? `${withKey(t("Dev-Ordner wechseln"), "start.root")}: ${projects.root}` : withKey(t("Dev-Ordner wählen"), "start.root")}
     ><FolderIcon class="size-3 shrink-0" /><span class="truncate">{short}</span></TextButton
   >
   <span class="flex items-center gap-1 opacity-70">

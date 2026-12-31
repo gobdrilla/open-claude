@@ -384,7 +384,7 @@
 
 {#if amongUs.on}<IdleAmongUs rate={amongUs.rate} volume={amongUs.volume} />{/if}
 
-<TitleBar {mac} {mod} {zoom} onclose={() => closeWindow()} onupdate={() => installUpdate()} />
+<TitleBar {mac} {zoom} onclose={() => closeWindow()} onupdate={() => installUpdate()} />
 
 <!-- The theme editor docks on the right (fixed, 340px): the app keeps working beside it as the live preview. -->
 <div class="flex h-[calc(100vh-2.25rem)] flex-col" style:padding-right={themeEditor.open ? "340px" : undefined}>
@@ -408,7 +408,6 @@
     bind:this={list}
     {home}
     {mac}
-    {mod}
     {altHeld}
     onclone={() => (dialogs.clone = true)}
     oncreate={() => (dialogs.create = true)}

@@ -16,6 +16,7 @@
   import TerminalIcon from "@lucide/svelte/icons/terminal";
   import XIcon from "@lucide/svelte/icons/x";
   import { t } from "$lib/i18n";
+  import { withKey } from "$lib/keys.svelte";
   import { VIEW_OPEN, back, hasView, nav, switchRepo } from "$lib/nav.svelte";
   import { split } from "$lib/projects.svelte";
   import { restarter, safeMode } from "$lib/safemode";
@@ -23,7 +24,7 @@
   import { DEPS, installDeps, updates } from "$lib/updates.svelte";
   import { cn } from "$lib/utils";
 
-  let { mac, mod, zoom, onclose, onupdate }: { mac: boolean; mod: string; zoom: number; onclose: () => void; onupdate: () => void } = $props();
+  let { mac, zoom, onclose, onupdate }: { mac: boolean; zoom: number; onclose: () => void; onupdate: () => void } = $props();
 
   // Maximiert-Zustand fuers Icon; aendert sich auch per Doppelklick auf die Titelleiste oder Win+Pfeil.
   let maximized = $state(false);
@@ -46,9 +47,9 @@
   const views = $derived(
     (
       [
-        ["Claude", "term", `Claude (${mod}+1)`, TerminalIcon],
-        ["Editor", "edit", `Editor (${mod}+2)`, FileCodeIcon],
-        ["Git", "git", `Git (${mod}+3)`, GitBranchIcon],
+        ["Claude", "term", withKey("Claude", "view.claude"), TerminalIcon],
+        ["Editor", "edit", withKey("Editor", "view.editor"), FileCodeIcon],
+        ["Git", "git", withKey("Git", "view.git"), GitBranchIcon],
       ] as const satisfies readonly (readonly [string, ViewKey, string, typeof TerminalIcon])[]
     ).filter((v) => hasView(v[1])),
   );
@@ -71,7 +72,7 @@
       class="{lights ? '' : '-ml-1.5'} mr-2 gap-1.5"
       onclick={back}
       aria-label={t("Projekte")}
-      title={t("Zurück zu den Projekten ({mod}+Umschalt+W)", { mod })}><ArrowLeftIcon class="size-3.5" /> <span class={safeMode ? "max-lg:hidden" : "max-sm:hidden"}>{t("Projekte")}</span></Button
+      title={withKey(t("Zurück zu den Projekten"), "view.back")}><ArrowLeftIcon class="size-3.5" /> <span class={safeMode ? "max-lg:hidden" : "max-sm:hidden"}>{t("Projekte")}</span></Button
     >
     <!-- Bei wenig Platz kuerzt sich zuerst der Pfad, dann der Branch, zuletzt der Name (shrink-Gewichte; kleinere Abstaende lassen Bruchteile eines Pixels uebrig, das zeigt schon „…“). -->
     <div class="flex min-w-0 items-center gap-2 overflow-hidden" title={nav.viewRepo.path} data-drag>

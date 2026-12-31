@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { keyCmd, overlayOpen } from "$lib/keys.svelte";
+  import { keyCmd, keyText, overlayOpen, withKey } from "$lib/keys.svelte";
   import { t } from "$lib/i18n";
   import { canLeave, curOf, gitOf, refresh, run, track } from "$lib/gitstore.svelte";
   import Notice from "$lib/components/Notice.svelte";
@@ -7,7 +7,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { DropdownMenu } from "bits-ui";
   import { invoke } from "@tauri-apps/api/core";
-  import { FILES_APP, MOD, SHIFT } from "$lib/editor.logic";
+  import { FILES_APP } from "$lib/editor.logic";
   import { git, forge, accountId, type Account, type ForgeKind, type RepoAccount, type Status } from "$lib/git";
   import { gitCmds, usesFile, type GitCmd } from "$lib/gitcmds.svelte";
   import Sidebar from "./Sidebar.svelte";
@@ -238,7 +238,7 @@
 
   // Header overflow ⋯: [label, action, shortcut label?]; further entries just go into this list.
   const more: [string, () => void, string?][] = $derived([
-    [t("Zu Commit springen …"), openJump, `${MOD}+G`],
+    [t("Zu Commit springen …"), openJump, keyText("git.jump")],
     [t("Tag erstellen …"), () => (tagOpen = true)],
     ...(active().some((m) => m.contributes.settings.some((d) => d.scope === "repo"))
       ? [[t("Erweiterungen für dieses Projekt …"), () => (extOpen = true)] as [string, () => void]]
@@ -362,24 +362,24 @@
         </div>
       </div>
     {/if}
-    {@render tool("Fetch", `Fetch (${MOD}+${SHIFT}+F)`, doFetch, CloudDownloadIcon)}
-    {@render tool(status?.behind ? `Pull ${status.behind}` : "Pull", `Pull (${MOD}+${SHIFT}+L)`, () => pull(), DownloadIcon, hot === "pull")}
+    {@render tool("Fetch", withKey("Fetch", "git.fetch"), doFetch, CloudDownloadIcon)}
+    {@render tool(status?.behind ? `Pull ${status.behind}` : "Pull", withKey("Pull", "git.pull"), () => pull(), DownloadIcon, hot === "pull")}
     {@render menu([
       ["Pull (Merge)", () => pull(false), true],
       ["Pull (Rebase)", () => pull(true), false],
     ], t("Pull-Optionen"))}
-    {@render tool(status?.ahead ? `Push ${status.ahead}` : "Push", `Push (${MOD}+${SHIFT}+P)`, push, UploadIcon, hot === "push")}
+    {@render tool(status?.ahead ? `Push ${status.ahead}` : "Push", withKey("Push", "git.push"), push, UploadIcon, hot === "push")}
     {@render menu([["Force-Push (--force-with-lease) …", forcePush]], t("Push-Optionen"))}
     <span class="bg-border mx-1.5 h-4 w-px"></span>
     {@render tool("Stash", t("Änderungen stashen"), () => ((stash = { message: "", untracked: true }), (stashOpen = true)), ArchiveIcon, false, true)}
     {@render tool("Branch", t("Neuer Branch ab HEAD"), () => ((branchName = ""), (branchOpen = true)), GitBranchPlusIcon, false, true)}
     <span class="flex-1"></span>
     <!-- Narrow window: Explorer and account drop their text, the tooltip keeps it. -->
-    <Button variant="ghost" size="sm" class="gap-1.5 rounded-full" onclick={reveal} title={t("Ordner im {app} öffnen ({mod}+{shift}+E)", { app: FILES_APP, mod: MOD, shift: SHIFT })}>
+    <Button variant="ghost" size="sm" class="gap-1.5 rounded-full" onclick={reveal} title={withKey(t("Ordner im {app} öffnen", { app: FILES_APP }), "project.reveal")}>
       <FolderOpenIcon class="size-3.5" />
       <span class="max-lg:hidden">{FILES_APP}</span>
     </Button>
-    <IconButton size="md" class="mx-0.5" label={t("Aktualisieren")} title={t("Aktualisieren (F5)")} onclick={reload}><RefreshIcon class="size-3.5" /></IconButton>
+    <IconButton size="md" class="mx-0.5" label={t("Aktualisieren")} title={withKey(t("Aktualisieren"), "git.refresh")} onclick={reload}><RefreshIcon class="size-3.5" /></IconButton>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
@@ -533,11 +533,11 @@
             pill
             bind:value={s.tab}
             tabs={[
-              { id: "changes", label: t("Änderungen"), title: `${t("Änderungen")} (Alt+1)`, count: status.files.length },
-              { id: "history", label: t("Verlauf"), title: `${t("Verlauf")} (Alt+2)` },
-              { id: "releases", label: "Releases", title: "Releases (Alt+3)" },
-              { id: "ci", label: "CI", title: `${ciKind === "gitlab" ? "GitLab Pipelines" : ciKind === "github" ? "GitHub Actions" : "CI"} (Alt+4)` },
-              ...(isUnity ? [{ id: "unity" as const, label: "Unity", title: "Unity (Alt+5)" }] : []),
+              { id: "changes", label: t("Änderungen"), title: withKey(t("Änderungen"), "git.changes"), count: status.files.length },
+              { id: "history", label: t("Verlauf"), title: withKey(t("Verlauf"), "git.history") },
+              { id: "releases", label: "Releases", title: withKey("Releases", "git.releases") },
+              { id: "ci", label: "CI", title: withKey(ciKind === "gitlab" ? "GitLab Pipelines" : ciKind === "github" ? "GitHub Actions" : "CI", "git.ci") },
+              ...(isUnity ? [{ id: "unity" as const, label: "Unity", title: withKey("Unity", "git.unity") }] : []),
             ]}
           />
           <div class="min-h-0 flex-1">

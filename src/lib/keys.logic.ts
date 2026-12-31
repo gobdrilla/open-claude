@@ -192,10 +192,8 @@ export function command(map: Keymap, e: KeyEvent, context: Context | readonly Co
   return map.bindings.find((b) => b.contexts.some((c) => active.includes(c)) && hits(b.key, e, map.mac))?.command ?? null;
 }
 
-/** Anzeige der ersten wirksamen Taste, z. B. "Strg+Umschalt+F"; "" ohne Belegung. */
-export function keyLabel(map: Keymap, id: string): string {
-  const key = map.bindings.find((b) => b.command === id)?.key;
-  if (!key) return "";
+/** Anzeige aller wirksamen Tasten eines Befehls, z. B. ["Strg+Umschalt+F"]; `sep` steht zwischen den Teilen. */
+export function keyLabels(map: Keymap, id: string, sep = "+"): string[] {
   const names: Record<string, string> = {
     Ctrl: map.mac ? "⌃" : t("Strg"),
     Meta: map.mac ? "⌘" : "Meta",
@@ -207,7 +205,27 @@ export function keyLabel(map: Keymap, id: string): string {
     ArrowUp: "↑",
     ArrowDown: "↓",
   };
-  return key.split("+").map((p) => names[p] ?? CHARS[p]?.[0] ?? p).join("+");
+  return map.bindings
+    .filter((b) => b.command === id)
+    .map((b) => b.key.split("+").map((p) => names[p] ?? CHARS[p]?.[0] ?? p).join(sep));
+}
+
+/** Die erste Taste; "" ohne Belegung. */
+export const keyLabel = (map: Keymap, id: string, sep = "+"): string => keyLabels(map, id, sep)[0] ?? "";
+
+/** Zwei Tasten zu zwei Begriffen ("A / B"); "—" haelt den Platz der fehlenden. */
+export const keyPair = (a: string, b: string): string => (a || b ? `${a || "—"} / ${b || "—"}` : "");
+
+/**
+ * Mehrere Befehle in fester Reihenfolge: "Alt+1 … 5" bzw. "Strg+1 / 2 / 3", solange sie auf 1, 2, 3 ... liegen.
+ * Sonst eine Zeile je Befehl ("—" ohne Belegung), damit die Zuordnung zur Beschreibung bleibt; "" ganz ohne Belegung.
+ */
+export function keyRange(map: Keymap, ids: readonly string[], dots: boolean, sep = "+"): string {
+  const labels = ids.map((id) => keyLabel(map, id, sep));
+  const stem = labels[0].slice(0, -1);
+  if (labels.every((l, i) => l === stem + (i + 1)))
+    return dots ? `${labels[0]} … ${ids.length}` : [labels[0], ...ids.slice(1).map((_, i) => i + 2)].join(" / ");
+  return labels.some(Boolean) ? labels.map((l) => l || "—").join("\n") : "";
 }
 
 /** Wirksame Tasten mit mehreren Befehlen, deren Kontexte sich treffen ("global" trifft alle). */

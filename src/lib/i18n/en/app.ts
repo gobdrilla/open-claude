@@ -39,7 +39,6 @@ export default {
   "Gast: {host}": "Guest: {host}",
   "verbinde …": "connecting …",
   "Ohne Projekt": "No project",
-  "Zurück zu den Projekten ({mod}+Umschalt+W)": "Back to projects ({mod}+Shift+W)",
   "Ansicht": "View",
   "Minimieren": "Minimize",
   "Wiederherstellen": "Restore",
@@ -75,7 +74,6 @@ export default {
 
   // +page.svelte: project list
   "Projekt suchen": "Search projects",
-  "Claude im Home-Ordner starten, ohne Git ({mod}+T)": "Start Claude in the home folder, without Git ({mod}+T)",
   "Claude ohne Projekt": "Claude without project",
   "Repo klonen …": "Clone repo …",
   "Neues Repo anlegen …": "Create new repo …",
@@ -86,7 +84,6 @@ export default {
   "Lese Git-Repos …": "Reading Git repos …",
   "Kein Projekt passt zu „{q}“.": "No project matches “{q}”.",
   "Hier liegen keine Git-Repos.": "No Git repos here.",
-  "Noch keine Projekte: Ordner hinzufügen oder Dev-Ordner wählen ({mod}+O).": "No projects yet: add a folder or choose a dev folder ({mod}+O).",
   "Angepinnt": "Pinned",
   "Aktiv": "Active",
   "Einzeln hinzugefügt": "Added individually",
@@ -126,8 +123,6 @@ export default {
   "Nutzungslimits des Claude-Kontos": "Usage limits of the Claude account",
   "Woche": "week",
   "Kein Dev-Ordner": "No dev folder",
-  "Dev-Ordner wechseln ({mod}+O): {root}": "Change dev folder ({mod}+O): {root}",
-  "Dev-Ordner wählen ({mod}+O)": "Choose dev folder ({mod}+O)",
   "Lese ein …": "Reading …",
   "Stand gespeichert": "Saved state",
   "aktualisiert {time}": "updated {time}",
@@ -293,4 +288,7 @@ export default {
   "über laufenden Editor": "via running editor",
   "über Batchmode": "via batch mode",
   "Unity-Status nicht lesbar.": "Unity status not readable.",
+  "Claude im Home-Ordner starten, ohne Git": "Start Claude in the home folder, without Git",
+  "Noch keine Projekte: Ordner hinzufügen oder Dev-Ordner wählen": "No projects yet: add a folder or choose a dev folder",
+  "Dev-Ordner wählen": "Choose dev folder",
 } satisfies Record<string, string>;

@@ -20,7 +20,8 @@
   import SearchIcon from "@lucide/svelte/icons/search";
   import { fs, type Hit } from "$lib/files";
   import { open } from "$lib/editor.svelte";
-  import { MOD, SHIFT, atRef } from "$lib/editor.logic";
+  import { atRef } from "$lib/editor.logic";
+  import { keyText } from "$lib/keys.svelte";
   import { t } from "$lib/i18n";
 
   let { repo }: { repo: string } = $props();
@@ -101,7 +102,7 @@
   </div>
   <Notice bind:text={error} timeout={0} />
   {#if !s.q || !hits.length}
-    <Empty icon={SearchIcon} hint={s.q ? undefined : `${MOD}+${SHIFT}+F`}>{busy ? t("Suche …") : s.q ? t("Keine Treffer.") : t("Suchbegriff eingeben.")}</Empty>
+    <Empty icon={SearchIcon} hint={s.q ? undefined : keyText("editor.search")}>{busy ? t("Suche …") : s.q ? t("Keine Treffer.") : t("Suchbegriff eingeben.")}</Empty>
   {:else}
     <div class="text-muted-foreground px-2 py-0.5 text-meta" role="status">
       {t("{n} Treffer in {files} Dateien", { n: hits.length >= 2000 ? t("Über 2000") : hits.length, files: groups.length })}

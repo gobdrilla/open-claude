@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { keyCmd } from "$lib/keys.svelte";
+  import { keyCmd, keyText } from "$lib/keys.svelte";
   import { t } from "$lib/i18n";
   import Notice from "$lib/components/Notice.svelte";
   import { Button, Checkbox, ConfirmDialog, ContextItem, Empty, Row, Textarea, fileIcon, menuContent, menuSeparator } from "$lib/atelier-ui";
   import { gitCmds, usesFile, type GitCmd } from "$lib/gitcmds.svelte";
   import { dirname } from "$lib/tree";
-  import { FILES_APP, MOD, SHIFT, atRef } from "$lib/editor.logic";
+  import { FILES_APP, SHIFT, atRef } from "$lib/editor.logic";
   import { sendToClaude } from "$lib/ide.svelte";
   import { reviewCount, sendReview } from "$lib/review.svelte";
   import { ContextMenu } from "bits-ui";
@@ -269,6 +269,14 @@
   // ---------- Commit ----------
   const subjectLen = $derived(d.message.split("\n")[0].length);
   let msgRef = $state<HTMLTextAreaElement | null>(null);
+  const msgHint = $derived.by(() => {
+    const commit = keyText("git.commit");
+    const push = keyText("git.commitPush");
+    // Der uebliche Fall (nur Umschalt mehr) bleibt kurz.
+    const also = !push ? "" : push === commit.replace(/[^+]+$/, `${SHIFT}+$&`) ? t("mit {shift} auch pushen", { shift: SHIFT }) : t("{key} pusht auch", { key: push });
+    const hint = [commit, also].filter(Boolean).join(" · ");
+    return hint ? `${t("Commit-Nachricht")} (${hint})` : t("Commit-Nachricht");
+  });
 
   // Hints: commit types the project already uses, ticket key from the branch name.
   let subjects = $state<string[]>([]);
@@ -570,7 +578,7 @@
         <Textarea
           density="xs"
           class="bg-background dark:bg-background field-sizing-fixed h-24 min-h-0 resize-none font-mono [@media(max-height:640px)]:h-14"
-          placeholder={t("Commit-Nachricht ({mod}+Enter · mit {shift} auch pushen)", { mod: MOD, shift: SHIFT })}
+          placeholder={msgHint}
           spellcheck={true}
           bind:ref={msgRef}
           bind:value={d.message}
@@ -625,7 +633,7 @@
           <!-- Wraps as one unit at narrow widths, and inside itself when even that is too wide; primary last as in dialog footers -->
           <div class="ml-auto flex flex-wrap justify-end gap-2">
             {#if !d.amend}
-              <Button size="xs" variant="outline" disabled={!canCommit} onclick={() => commit(true)} title="{MOD}+{SHIFT}+Enter">
+              <Button size="xs" variant="outline" disabled={!canCommit} onclick={() => commit(true)} title={keyText("git.commitPush") || undefined}>
                 Commit + Push
               </Button>
             {/if}

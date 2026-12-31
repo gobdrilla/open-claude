@@ -16,7 +16,6 @@
   import { tick, untrack } from "svelte";
   import { FILES, PROBLEMS, SEARCH, activate, groupOf, panelPath, type PanelId } from "$lib/dock";
   import { closeTab, editor, focus, permanent, resetLayout, save, setLayout, togglePanel, watch } from "$lib/editor.svelte";
-  import { MOD, SHIFT } from "$lib/editor.logic";
   import Dock, { type TabInfo } from "./Dock.svelte";
   import FileTree from "./FileTree.svelte";
   import CodePane from "./CodePane.svelte";
@@ -30,7 +29,7 @@
   import { pluginDiags } from "$lib/plugins/diag.svelte";
   import { notifyActive } from "$lib/plugins/editorapi";
   import ViewerPane from "./ViewerPane.svelte";
-  import { keyCmd, overlayOpen } from "$lib/keys.svelte";
+  import { keyCmd, keyText, withKey, overlayOpen } from "$lib/keys.svelte";
   import { t } from "$lib/i18n";
 
   let { repo }: { repo: string } = $props();
@@ -114,8 +113,8 @@
 <svelte:window
   onkeydown={(e) => {
     onKey(e);
-    // Nicht bei AltGr (tippt Zeichen) und nicht, solange ein Dialog den Fokus hat.
-    const skip = e.defaultPrevented || e.getModifierState("AltGraph") || document.activeElement?.closest("[role=dialog]");
+    // Nicht bei AltGr (tippt Zeichen) und nicht, solange ein Dialog oder Menue offen ist.
+    const skip = e.defaultPrevented || e.getModifierState("AltGraph") || overlayOpen();
     const cmd = skip ? null : keyCommand(e);
     if (!cmd) return;
     e.preventDefault();
@@ -145,7 +144,7 @@
 {/snippet}
 
 {#snippet empty()}
-  <Empty icon={FileCodeIcon} hint="{MOD}+P">{t("Datei im Baum wählen oder schnell öffnen.")}</Empty>
+  <Empty icon={FileCodeIcon} hint={keyText("editor.quickOpen")}>{t("Datei im Baum wählen oder schnell öffnen.")}</Empty>
 {/snippet}
 
 {#snippet toggle(id: "files" | "search" | "problems", label: string, Icon: typeof SaveIcon, title = label)}
@@ -178,7 +177,7 @@
       variant="quiet"
       size="xs"
       disabled={!s.active || !s.files[s.active]?.dirty}
-      title={t("Speichern ({key})", { key: `${MOD}+S` })}
+      title={withKey(t("Speichern"), "editor.save")}
       onclick={() => save(repo)}><SaveIcon /> {t("Speichern")}</Button
     >
     {#if dirty}
@@ -190,8 +189,8 @@
     <span class="flex-1"></span>
     <span class="bg-muted/60 flex items-center gap-0.5 rounded-md p-0.5">
       {@render toggle("files", t("Dateien"), PanelLeftIcon)}
-      {@render toggle("search", t("Suche"), SearchIcon, t("Suche ({key})", { key: `${MOD}+${SHIFT}+F` }))}
-      {@render toggle("problems", t("Probleme"), CircleAlertIcon, t("Probleme ({key})", { key: `${MOD}+${SHIFT}+M` }))}
+      {@render toggle("search", t("Suche"), SearchIcon, withKey(t("Suche"), "editor.search"))}
+      {@render toggle("problems", t("Probleme"), CircleAlertIcon, withKey(t("Probleme"), "editor.problems"))}
     </span>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { keyCmd, overlayOpen } from "$lib/keys.svelte";
+  import { keyPair } from "$lib/keys.logic";
+  import { keyCmd, keyText, overlayOpen, withKey } from "$lib/keys.svelte";
   import { t } from "$lib/i18n";
   import { confirm } from "$lib/confirm.svelte";
-  import { MOD, SHIFT } from "$lib/editor.logic";
   import Notice from "$lib/components/Notice.svelte";
   import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
@@ -47,6 +47,11 @@
   const nums = $derived.by(() => {
     let n = 0;
     return segments.map((s) => (s.kind === "conflict" ? n++ : -1));
+  });
+  const keyHint = $derived.by(() => {
+    const nav = keyPair(keyText("merge.next"), keyText("merge.prev"));
+    const store = keyText("merge.save");
+    return [nav && t("{keys} navigieren", { keys: nav }), store && t("{key} speichern", { key: store })].filter(Boolean).join(" · ");
   });
   const total = $derived(nums.filter((n) => n >= 0).length);
   const open = $derived(Array.from({ length: total }, (_, i) => i).filter((i) => !choices[i]));
@@ -229,10 +234,10 @@
     >
       {#if total}{total - open.length}/{total}{:else}{t("keine Konfliktmarker")}{/if}
     </span>
-    <Button variant="ghost" size="xs" onclick={() => jump(-1)} disabled={!total || editing} title={t("Vorheriger Konflikt (Umschalt+F7)")}>
+    <Button variant="ghost" size="xs" onclick={() => jump(-1)} disabled={!total || editing} title={withKey(t("Vorheriger Konflikt"), "merge.prev")}>
       <ChevronUpIcon class="size-3.5" />
     </Button>
-    <Button variant="ghost" size="xs" onclick={() => jump(1)} disabled={!total || editing} title={t("Nächster Konflikt (F7)")}>
+    <Button variant="ghost" size="xs" onclick={() => jump(1)} disabled={!total || editing} title={withKey(t("Nächster Konflikt"), "merge.next")}>
       <ChevronDownIcon class="size-3.5" />
     </Button>
     <span class="bg-border h-4 w-px"></span>
@@ -381,7 +386,7 @@
   {/if}
 
   <div class="bg-chrome border-border flex items-center justify-end gap-2 border-t px-3 py-1.5">
-    <span class="text-muted-foreground mr-auto min-w-0 truncate text-meta whitespace-nowrap">{t("F7 / {shift}+F7 navigieren · {mod}+S speichern", { shift: SHIFT, mod: MOD })}</span>
+    <span class="text-muted-foreground mr-auto min-w-0 truncate text-meta whitespace-nowrap">{keyHint}</span>
     <Button variant="ghost" size="sm" onclick={cancel}>{t("Schließen")}</Button>
     <Button size="sm" disabled={!conflict || busy || (!editing && open.length > 0)} onclick={save}>
       {t("Speichern & als gelöst markieren")}
