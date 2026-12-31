@@ -4,6 +4,7 @@
   import { confirming } from "$lib/confirm.svelte";
   import type { Account } from "$lib/git";
   import { ide } from "$lib/ide.svelte";
+  import { pluginUi } from "$lib/plugins/ui.svelte";
 
   export const dialogs = $state({
     // setup: Erststart; root: Dev-Ordner wechseln
@@ -26,7 +27,8 @@
   /** Alle Dialoge ausser der Hilfe (F1 schaltet sie um); die der Startliste zaehlt die Seite selbst dazu. */
   export const dialogOpen = () =>
     dialogs.clone || dialogs.create || dialogs.accounts || dialogs.share || dialogs.join || dialogs.claude || dialogs.setup || dialogs.root ||
-    dialogs.profiles || dialogs.skills || dialogs.claudeAccounts || dialogs.settings || !!confirming.q || ide.diffs.length > 0;
+    dialogs.profiles || dialogs.skills || dialogs.claudeAccounts || dialogs.settings || !!confirming.q || ide.diffs.length > 0 ||
+    !!pluginUi.prompt || !!pluginUi.pick;
 
   // Nie ein Dialog ueber einem Dialog: ein Unterdialog (Konten, Profile, Hilfe …) ersetzt den aufrufenden und
   // gibt beim Schliessen an ihn zurueck, wie eine Unterseite.
