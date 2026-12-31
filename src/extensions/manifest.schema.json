@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "L'Atelier de Claude – Erweiterung (manifest.json, v1)",
-  "description": "Declarative app extension: settings and link patterns, no code. Checked by src/lib/extensions.logic.ts.",
+  "title": "L'Atelier de Claude – Erweiterung (manifest.json)",
+  "description": "App extension. v1: settings and link patterns, no code (src/lib/extensions.logic.ts). v2 (engines.atelier required) adds languages and code, see src/lib/plugins/atelier-editor.d.ts (src/lib/plugins/manifest.ts).",
   "type": "object",
   "required": ["manifestVersion", "id", "name", "version"],
   "properties": {
     "$schema": { "type": "string" },
-    "manifestVersion": { "const": 1 },
+    "manifestVersion": { "enum": [1, 2] },
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 64, "description": "Also part of the git config key ocui.ext.<id>.<key>." },
     "name": { "type": "string", "minLength": 1, "maxLength": 60 },
     "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" },
@@ -17,12 +17,13 @@
       "type": "object",
       "properties": {
         "settings": { "type": "array", "items": { "$ref": "#/$defs/setting" } },
-        "linkProviders": { "type": "array", "items": { "$ref": "#/$defs/linkProvider" } }
+        "linkProviders": { "type": "array", "items": { "$ref": "#/$defs/linkProvider" } },
+        "languages": { "type": "array", "description": "v2 only.", "items": { "$ref": "#/$defs/language" } }
       }
     },
-    "main": { "description": "Reserved for code extensions; v1 rejects manifests that set it." },
-    "permissions": { "type": "array", "maxItems": 0, "description": "Reserved for code extensions; must be empty in v1." },
-    "engines": { "type": "object", "description": "Reserved: API semver range for code extensions (not the app version)." }
+    "main": { "type": "string", "description": "v2: ES module with activate(ctx); v1 rejects manifests that set it." },
+    "permissions": { "description": "v2: { process?: boolean }; must be absent or empty in v1." },
+    "engines": { "type": "object", "description": "v2: { atelier: \"^2.0.0\" }, API semver range (not the app version)." }
   },
   "$defs": {
     "ident": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 64 },
@@ -43,6 +44,28 @@
         "placeholder": { "type": "string", "maxLength": 200 },
         "format": { "enum": ["url-template", "regex"] },
         "scope": { "enum": ["global", "repo"], "default": "global" }
+      }
+    },
+    "file": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[^\\\\:]+$", "description": "Path inside the extension folder." },
+    "language": {
+      "type": "object",
+      "required": ["id", "title"],
+      "properties": {
+        "id": { "$ref": "#/$defs/ident" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "extensions": { "type": "array", "items": { "type": "string", "pattern": "^\\.[^/\\\\]+$" } },
+        "filenames": { "type": "array", "items": { "type": "string" } },
+        "grammar": {
+          "type": "object",
+          "description": "TextMate grammar (JSON/JSONC or plist), only used where the app has no grammar of its own.",
+          "required": ["path", "scopeName"],
+          "properties": {
+            "path": { "$ref": "#/$defs/file" },
+            "scopeName": { "type": "string" },
+            "embedded": { "type": "object", "description": "scopeName -> grammar file, for include.", "additionalProperties": { "$ref": "#/$defs/file" } }
+          }
+        },
+        "configuration": { "$ref": "#/$defs/file", "description": "VS Code language-configuration.json." }
       }
     },
     "linkProvider": {

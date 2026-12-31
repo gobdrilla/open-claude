@@ -121,13 +121,30 @@ export interface PanelDecl {
  * diff, ini, vue, svelte (Grammatik HTML), plaintext. Uebrige Sprachen aus language-data: Name klein, ohne Leer- und Sonderzeichen.
  */
 export interface LanguageDecl {
-  /** Z. B. "nix". Eine Kern-ID hier ersetzt den Kern-Parser fuer die genannten Endungen. */
+  /** Z. B. "nix". Eine Kern-ID hier ersetzt mit registerLanguage den Kern-Parser fuer die genannten Endungen (grammar nie). */
   id: Id;
   title: string;
   /** Mit Punkt, z. B. [".nix"]; Gross-/Kleinschreibung egal. */
   extensions?: string[];
   /** Ganze Dateinamen, z. B. ["Dockerfile"]. */
   filenames?: string[];
+  /**
+   * TextMate-Grammatik (JSON, auch mit Kommentaren, oder plist), ohne eigenen Code. Nur Rueckfall: fuer Dateien, die der Kern
+   * selbst faerbt, gilt sie nicht. Zeilen ab 10 000 Zeichen werden teilweise, Dateien ueber 1 MB gar nicht gefaerbt.
+   */
+  grammar?: {
+    /** Relativ zum Erweiterungsordner. */
+    path: string;
+    /** scopeName der Grammatik, z. B. "source.nix". */
+    scopeName: string;
+    /** Weitere Grammatiken, die per include vorkommen: scopeName -> Pfad. */
+    embedded?: Record<string, string>;
+  };
+  /**
+   * language-configuration.json wie in VS Code: comments, brackets, autoClosingPairs, surroundingPairs, indentationRules,
+   * onEnterRules (ohne notIn) und folding.markers. Wie grammar nur Rueckfall. Regulaere Ausdruecke laufen in Oniguruma.
+   */
+  configuration?: string;
 }
 
 /** Ansicht fuer Dateitypen, die der Texteditor nicht zeigt (z. B. Bilder). Der Code liefert sie mit `ctx.editor.registerViewer`. */

@@ -50,14 +50,17 @@ export const extOf = (path: string) => {
 };
 
 /** Passt der Dateiname zu den Endungen/Dateinamen einer Deklaration (languages, viewers)? */
-export const declMatches = (d: Match, path: string): boolean => !!d.filenames?.includes(fileOf(path)) || (!!d.extensions && d.extensions.includes(extOf(path)));
+export const declMatches = (d: Match, path: string): boolean => !!d.filenames?.includes(fileOf(path)) || !!d.extensions?.some((x) => fileOf(path).toLowerCase().endsWith(x));
 
-/** Sprach-ID einer Datei: beigetragene Sprachen gehen vor, dann die Kern-Tabelle, dann fallback (language-data), sonst plaintext. */
-export function languageIdOf(path: string, contributed: readonly ({ id: string } & Match)[], fallback?: (file: string) => string | undefined): string {
+/**
+ * Sprach-ID einer Datei: Sprachen von Erweiterungen mit Code gehen vor, dann die Kern-Tabelle, dann fallback (language-data),
+ * dann rein deklarative (declared, wie ihre Grammatik nur Rueckfall), sonst plaintext.
+ */
+export function languageIdOf(path: string, contributed: readonly ({ id: string } & Match)[], fallback?: (file: string) => string | undefined, declared: readonly ({ id: string } & Match)[] = []): string {
   const own = contributed.find((d) => declMatches(d, path));
   if (own) return own.id;
   const f = fileOf(path);
-  return BY_NAME[f.toLowerCase()] ?? BY_EXT[extOf(path).slice(1)] ?? fallback?.(f) ?? "plaintext";
+  return BY_NAME[f.toLowerCase()] ?? BY_EXT[extOf(path).slice(1)] ?? fallback?.(f) ?? declared.find((d) => declMatches(d, path))?.id ?? "plaintext";
 }
 
 type Lsp = { range: { start: { line: number; character: number }; end: { line: number; character: number } }; severity?: number; message: string; source?: string };

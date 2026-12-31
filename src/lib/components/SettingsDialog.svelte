@@ -86,8 +86,7 @@
   // Hinweis auf Projekt-Empfehlungen: auf Erweiterungen springen.
   $effect(() => {
     if (open && exts.showTab) {
-      tab = "extensions";
-      exts.showTab = false;
+      tab = "extensions"; // ExtensionsTab scrollt zum Abschnitt und setzt showTab zurueck
     }
   });
   let lang = $state<LangPref>(langPref);

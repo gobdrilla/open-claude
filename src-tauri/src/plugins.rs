@@ -146,6 +146,17 @@ pub(crate) fn check_manifest(m: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Ohne eigenen Code, Programme und Werkzeuge: Installieren braucht keine Frage.
+fn declarative(m: &Value) -> bool {
+    let tools = &m["contributes"]["mcpTools"];
+    !m["main"].is_string() && m["permissions"]["process"] != true && (tools.is_null() || tools.as_array().is_some_and(|t| t.is_empty()))
+}
+
+/// Vergleich fuer "andere Quelle": bei VSIX zaehlt die Extension, nicht ihre Version.
+fn origin_of(source: &str) -> &str {
+    if source.starts_with("vsix:") { source.split('@').next().unwrap_or(source) } else { source }
+}
+
 /// Text der Installationsfrage: Name, ID, Version (bisherige), Quelle (schon maskiert) und die angeforderten Rechte. Manifest schon geprueft.
 fn install_text(m: &Value, id: &str, src: &str, old: Option<&str>, moved: bool, update: bool) -> String {
     let verb = if update { tr!("aktualisieren", "Update") } else { tr!("installieren", "Install") };
@@ -338,12 +349,19 @@ pub(crate) fn install_held(app: &AppHandle, src: &str, origin: Origin) -> Result
         let before = std::fs::read_to_string(dst.join(SOURCE));
         // Ohne .source (Erstinstallation, Ordner von Hand angelegt oder geloescht) gibt es keine geerbten Freigaben.
         let fresh = before.is_err();
-        let moved = before.ok().filter(|s| *s != source);
+        let moved = before.ok().filter(|s| origin_of(s) != origin_of(&source));
         let shown_src = origin.shown.clone().unwrap_or_else(|| crate::plugin_proc::shown(&crate::lsp::plain(src.clone()).display().to_string(), 500));
         let ask = install_text(&m, &id, &shown_src, old.as_deref(), moved.is_some(), origin.update) + &origin.extra;
         let detail = format!("{} {} ({})", m["name"].as_str().unwrap_or(&id), m["version"].as_str().unwrap_or("?"), shown_src);
         let (title, yes) = if origin.dev { (tr!("Aus Ordner entwickeln?", "Develop from folder?"), tr!("Entwickeln", "Develop")) } else if origin.update { (tr!("Erweiterung aktualisieren?", "Update extension?"), tr!("Aktualisieren", "Update")) } else { (tr!("Erweiterung installieren?", "Install extension?"), tr!("Installieren", "Install")) };
-        if !crate::plugin_proc::confirm_ex(app, title, ask, origin.expanded.clone(), None, yes, tr!("Abbrechen", "Cancel")) {
+        // Rein deklarativ und nichts Bisheriges, das Code hatte oder von woanders kam: nichts zu fragen. Updates, Entwicklung und
+        // Befunde (origin.extra) fragen immer.
+        let silent = declarative(&m)
+            && !origin.update
+            && !origin.dev
+            && origin.extra.is_empty()
+            && (!dst.exists() || (!fresh && moved.is_none() && installed_manifest(app, &id).is_ok_and(|o| declarative(&o))));
+        if !silent && !crate::plugin_proc::confirm_ex(app, title, ask, origin.expanded.clone(), None, yes, tr!("Abbrechen", "Cancel")) {
             crate::plugin_proc::log(app, &id, "install-cancel", "", &detail);
             return Ok(None);
         }
@@ -586,6 +604,18 @@ mod tests {
         for m in bad {
             assert!(check_manifest(&m).is_err(), "{m}");
         }
+    }
+
+    #[test]
+    fn nur_deklarativ_ohne_frage() {
+        assert!(declarative(&json!({ "contributes": { "languages": [] } })));
+        assert!(declarative(&json!({ "permissions": { "process": false }, "contributes": { "mcpTools": [] } })));
+        for m in [json!({ "main": "a.js" }), json!({ "permissions": { "process": true } }), json!({ "contributes": { "mcpTools": [{}] } }), json!({ "contributes": { "mcpTools": "x" } })] {
+            assert!(!declarative(&m), "{m}");
+        }
+        assert_eq!(origin_of("vsix:a.b@1.0.0"), origin_of("vsix:a.b@2.0.0"));
+        assert_ne!(origin_of("vsix:a.b@1.0.0"), origin_of("vsix:c.b@1.0.0"));
+        assert_eq!(origin_of("git:ssh://a@host"), "git:ssh://a@host");
     }
 
     fn tmp(name: &str) -> crate::test_util::Tmp {

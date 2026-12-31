@@ -68,6 +68,25 @@ fn folder(src: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// Grammatiken und Konfigurationen aus contributes.languages muessen Dateien im Ordner sein.
+fn check_languages(dir: &Path, m: &Value) -> Vec<String> {
+    let mut wanted = Vec::new();
+    for l in m["contributes"]["languages"].as_array().into_iter().flatten() {
+        let g = &l["grammar"];
+        wanted.extend([&g["path"], &l["configuration"]].into_iter().chain(g["embedded"].as_object().into_iter().flat_map(|o| o.values())).filter_map(Value::as_str));
+    }
+    wanted.sort_unstable();
+    wanted.dedup();
+    wanted
+        .into_iter()
+        .filter(|rel| !contained(&dir.to_string_lossy(), rel).is_ok_and(|f| f.is_file()))
+        .map(|rel| {
+            let shown = crate::plugin_proc::shown(rel, 200);
+            tr!("Datei fehlt: {shown}", "File is missing: {shown}")
+        })
+        .collect()
+}
+
 /// `main` aus dem Manifest muss eine Datei im Ordner sein.
 fn check_main(dir: &Path, m: &Value) -> Result<(), String> {
     let Some(main) = m["main"].as_str() else { return Ok(()) };
@@ -87,6 +106,7 @@ fn inspect(dir: &Path, skip_modules: bool) -> Report {
             if let Ok(m) = serde_json::from_str::<Value>(&text) {
                 r.rule = plugins::check_manifest(&m).err();
                 r.errors.extend(check_main(dir, &m).err());
+                r.errors.extend(check_languages(dir, &m));
             }
             r.manifest = Some(text);
         }

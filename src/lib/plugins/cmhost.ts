@@ -3,11 +3,12 @@
 // Ein Zustand ohne das Compartment (vor dem Einschalten erzeugt) bekommt es per appendConfig; danach reicht reconfigure.
 import { Compartment, Prec, StateEffect, type EditorState, type Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { snapshots } from "../editor.svelte.ts";
-import { declMatches } from "./edits.ts";
+import { peek, snapshots } from "../editor.svelte.ts";
 
 type Item = { make: (repo: string, path: string) => Extension | null };
-type Lang = { match: { extensions?: string[]; filenames?: string[] }; load: () => Extension | Promise<Extension>; ext?: Extension; started?: boolean };
+type Match = (path: string, length: number) => boolean;
+/** low: ohne Prec.high (deklarative Sprachen; registerLanguage mit Code geht vor). */
+type Lang = { match: Match; load: () => Extension | Promise<Extension>; low?: boolean; ext?: Extension; started?: boolean };
 type Slot = { comp: Compartment; items: Set<Item>; langs: Set<Lang> };
 
 const slots = new Map<string, Slot>();
@@ -36,8 +37,8 @@ function compose(pid: string, s: Slot, repo: string, path: string): Extension[] 
     }
   }
   for (const l of s.langs) {
-    if (!declMatches(l.match, path)) continue;
-    if (l.ext) out.push(Prec.high(l.ext));
+    if (!l.match(path, peek(repo)?.files[path]?.text.length ?? 0)) continue;
+    if (l.ext) out.push(l.low ? l.ext : Prec.high(l.ext));
     else if (!l.started) {
       l.started = true;
       // Spaeter fertig: alle Editoren des Plugins neu zusammenstellen.
@@ -80,7 +81,11 @@ export function apply(pid: string): void {
   // Mit lebender View gilt deren Zustand; der Snapshot wird beim Abbau ohnehin ersetzt.
   for (const [key, snap] of [...snapshots]) {
     if (views.has(key)) continue;
-    snapshots.set(key, { ...snap, state: snap.state.update({ effects: effect(pid, s, snap.state, key) }).state });
+    try {
+      snapshots.set(key, { ...snap, state: snap.state.update({ effects: effect(pid, s, snap.state, key) }).state });
+    } catch (e) {
+      console.error(`[${pid}]`, e);
+    }
   }
 }
 
@@ -96,7 +101,7 @@ export function plugin(pid: string) {
   };
   return {
     add: (make: Item["make"]) => reg(s.items, { make }),
-    addLang: (match: Lang["match"], load: Lang["load"]) => reg(s.langs, { match, load }),
+    addLang: (match: Match, load: Lang["load"], low = false) => reg(s.langs, { match, load, low }),
     refresh: () => apply(pid),
   };
 }

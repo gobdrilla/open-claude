@@ -12,6 +12,7 @@ import { peek, pruneViewers, reconcilePanels, resumeViews, revealPanel } from ".
 import { previewUrl } from "../files.ts";
 import { hooks } from "./bus.ts";
 import { extOf } from "./edits.ts";
+import { syncLanguages } from "./declared.ts";
 import { matchKey, panelKey, splitPanelKey } from "./manifest.ts";
 import { clearPluginDiagnostics, resetPluginDiagnostics } from "./diag.svelte.ts";
 import { allDocs, editorApi, initEditorHooks } from "./editorapi.ts";
@@ -111,7 +112,7 @@ export function panelInfo(key: string): { title: string; plugin: string } | null
 // --- Aktivierung -------------------------------------------------------------------------------------------------------
 
 /** URL einer Datei des Plugins: Windows http://plugin.localhost/..., sonst plugin://localhost/...; die Version ist nur Cache-Brecher. */
-const urlOf = (e: Entry, rel: string) =>
+export const urlOf = (e: Entry, rel: string) =>
   `${convertFileSrc("", "plugin")}${encodeURIComponent(e.manifest!.id)}/${encodeURIComponent(`${e.manifest!.version}-${e.rev}`)}/${rel.split("/").map(encodeURIComponent).join("/")}`;
 
 /** Plugin laden und activate(ctx) aufrufen (einmal, auch bei gleichzeitigen Aufrufen); wirft bei Fehler, dann bleibt es aus. */
@@ -323,6 +324,10 @@ function sync() {
   // Rust liest Werkzeuge aus dem Plugin-Ordner: nur installierte, sonst gaelte ein gleichnamiger Ordner als an.
   const ids = list.filter((e) => e.source === "plugin").map((e) => e.manifest!.id);
   told = told.then(() => invoke("plugin_mcp_on", { ids })).catch((e) => console.error(e));
+  syncLanguages(live(), {
+    url: urlOf,
+    warn: (e, message) => fail(e.manifest!.name, message),
+  });
   // Bekannte Panels haben sich geaendert: offene Layouts parken bzw. holen zurueck (ohne Neustart).
   reconcilePanels();
   // Viewer-Tabs ausgeschalteter Erweiterungen schliessen; schon offene Dokumente einer Sprache aktivieren Erweiterungen mit onLanguage.

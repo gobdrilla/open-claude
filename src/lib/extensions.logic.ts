@@ -23,7 +23,16 @@ export type LinkDecl = { id: string; title: string; pattern: string; prefixes?: 
 export type CommandDecl = { id: string; title: string; icon?: string };
 export type PanelDecl = { id: string; title: string; icon?: string; area: "left" | "right" | "bottom" | "editor" };
 export type KeybindingDecl = { command: string; key: string };
-export type LanguageDecl = { id: string; title: string; extensions?: string[]; filenames?: string[] };
+export type LanguageDecl = {
+  id: string;
+  title: string;
+  extensions?: string[];
+  filenames?: string[];
+  /** TextMate-Grammatik; embedded: weitere scopeNames, die sie einbindet. */
+  grammar?: { path: string; scopeName: string; embedded?: Record<string, string> };
+  /** language-configuration.json. */
+  configuration?: string;
+};
 export type ViewerDecl = { id: string; title: string; extensions: string[] };
 export type McpToolDecl = { name: string; description: string; inputSchema: Record<string, unknown>; readOnly: boolean };
 export type Manifest = {

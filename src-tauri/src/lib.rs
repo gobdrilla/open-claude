@@ -63,6 +63,8 @@ mod safemode;
 mod plugin_mcp;
 // Plugins API v2: Installieren aus Git, SHA-Lockdatei, Update-Hinweis, Unicode-Scan, .atelier/plugins.json.
 mod plugin_git;
+/// Sprachen aus VS-Code-Extensions (.vsix) als deklarative Erweiterung.
+mod vsix;
 #[cfg(test)]
 pub(crate) mod test_util;
 
@@ -936,6 +938,8 @@ pub fn run() {
             plugin_git::app_plugin_pins,
             plugin_git::app_plugin_updates,
             plugin_git::app_plugin_recs,
+            vsix::app_vsix_inspect,
+            vsix::app_vsix_install,
             git::git_conflict,
             git::git_resolve,
             git::git_resolve_side,

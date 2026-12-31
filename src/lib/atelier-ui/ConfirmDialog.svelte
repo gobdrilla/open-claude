@@ -9,6 +9,7 @@
     title,
     message,
     action,
+    cancel = t("Abbrechen"),
     onconfirm,
     oncancel,
     tone = "destructive",
@@ -20,6 +21,8 @@
     title: string;
     message?: string;
     action: string;
+    /** Label of the other button when "Abbrechen" would be wrong (the question is not about aborting). */
+    cancel?: string;
     onconfirm: () => void;
     oncancel: () => void;
     // destructive fuer Loeschen/Verwerfen, default (Akzentfarbe) fuer harmlose Aktionen wie Installieren
@@ -39,7 +42,7 @@
     </Dialog.Header>
     {@render children?.()}
     <div class="flex justify-end gap-2">
-      <Button variant="ghost" size="sm" onclick={oncancel}>{t("Abbrechen")}</Button>
+      <Button variant="ghost" size="sm" onclick={oncancel}>{cancel}</Button>
       <Button variant={tone} size="sm" onclick={onconfirm} {disabled}>{action}</Button>
     </div>
   </Dialog.Content>

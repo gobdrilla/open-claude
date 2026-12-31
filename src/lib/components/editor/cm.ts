@@ -275,13 +275,19 @@ const extra = [
 ];
 const find = (name: string) => LanguageDescription.matchFilename(extra, name) ?? LanguageDescription.matchFilename(languages, name);
 
-/** Sprache zum Dateinamen; die Grammatik kommt erst bei Bedarf als eigener Chunk. null = nur Text. */
-export async function language(path: string): Promise<Extension | null> {
+function description(path: string) {
   const file = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
   const name = ALIAS.find(([re]) => re.test(file))?.[1] ?? file;
   // language-data vergleicht Endungen genau; Foo.CS oder README.MD (Windows) sonst ohne Grammatik.
-  const desc = find(name) ?? find(name.replace(/\.[^.]+$/, (e) => e.toLowerCase()));
-  return (await desc?.load()) ?? null;
+  return find(name) ?? find(name.replace(/\.[^.]+$/, (e) => e.toLowerCase()));
+}
+
+/** Kennt der Kern die Datei? Sonst darf eine beigetragene Grammatik ran (plugins/declared.ts). */
+export const hasGrammar = (path: string) => !!description(path);
+
+/** Sprache zum Dateinamen; die Grammatik kommt erst bei Bedarf als eigener Chunk. null = nur Text. */
+export async function language(path: string): Promise<Extension | null> {
+  return (await description(path)?.load()) ?? null;
 }
 
 // --- Git-Gutter: Aenderungen gegenueber HEAD ---

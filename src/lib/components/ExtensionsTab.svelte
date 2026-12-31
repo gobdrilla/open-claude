@@ -10,11 +10,21 @@
   import { restarter, safeMode } from "$lib/safemode";
   import ExtensionDetails from "./ExtensionDetails.svelte";
   import ExtensionSettingRows from "./ExtensionSettingRows.svelte";
+  import VsixImport from "./VsixImport.svelte";
   import { t } from "$lib/i18n";
 
   // Settings › Erweiterungen. Rescans on open (a manifest only changes while someone develops it), no file watcher.
   rescan();
   void refreshDev().catch(() => {});
+
+  // Vom Hinweis "Ansehen": zu den Empfehlungen springen, sie stehen unter den installierten.
+  let recsEl = $state<HTMLElement>();
+  $effect(() => {
+    if (!exts.showTab || !recsEl) return;
+    exts.showTab = false;
+    const el = recsEl;
+    requestAnimationFrame(() => el.scrollIntoView({ block: "start" }));
+  });
 
   let error = $state("");
   /** Installiertes Plugin, das gerade zum Entfernen bestaetigt wird. */
@@ -166,18 +176,20 @@
 {/each}
 
 {#if pendingRecs().length}
-  <SettingsSection title={t("Empfohlen von diesem Projekt")}>
-    {#each pendingRecs() as r (`${r.url}\n${r.ref}\n${r.sha}`)}
-      <SettingRow label={recLabel(r)} description={r.ref ? t("Ref {ref}", { ref: r.ref }) : undefined}>
-        <Button variant="outline" size="sm" disabled={busy} onclick={() => viaGit(r.url, r.ref, r.sha)}>{t("Installieren …")}</Button>
-      </SettingRow>
-    {/each}
-    {#if !exts.recs.ignored}
-      <SettingRow label={t("Hinweis ausblenden")} description={t("Merkt sich diese Liste für das Projekt. Installiert wird nichts.")}>
-        <Button variant="outline" size="sm" onclick={ignoreRecs}>{t("Ignorieren")}</Button>
-      </SettingRow>
-    {/if}
-  </SettingsSection>
+  <div bind:this={recsEl}>
+    <SettingsSection title={t("Empfohlen von diesem Projekt")}>
+      {#each pendingRecs() as r (`${r.url}\n${r.ref}\n${r.sha}`)}
+        <SettingRow label={recLabel(r)} description={r.ref ? t("Ref {ref}", { ref: r.ref }) : undefined}>
+          <Button variant="outline" size="sm" disabled={busy} onclick={() => viaGit(r.url, r.ref, r.sha)}>{t("Installieren …")}</Button>
+        </SettingRow>
+      {/each}
+      {#if !exts.recs.ignored}
+        <SettingRow label={t("Hinweis ausblenden")} description={t("Merkt sich diese Liste für das Projekt. Installiert wird nichts.")}>
+          <Button variant="outline" size="sm" onclick={ignoreRecs}>{t("Ignorieren")}</Button>
+        </SettingRow>
+      {/if}
+    </SettingsSection>
+  </div>
 {/if}
 
 <SettingsSection title={t("Eigene Erweiterungen")}>
@@ -211,6 +223,7 @@
       <Button variant="outline" size="sm" disabled={busy || !gitUrl.trim()} onclick={() => viaGit(gitUrl, gitRef, "", true)}>{busy ? t("Lädt …") : t("Installieren …")}</Button>
     </div>
   </SettingRow>
+  <VsixImport />
   <SettingRow label={t("Nach Updates suchen")} description={checkMsg || t("Prüft die Git-Quellen auf neue Commits. Installiert wird nie von selbst.")}>
     <Button variant="outline" size="sm" disabled={exts.checking || !Object.keys(exts.pins).length} onclick={search}>{exts.checking ? t("Suche …") : t("Nach Updates suchen")}</Button>
   </SettingRow>

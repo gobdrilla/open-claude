@@ -6,6 +6,7 @@ import { LSPPlugin, type Workspace } from "@codemirror/lsp-client";
 import { uriPath } from "$lib/lsp.logic";
 import { toLocs, type Loc } from "$lib/nav.logic";
 import { language, theme as cmTheme } from "./cm.ts";
+import { declaredLanguage } from "$lib/plugins/declared";
 import { goto } from "./nav.ts";
 import { t } from "$lib/i18n";
 
@@ -66,7 +67,7 @@ class PeekWidget extends WidgetType {
     // Inline: the app's editor CSS sizes every .cm-editor to its pane.
     inner.dom.style.height = `${HEIGHT}px`;
     this.inner = inner;
-    void language(path).then((ext) => ext && this.inner === inner && inner.dispatch({ effects: lang.reconfigure(ext) }));
+    void language(path).then(async (core) => core ?? (await declaredLanguage(path))).then((ext) => ext && this.inner === inner && inner.dispatch({ effects: lang.reconfigure(ext) }));
     requestAnimationFrame(() => inner.dispatch({ effects: EditorView.scrollIntoView(at, { y: "start", yMargin: 48 }) }));
     return dom;
   }

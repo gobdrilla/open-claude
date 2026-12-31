@@ -21,10 +21,10 @@ const SYMBOLS_MS = 3000;
 type Entry = { doc: Doc; st: { version: number; gone: boolean } };
 const docs = new Map<string, Entry>();
 
-const contributed = () => activeManifests().filter((m) => m.main).flatMap((m) => m.contributes.languages ?? []);
+const contributed = (code: boolean) => activeManifests().filter((m) => !!m.main === code).flatMap((m) => m.contributes.languages ?? []);
 // language-data kennt weitere Sprachen: Name klein ohne Leer- und Sonderzeichen ist die ID (siehe LanguageDecl).
 const byData = (file: string) => LanguageDescription.matchFilename(languages, file)?.name.toLowerCase().replace(/[^a-z0-9]/g, "");
-export const languageOf = (path: string) => languageIdOf(path, contributed(), byData);
+export const languageOf = (path: string) => languageIdOf(path, contributed(true), byData, contributed(false));
 
 function entry(repo: string, path: string): Entry {
   const key = snapKey(repo, path);

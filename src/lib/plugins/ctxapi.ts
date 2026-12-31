@@ -19,6 +19,7 @@ import { plugin as cmSlot } from "./cmhost.ts";
 import { docOf } from "./editorapi.ts";
 import { pick, prompt, track } from "./ui.svelte.ts";
 import { gitChanges } from "../components/editor/cm.ts";
+import { declMatches } from "./edits.ts";
 import { stream } from "./stream.ts";
 import type { CmApi, FsApi, InProject, Listen, PreviewApi, ProcessApi, RpcProcess, SpawnOptions, TextProcess, UiApi, Disposable } from "./atelier-editor";
 
@@ -209,7 +210,7 @@ export function cmApi({ alive }: Common, pid: string, own: (undo: () => void) =>
     registerLanguage(id, load) {
       alive();
       const { extensions, filenames } = declLang(id);
-      return own(slot.addLang({ extensions, filenames }, () => Promise.resolve(load())));
+      return own(slot.addLang((path) => declMatches({ extensions, filenames }, path), () => Promise.resolve(load())));
     },
   };
 }

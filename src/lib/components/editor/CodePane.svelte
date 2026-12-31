@@ -13,6 +13,7 @@
   import { detectIndent, gutterMarks, huge, span } from "$lib/editor.logic";
   import { foldArrows, gitGutter, indentFolding, indentGuides, indentOf, lang, language, lspExt, setGitMarks, theme, wrap } from "./cm";
   import { wordHighlight } from "./wordHighlight";
+  import { declaredFor } from "$lib/plugins/declared";
   import { gotoLineKey } from "./gotoline";
   import { findPanel } from "./findpanel";
   import { lens } from "./lens";
@@ -292,7 +293,7 @@
         </span>
       </div>
     {/if}
-    {#if plain}
+    {#if plain && !declaredFor(path, f.text.length)}
       <div class="text-muted-foreground border-border/60 shrink-0 border-b px-3 py-1 text-ui">{t("Große Datei: ohne Highlighting")}</div>
     {/if}
     <div bind:this={host} data-path={path} class="min-h-0 flex-1 overflow-hidden"></div>

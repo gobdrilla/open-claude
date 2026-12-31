@@ -9,6 +9,9 @@ export const API_VERSION = "2.0.0";
 
 const IDENT = /^[a-z][a-z0-9-]*$/;
 const AREAS = ["left", "right", "bottom", "editor"];
+/** Relativer Pfad ohne "..", Backslash und Laufwerk. */
+const REL = /^(?!\/)(?!.*(^|\/)\.\.?(\/|$))[^\\:\0]+$/;
+const SCOPE = /^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*$/;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
@@ -173,17 +176,39 @@ export function parsePluginManifest(src: string): Parsed {
     const dots = (o: Record<string, unknown>, k: string, path: string, need: boolean): string[] | undefined => {
       const v = o[k];
       if (v === undefined && !need) return undefined;
-      if (!Array.isArray(v) || (need && !v.length) || !v.every((x) => typeof x === "string" && /^\.[^./\\]+$/.test(x)))
+      if (!Array.isArray(v) || (need && !v.length) || !v.every((x) => typeof x === "string" && /^\.[^/\\]+$/.test(x)))
         bad(t("{path}{k} muss eine Liste von Endungen mit Punkt sein, z. B. [\".png\"]", { path, k }));
       return (v as string[]).map((x) => x.toLowerCase());
     };
     const languages: LanguageDecl[] = items(co, "languages").map((o, i) => {
       const path = `contributes.languages[${i}].`;
-      extra(o, ["id", "title", "extensions", "filenames"], path);
+      extra(o, ["id", "title", "extensions", "filenames", "grammar", "configuration"], path);
       const filenames = o.filenames;
       if (filenames !== undefined && (!Array.isArray(filenames) || !filenames.every((x) => typeof x === "string" && x && !/[\\/]/.test(x))))
         bad(t("{path}filenames muss eine Liste von Dateinamen sein", { path }));
-      return { id: local(o, path), title: text(o, "title", path, 40)!, extensions: dots(o, "extensions", path, false), filenames: filenames as string[] | undefined };
+      const file = (v: unknown, k: string) => {
+        if (typeof v !== "string" || !REL.test(v)) bad(t("{path}{k} muss ein relativer Pfad im Erweiterungsordner sein", { path, k }));
+        return v as string;
+      };
+      const scope = (v: unknown, k: string) => {
+        if (typeof v !== "string" || !SCOPE.test(v)) bad(t("{path}{k} muss ein scopeName wie source.nix sein", { path, k }));
+        return v as string;
+      };
+      let grammar: LanguageDecl["grammar"];
+      if (o.grammar !== undefined) {
+        if (!isObj(o.grammar)) bad(t("{path}grammar muss ein Objekt sein", { path }));
+        const g = o.grammar as Record<string, unknown>;
+        extra(g, ["path", "scopeName", "embedded"], `${path}grammar.`);
+        const embedded = g.embedded ?? {};
+        if (!isObj(embedded)) bad(t("{path}grammar.embedded muss scopeName auf Pfad abbilden", { path }));
+        grammar = {
+          path: file(g.path, "grammar.path"),
+          scopeName: scope(g.scopeName, "grammar.scopeName"),
+          embedded: Object.fromEntries(Object.entries(embedded as object).map(([k, v]) => [scope(k, "grammar.embedded"), file(v, "grammar.embedded")])),
+        };
+      }
+      const configuration = o.configuration === undefined ? undefined : file(o.configuration, "configuration");
+      return { id: local(o, path), title: text(o, "title", path, 40)!, extensions: dots(o, "extensions", path, false), filenames: filenames as string[] | undefined, grammar, configuration };
     });
     const viewers: ViewerDecl[] = items(co, "viewers").map((o, i) => {
       const path = `contributes.viewers[${i}].`;
@@ -228,9 +253,10 @@ export type FolderReport = { manifest: string | null; errors: string[]; rule?: s
 /** Ordnerbefunde um die des Manifests ergaenzen (dieselben Regeln wie beim Laden). */
 export function folderFindings({ manifest, errors, rule, warnings }: FolderReport): { errors: string[]; warnings: string[] } {
   const p = manifest === null ? null : parsePluginManifest(manifest);
-  if (!p) return { errors: [...errors], warnings: [...warnings] };
-  if ("error" in p) return { errors: [p.error, ...errors], warnings: [...warnings] };
-  return { errors: rule ? [rule, ...errors] : [...errors], warnings: [...p.warnings, ...warnings] };
+  const uniq = (...list: string[]) => [...new Set(list)];
+  if (!p) return { errors: uniq(...errors), warnings: uniq(...warnings) };
+  if ("error" in p) return { errors: uniq(p.error, ...errors), warnings: uniq(...warnings) };
+  return { errors: uniq(...(rule ? [rule] : []), ...errors), warnings: uniq(...p.warnings, ...warnings) };
 }
 
 /** Fuer die URL und die Anzeige: panelId im Layout. */
