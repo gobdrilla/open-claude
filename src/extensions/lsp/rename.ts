@@ -106,6 +106,8 @@ async function rename(view: EditorView, plugin: LSPPlugin, word: { from: number;
   if (!name || name === value || LSPPlugin.get(view) !== plugin) return;
   // Waehrend der Eingabe geaendert (z. B. von Claude): from zeigte auf eine andere Stelle.
   if (view.state.doc !== asked) throw new Error(t("Dateien wurden inzwischen geändert: bitte erneut umbenennen"));
+  await ws.fromDisk();
+  if (view.state.doc !== asked || LSPPlugin.get(view) !== plugin) throw new Error(t("Dateien wurden inzwischen geändert: bitte erneut umbenennen"));
   plugin.client.sync();
   // Mapping ab hier: Syncs bis zur Antwort (autoSync, Speichern) und waehrend der Vorschau verschieben sonst die Positionen.
   const n = await withPositions(plugin.client, async (at) => {

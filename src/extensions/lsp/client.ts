@@ -39,6 +39,8 @@ const states = new Map<string, State>();
 const listeners = new Set<(project: string, server: string, state?: State) => void>();
 /** Server, die ein neuer Versuch schon repariert hat: ein zweites Mal hilft es nicht. */
 const repaired = new Set<string>();
+/** Letzter Startfehler: ohne offenes Dokument vergisst die Verbindung ihn sofort, Claudes Werkzeug will ihn trotzdem nennen. */
+const failures = new Map<string, string>();
 
 const k = (project: string, server: string) => `${project}\n${server}`;
 const message = (e: unknown) => (typeof e === "object" && e && "message" in e ? String(e.message) : String(e));
@@ -118,6 +120,7 @@ async function run(conn: Conn, ask: boolean, after?: Promise<unknown>): Promise<
     }
   } catch (e) {
     if (!mine()) return null;
+    failures.set(k(project, server), message(e));
     if (!(e instanceof Missing) && (await denied().catch(() => false))) return mine() ? refuse() : null;
     // Waehrend des Starts geschlossen: das Projekt oder sein letztes Dokument.
     if (!isOpen(project)) drop(project);
@@ -321,6 +324,14 @@ export function clear() {
   states.clear();
   listeners.clear();
   repaired.clear();
+  failures.clear();
   resetServers();
   for (const c of old) c.client?.disconnect();
 }
+
+export const failureOf = (project: string, server: string): string | undefined => failures.get(k(project, server));
+/** Die laufenden Clients des Projekts. */
+export const clientsOf = (project: string): LSPClient[] => [...conns.values()].flatMap((c) => (c.project === project && c.client ? [c.client] : []));
+/** Die gerade startenden (des Servers), ohne selbst zu starten. */
+export const startsOf = (project: string, server?: string) =>
+  [...conns.values()].flatMap((c) => (c.project === project && !c.client && (!server || c.server === server) ? [c.job] : []));

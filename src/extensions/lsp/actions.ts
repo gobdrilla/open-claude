@@ -39,8 +39,12 @@ export const actionsCmd: Command = (view) => {
   const path = uriPath(ws.project, plugin.uri);
   const gone = () => LSPPlugin.get(view) !== plugin;
   void (async () => {
-    plugin.client.sync();
     const asked = view.state.doc;
+    await ws.fromDisk();
+    if (gone() || view.state.doc !== asked) return;
+    plugin.client.sync();
+    // Fuer diesen Stand der Dateien ohne Editor gilt die Liste.
+    const seen = ws.files.flatMap((f) => (f.view ? [] : [{ f, doc: f.doc }]));
     const range = { start: plugin.toPosition(from), end: plugin.toPosition(to) };
     // Befunde der betroffenen Zeilen: daraus bauen die Server ihre Quick-Fixes.
     const items = (await codeActions(plugin.client, plugin.uri, range, path === null ? [] : diagnosticsAt(ws.project, path, range))).sort(
@@ -49,10 +53,16 @@ export const actionsCmd: Command = (view) => {
     // Inzwischen weitergetippt oder Cursor bewegt: Menue gehoerte zur alten Stelle.
     if (gone() || view.state.doc !== asked || view.state.selection.main.head !== head) return;
     if (!items.length) return void showDialog(view, { label: t("Keine Quick-Fixes an dieser Stelle"), top: true });
+    const run = async (a: Action) => {
+      // Waehrend die Liste offen war, auf der Platte geaendert: ihre Positionen passen nicht mehr.
+      await ws.fromDisk();
+      if (seen.some(({ f, doc }) => f.doc !== doc)) throw new Error(t("Dateien wurden inzwischen geändert: bitte den Quick-Fix erneut aufrufen"));
+      await runAction(plugin.client, a);
+    };
     showPick(
       view,
       head,
-      items.map((a) => ({ label: a.title, run: () => void runAction(plugin.client, a).catch((e) => report(view, plugin, t("Quick-Fix fehlgeschlagen"), e)) })),
+      items.map((a) => ({ label: a.title, run: () => void run(a).catch((e) => report(view, plugin, t("Quick-Fix fehlgeschlagen"), e)) })),
     );
   })().catch((e) => !gone() && plugin.reportError(t("Quick-Fixes konnten nicht geladen werden"), e));
   return true;

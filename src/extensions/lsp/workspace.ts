@@ -1,6 +1,7 @@
 // Die beim Server geoeffneten Dokumente eines Clients. Sie leben hier, nicht an der View: der Editor baut sie bei jedem Tabwechsel
 // neu auf, eine abgebaute View schliesst das Dokument beim Server nicht. didClose erst, wenn der Tab zugeht (attach.ts).
 import { ChangeSet, LSPPlugin, Text, Workspace, type EditorView, type LSPClient, type WorkspaceFile } from "./cm.ts";
+import { unpublish } from "./diagnostics.ts";
 import { ctx } from "./host.ts";
 import { serverFor } from "./servers.ts";
 import { fileUri, uriPath } from "./uri.ts";
@@ -43,7 +44,7 @@ export class StoreWorkspace extends Workspace {
     if (path !== null) this.add(uri, path, languageId, view.state.doc, view);
   }
 
-  /** Ohne Editor oeffnen, damit der Server die Datei prueft (6.7: projektweite Probleme, Claudes Werkzeug). */
+  /** Ohne Editor oeffnen, damit der Server die Datei prueft (projektweite Probleme, Claudes Werkzeug). */
   openBackground(path: string, text: string, mtime: number) {
     if (this.byPath(path)) return;
     this.add(fileUri(this.project, path), path, serverFor(path)?.languageId ?? "", lines(text), null, mtime);
@@ -61,6 +62,40 @@ export class StoreWorkspace extends Workspace {
     f.view = null;
     // Ungesendete Tastendruecke sterben mit dem Plugin: Stand merken und gleich nachreichen.
     if (!view.state.doc.eq(f.doc)) this.resend(f, view.state.doc);
+  }
+
+  /** Stand, den der Server haben soll: Ungespeichertes aus dem Tab, sonst die Platte; null: nicht lesbar. */
+  async textOf(path: string): Promise<string | null> {
+    const doc = ctx.editor.documents().find((d) => d.project === this.project && d.path === path);
+    return doc?.dirty ? doc.text() : ctx.fs.read(path, { project: this.project }).catch(() => null);
+  }
+
+  /**
+   * Hintergrund-Dateien auf den Stand der Platte bringen: geaendert neu einlesen, geloescht schliessen. Vor Anfragen, deren Antwort
+   * Positionen in anderen Dateien nennt (Claudes Werkzeug, Umbenennen, Quick-Fix), sonst lehnt
+   * applyWorkspaceEdit sie ab. Ungespeicherte Tabs ohne Editor behalten ihren Puffer.
+   */
+  async fromDisk(): Promise<void> {
+    const c = ctx;
+    const { project } = this;
+    const dirty = new Set(c.editor.documents().flatMap((d) => (d.project === project && d.dirty ? [d.path] : [])));
+    const bg = this.files.filter((f) => f.mtime !== undefined && !f.view && !dirty.has(f.path));
+    if (!bg.length) return;
+    const times = await c.fs.mtimes(bg.map((f) => f.path), { project }).catch(() => null);
+    if (!times || ctx !== c) return;
+    for (const [i, f] of bg.entries()) {
+      const m = times[i];
+      if (m === null) {
+        this.close(f.path);
+        unpublish(project, f.path);
+      } else if (m !== f.mtime) {
+        const text = await c.fs.read(f.path, { project }).catch(() => null);
+        if (text === null || ctx !== c) continue;
+        f.mtime = m;
+        this.setText(f, text);
+      }
+    }
+    this.client.sync();
   }
 
   /** Neuer Text eines Dokuments, dessen Editor gerade nicht zu sehen ist. */

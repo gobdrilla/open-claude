@@ -1,4 +1,4 @@
-// WorkspaceEdits eines Servers anwenden: heute auf seine Bitte (workspace/applyEdit), mit 6.7 auch fuer Umbenennen und Quick-Fixes.
+// WorkspaceEdits eines Servers anwenden: auf seine Bitte (workspace/applyEdit), beim Umbenennen, bei Quick-Fixes und fuer Claudes Werkzeug.
 import { ChangeSet, LSPPlugin, Text, type EditorView, type LSPClient } from "./cm.ts";
 import { ctx } from "./host.ts";
 import { t } from "./i18n.ts";
@@ -6,18 +6,19 @@ import { editsOf, offsetAt, overlap, type FileEdit, type LspPos, type TextEdit, 
 import { uriPath } from "./uri.ts";
 import type { File, StoreWorkspace } from "./workspace.ts";
 
-/** Position des Servers in einer offenen Datei -> Stelle im heutigen Text. */
-type At = (f: File, p: LspPos) => number;
+/** Position des Servers in einer offenen Datei -> Stelle im heutigen Text. doc: der Text, den der Server bei der Anfrage hatte. */
+type At = { (f: File, p: LspPos): number; doc: (f: File) => Text | undefined };
 
 /** Wie client.withMapping; mapPosition dort begrenzt aber nicht, Positionen hinter Zeilen- oder Textende (erlaubt) wuerfen oder trafen falsch. */
 export const withPositions = <R>(client: LSPClient, f: (at: At) => Promise<R>): Promise<R> =>
   client.withMapping(async (m) => {
     const docs = new Map(client.workspace.files.map((x) => [x.uri, x.doc]));
-    return f(({ uri, path }, p) => {
+    const at = ({ uri, path }: File, p: LspPos) => {
       const doc = docs.get(uri);
       if (!doc) throw failed(path);
       return m.mapPos(uri, offsetAt(doc, p));
-    });
+    };
+    return f(Object.assign(at, { doc: (x: File) => docs.get(x.uri) }));
   });
 
 /** Offene Dateien ueber den Editor (Undo, bleiben ungespeichert), alles andere direkt auf der Platte. Liefert die Zahl der Dateien. */
@@ -43,8 +44,10 @@ export async function applyWorkspaceEdit(ws: StoreWorkspace, all: FileEdit[], at
     const before = doc?.text() ?? disk.get(path);
     if (before === undefined) throw failed(path);
     const text = Text.of(before.split("\n"));
-    // Ohne Editor wurde seit der Anfrage nicht getippt.
-    const pos = (p: LspPos) => (f?.view && LSPPlugin.get(f.view) ? at(f, p) : offsetAt(text, p));
+    const live = !!(f?.view && LSPPlugin.get(f.view));
+    // Ohne Editor rechnet nichts die Positionen um: sie passen nur, wenn der Server genau diesen Text kannte.
+    if (f && !live && !at.doc(f)?.eq(text)) throw new Error(t("{path} hat sich seit dem letzten Stand beim Language-Server geändert: noch einmal versuchen", { path }));
+    const pos = (p: LspPos) => (live ? at(f!, p) : offsetAt(text, p));
     const changes = edits.map((x) => ({ from: pos(x.range.start), to: pos(x.range.end), insert: x.newText }));
     if (overlap(changes)) throw failed(path);
     return { path, open: !!doc, text, changes };
@@ -52,9 +55,19 @@ export async function applyWorkspaceEdit(ws: StoreWorkspace, all: FileEdit[], at
   const done: string[] = [];
   try {
     for (const { path, open, text, changes } of [...items.filter((i) => i.open), ...items.filter((i) => !i.open)]) {
-      if (!open) await ctx.fs.write(path, ChangeSet.of(changes, text.length).apply(text).toString(), { project, expect: text.toString() });
-      else if (!(await ctx.editor.edit(path, changes, { project }))) throw failed(path);
+      if (open) {
+        if (!(await ctx.editor.edit(path, changes, { project }))) throw failed(path);
+        done.push(path);
+        continue;
+      }
+      const next = ChangeSet.of(changes, text.length).apply(text).toString();
+      await ctx.fs.write(path, next, { project, expect: text.toString() });
       done.push(path);
+      // Beim Server offen: er erfaehrt es sonst nicht, die naechste Aenderung rechnete mit dem alten Text.
+      const f = ws.byPath(path);
+      if (!f) continue;
+      ws.setText(f, next);
+      if (f.mtime !== undefined) f.mtime = (await ctx.fs.mtimes([path], { project }))[0] ?? -1;
     }
   } catch (e) {
     throw done.length ? new Error(t("{reason} Schon geändert: {files}", { reason: message(e), files: done.join(", ") })) : e;

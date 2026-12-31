@@ -43,6 +43,6 @@ export const { lineNumbers, showDialog, showTooltip } = ctx.cm.view;
 export type Command = view.Command;
 export type Panel = view.Panel;
 export type PanelConstructor = view.PanelConstructor;
-// 6.7a: Formatieren.
+// Formatieren.
 export const { getIndentUnit, indentUnit } = ctx.cm.language;
 export const { formatKeymap } = ctx.cm.lspClient;

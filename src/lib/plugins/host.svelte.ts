@@ -515,7 +515,9 @@ function makeCtx(r: Running, e: Entry): Context {
     mcp: {
       registerTool(name, handler) {
         alive();
-        if (!m.contributes.mcpTools?.some((x) => x.name === name)) throw new Error(t("{what} „{id}“ steht nicht im Manifest (contributes)", { what: t("Werkzeug"), id: name }));
+        // Claudes "lsp" steht mit festem Schema in ide.rs, nicht im Manifest; nur die mitgelieferte darf es beantworten.
+        const internal = e.source === "builtin" && m.id === "lsp" && name === "lsp";
+        if (!internal && !m.contributes.mcpTools?.some((x) => x.name === name)) throw new Error(t("{what} „{id}“ steht nicht im Manifest (contributes)", { what: t("Werkzeug"), id: name }));
         r.tools.set(name, handler);
         return own(() => r.tools.delete(name));
       },

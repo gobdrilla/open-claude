@@ -11,7 +11,10 @@ import { clearDiagnostics, moved, settle, unpublish, unpublishServer } from "./d
 import { expandSelection } from "./expandSel.ts";
 import { ctx } from "./host.ts";
 import { foldingOf } from "./lspFold.ts";
+import { clearScan, keepScanned, startScan } from "./scan.ts";
 import { serverFor } from "./servers.ts";
+import { startSymbols } from "./symbols.ts";
+import { startTool } from "./tool.ts";
 import { fileUri } from "./uri.ts";
 import type { StoreWorkspace } from "./workspace.ts";
 
@@ -99,18 +102,23 @@ export function start() {
     // Mit Editor sammelt dessen LSPPlugin die Aenderungen.
     if (at && !at.file.view) at.ws.setText(at.file, doc.text());
   });
-  // Tab zu, Datei umbenannt oder geloescht. 6.7: Dateien der projektweiten Pruefung (mtime gesetzt) bleiben beim Server offen.
+  // Tab zu, Datei umbenannt oder geloescht. Dateien der projektweiten Pruefung bleiben beim Server offen.
   ctx.editor.onDidClose((doc) => {
+    if (keepScanned(doc.project, doc.path)) return;
     openAt(doc)?.ws.close(doc.path);
     unpublish(doc.project, doc.path);
   });
-  // 6.7a: Knopf am Befund, Formatieren beim Speichern.
+  // Knopf am Befund, Formatieren beim Speichern.
   ctx.commands.register("fix", fixAtCursor);
   ctx.editor.onWillSave(formatOnSave);
+  startSymbols();
+  startScan();
+  startTool();
 }
 
 /** Erweiterung aus. Vor den Disposables: der Abbau der Editoren danach meldet so nichts mehr. */
 export function clear() {
+  clearScan();
   client.clear();
   clearDiagnostics();
   slots = new WeakMap();

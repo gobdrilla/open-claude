@@ -62,7 +62,8 @@
     {#snippet action()}<Button size="xs" variant="outline" onclick={() => allowLsp(repo)}>{t("Aktivieren")}</Button>{/snippet}
   </Empty>
 {:else if !list.length}
-  <Empty icon={CircleAlertIcon}>{busy ? t("Noch keine Probleme gefunden.") : t("Keine Probleme im Projekt.")}</Empty>
+  <!-- Eine Pruefung mit Knopf (z. B. "erlauben") hat nichts geprueft: nicht behaupten, es gaebe keine Probleme. -->
+  {#if !notes.some((n) => n.message && n.command)}<Empty icon={CircleAlertIcon}>{busy ? t("Noch keine Probleme gefunden.") : t("Keine Probleme im Projekt.")}</Empty>{/if}
 {:else}
   <ul class="min-h-0 flex-1 overflow-y-auto py-0.5 text-ui" aria-label={t("Probleme")}>
     {#each list as { path, d }, i (i)}
