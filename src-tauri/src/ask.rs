@@ -173,13 +173,21 @@ fn show<R: Runtime>(app: &AppHandle<R>, q: Question) -> Result<bool, String> {
                 place(h).map_err(e)?;
                 // Nur nach vorn holen, wenn die App vorn ist; sonst ohne Aktivieren zeigen und in der Taskleiste melden.
                 let front = shown.main.as_ref().is_none_or(foreground);
+                // tao nimmt focused(false) nach dem Anlegen zurueck, show() aktivierte also auch aus dem Hintergrund
+                // (Windows laesst das zu, sobald der Nutzer kurz ruht).
+                if !front {
+                    let _ = win.set_focusable(false);
+                }
                 win.show().map_err(e)?;
+                if !front {
+                    let _ = win.set_focusable(true);
+                }
                 if away {
                     list_in_taskbar(win);
                 }
                 if front {
                     let _ = win.set_focus();
-                } else if let Some(w) = if away { Some(win) } else { shown.main.as_ref() } {
+                } else if let Some(w) = shown.main.as_ref().filter(|_| !away) {
                     let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
                 }
                 since.get_or_insert_with(Instant::now);
@@ -209,12 +217,15 @@ fn foreground<R: Runtime>(main: &WebviewWindow<R>) -> bool {
     main.is_focused().unwrap_or(false)
 }
 
-/// Eintrag in der Taskleiste. Windows: ein Fenster mit Besitzer bekommt ihn nur ueber WS_EX_APPWINDOW, und die Leiste liest
+/// Eintrag in der Taskleiste, der auf sich aufmerksam macht. Windows: ein Fenster mit Besitzer bekommt ihn nur ueber WS_EX_APPWINDOW, und die Leiste liest
 /// den Stil beim Zeigen; tao schreibt ihn bei show() neu, darum erst danach.
+/// Blinken selbst: request_user_attention laesst es aus, wenn die Frage das aktive Fenster ihres Threads ist.
 #[cfg(windows)]
 fn list_in_taskbar<R: Runtime>(win: &WebviewWindow<R>) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, SW_HIDE, SW_SHOWNA, WS_EX_APPWINDOW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FlashWindowEx, GetWindowLongPtrW, SetWindowLongPtrW, ShowWindow, FLASHWINFO, FLASHW_TRAY, GWL_EXSTYLE, SW_HIDE, SW_SHOWNA, WS_EX_APPWINDOW,
+    };
     let Ok(h) = win.hwnd() else { return };
     let h = HWND(h.0);
     // SAFETY: h gehoert dem eben gezeigten, noch lebenden Fenster.
@@ -222,12 +233,14 @@ fn list_in_taskbar<R: Runtime>(win: &WebviewWindow<R>) {
         SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) | WS_EX_APPWINDOW.0 as isize);
         let _ = ShowWindow(h, SW_HIDE);
         let _ = ShowWindow(h, SW_SHOWNA);
+        let _ = FlashWindowEx(&FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: h, dwFlags: FLASHW_TRAY, uCount: 4, dwTimeout: 0 });
     }
 }
 
 #[cfg(not(windows))]
 fn list_in_taskbar<R: Runtime>(win: &WebviewWindow<R>) {
     let _ = win.set_skip_taskbar(false);
+    let _ = win.request_user_attention(Some(tauri::UserAttentionType::Informational));
 }
 
 /// Stuerzt der Renderer ab, bliebe ein leeres Fenster stehen: das zaehlt als nicht gezeigt.
