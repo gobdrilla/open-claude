@@ -119,9 +119,23 @@ pub(crate) fn data_dir(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("plugin-data").join(id))
 }
 
-/// Manifest eines installierten Plugins (id schon geprueft), fuer Rechte, die Rust nicht aus JS glauben darf.
+/// Manifeste der mitgelieferten Erweiterungen (src/extensions/<id>), fest im Binary.
+const BUNDLED: &[(&str, &str)] = &[
+    ("extras", include_str!("../../src/extensions/extras/manifest.json")),
+    ("jira", include_str!("../../src/extensions/jira/manifest.json")),
+];
+
+pub(crate) fn bundled(id: &str) -> Option<&'static str> {
+    BUNDLED.iter().find(|(b, _)| *b == id).map(|(_, m)| *m)
+}
+
+/// Manifest eines mitgelieferten oder installierten Plugins (id schon geprueft), fuer Rechte, die Rust nicht aus JS glauben darf.
+/// Mitgeliefertes geht vor: ein gleichnamiger Ordner in plugins/ hat nie Einfluss.
 pub(crate) fn installed_manifest<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<Value, String> {
-    let (text, _) = read_manifest(&root(app)?.join(id)).map_err(|_| tr!("Erweiterung „{id}“ ist nicht installiert", "Extension “{id}” is not installed"))?;
+    let text = match bundled(id) {
+        Some(m) => m.to_string(),
+        None => read_manifest(&root(app)?.join(id)).map_err(|_| tr!("Erweiterung „{id}“ ist nicht installiert", "Extension “{id}” is not installed"))?.0,
+    };
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
@@ -331,6 +345,10 @@ pub(crate) fn install_held(app: &AppHandle, src: &str, origin: Origin) -> Result
     {
         let src = Path::new(src).canonicalize().map_err(|e| tr!("Ordner nicht gefunden: {e}", "Folder not found: {e}"))?;
         let (text, id) = read_manifest(&src)?;
+        // Alle Wege (Ordner, Git, VSIX, Entwickeln) laufen hier durch.
+        if bundled(&id).is_some() {
+            return Err(tr!("ID „{id}“ gehört zu einer mitgelieferten Erweiterung", "ID “{id}” belongs to a built-in extension"));
+        }
         std::fs::create_dir_all(&root).map_err(|e| tr!("Ordner nicht anlegbar: {e}", "Cannot create folder: {e}"))?;
         let dst = root.join(&id);
         // Quelle im Erweiterungsordner oder dieser in der Quelle: Kopieren in sich selbst.
@@ -370,8 +388,10 @@ pub(crate) fn install_held(app: &AppHandle, src: &str, origin: Origin) -> Result
         crate::plugin_dev::unlink(&id);
         std::fs::create_dir_all(data.join(&id)).map_err(|e| tr!("Ordner nicht anlegbar: {e}", "Cannot create folder: {e}"))?;
         crate::plugin_proc::log(app, &id, "install", "", &detail);
-        // Eine Ablehnung gilt bis zur Neuinstallation; erteilte Freigaben bleiben bei Updates aus derselben Quelle.
-        crate::plugin_proc::forget(app, &id, moved.is_some() || fresh);
+        // Freigaben und Ablehnungen bleiben bei Updates aus derselben Quelle.
+        if moved.is_some() || fresh {
+            crate::plugin_proc::forget(app, &id);
+        }
         if let Some(before) = moved {
             crate::plugin_proc::log(app, &id, "grants-reset", "", &tr!("andere Quelle, vorher {before}", "other source, before {before}"));
         }
@@ -452,12 +472,18 @@ pub async fn app_plugin_remove(app: AppHandle, id: String) -> Result<(), String>
         // Erst BUSY: eine noch offene Entwickeln-Frage legt ihre Verbindung vorher an, ein laufendes Uebernehmen endet.
         let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
         crate::plugin_dev::unlink(&id);
-        // Laufende Programme beenden, Freigaben vergessen: eine spaetere Neuinstallation fragt wieder.
-        app.state::<crate::plugin_proc::Procs>().kill_plugin(&id);
-        crate::plugin_proc::forget(&app, &id, true);
+        // Bei der id einer mitgelieferten gehoert nur der Ordner in plugins/ dem Entfernten: Programme, Freigaben und
+        // Daten sind die der mitgelieferten.
+        let own = bundled(&id).is_none();
+        if own {
+            // Laufende Programme beenden, Freigaben vergessen: eine spaetere Neuinstallation fragt wieder.
+            app.state::<crate::plugin_proc::Procs>().kill_plugin(&id);
+            crate::plugin_proc::forget(&app, &id);
+        }
         crate::plugin_proc::log(&app, &id, "remove", "", "");
-        for d in [dir, data] {
-            remove_retry(&d)?;
+        remove_retry(&dir)?;
+        if own {
+            remove_retry(&data)?;
         }
         // Erst nach dem Loeschen: scheitert es, bleibt der Pin stehen und die Liste zeigt das Plugin weiter mit seiner Quelle.
         crate::plugin_git::lock_set(&app, &id, None)?;
@@ -473,6 +499,8 @@ pub struct Info {
     source: String,
     /// Projekte, in denen sie Programme starten darf.
     projects: Vec<String>,
+    /// Projekte, in denen der User das abgelehnt hat.
+    denied: Vec<String>,
     /// Fuer Claude freigegebene (lesende) Werkzeuge.
     tools: Vec<String>,
     log: bool,
@@ -490,7 +518,8 @@ pub async fn app_plugin_info(app: AppHandle, id: String) -> Result<Info, String>
     blocking(move || {
         let log = log_file(&app, &id)?.is_file();
         let source = std::fs::read_to_string(root(&app)?.join(&id).join(SOURCE)).unwrap_or_default();
-        Ok(Info { source: crate::plugin_proc::shown(&source, 1000), projects: crate::plugin_proc::projects(&app, &id), tools: crate::plugin_mcp::granted_tools(&app, &id), log })
+        let (projects, denied) = crate::plugin_proc::projects(&app, &id);
+        Ok(Info { source: crate::plugin_proc::shown(&source, 1000), projects, denied, tools: crate::plugin_mcp::granted_tools(&app, &id), log })
     })
     .await
 }
@@ -504,7 +533,7 @@ pub async fn app_plugin_grants_reset(app: AppHandle, id: String) -> Result<(), S
     blocking(move || {
         // Erst beenden: das nimmt auch offene Freigabefragen zurueck, die sonst nach forget noch eintruegen.
         app.state::<crate::plugin_proc::Procs>().kill_plugin(&id);
-        crate::plugin_proc::forget(&app, &id, true);
+        crate::plugin_proc::forget(&app, &id);
         crate::plugin_proc::log(&app, &id, "grants-reset", "", "");
         Ok(())
     })
@@ -582,6 +611,19 @@ pub fn serve(app: &AppHandle, req: Request<Vec<u8>>, responder: tauri::UriScheme
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mitgelieferte_vollstaendig() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/extensions");
+        let mut folders: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().join("manifest.json").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        folders.sort();
+        assert_eq!(folders, BUNDLED.iter().map(|(id, _)| id.to_string()).collect::<Vec<_>>());
+        for (id, text) in BUNDLED {
+            let m: Value = serde_json::from_str(text).unwrap();
+            assert_eq!(m["id"], *id);
+            check_manifest(&m).unwrap();
+        }
+    }
 
     #[test]
     fn manifest_fuer_dialog_geprueft() {

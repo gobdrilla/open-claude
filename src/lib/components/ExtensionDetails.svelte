@@ -7,11 +7,16 @@
   // Settings › Erweiterungen: Version, Quelle, Rechte, Freigaben und Protokoll einer Erweiterung.
   let { e }: { e: Entry } = $props();
 
-  type Info = { source: string; projects: string[]; tools: string[]; log: boolean };
+  type Info = { source: string; projects: string[]; denied: string[]; tools: string[]; log: boolean };
   let open = $state(false);
   let info = $state<Info | null>(null);
   let error = $state("");
-  const id = $derived(e.source === "plugin" && e.removable ? e.folder : undefined);
+  // Mitgelieferte nur mit Programmrecht. Ein Ordner mit ihrer id hat keine eigenen Freigaben.
+  const id = $derived.by(() => {
+    if (e.source === "builtin") return e.manifest?.permissions?.process ? e.manifest.id : undefined;
+    if (e.source !== "plugin" || !e.removable) return undefined;
+    return exts.list.some((x) => x.source === "builtin" && x.manifest?.id === e.folder) ? undefined : e.folder;
+  });
   const m = $derived(e.manifest);
 
   async function load() {
@@ -49,6 +54,7 @@
       out.push([t("Sprachen"), languages.map((l) => [l.title, [...(l.extensions ?? []), ...(l.filenames ?? [])].join(" "), l.grammar?.scopeName].filter(Boolean).join(" · ")).join("\n")]);
     if (id && info) {
       out.push([t("Freigegebene Projekte"), info.projects.join("\n") || t("keine")]);
+      out.push([t("Abgelehnte Projekte"), info.denied.join("\n") || t("keine")]);
       out.push([t("Freigegebene Werkzeuge"), info.tools.join(", ") || t("keine")]);
     }
     return out;
@@ -77,7 +83,7 @@
     </dl>
     {#if id && info}
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" disabled={!info.projects.length && !info.tools.length} onclick={() => act("app_plugin_grants_reset")}>{t("Freigaben zurücksetzen")}</Button>
+        <Button variant="outline" size="sm" disabled={!info.projects.length && !info.denied.length && !info.tools.length} onclick={() => act("app_plugin_grants_reset")}>{t("Freigaben zurücksetzen")}</Button>
         {#if info.log}<Button variant="outline" size="sm" onclick={() => act("app_plugin_log_open")}>{t("Protokoll öffnen")}</Button>{/if}
       </div>
     {/if}

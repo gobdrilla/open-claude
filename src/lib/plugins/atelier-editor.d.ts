@@ -483,6 +483,8 @@ export interface SpawnOptions extends InProject {
   cwd?: string;
   /** Zusaetzlich zur Umgebung der App. */
   env?: Record<string, string>;
+  /** Fragt auch nach frueherer Ablehnung neu. Nur nach einem Klick des Users setzen. */
+  askAgain?: boolean;
 }
 
 /**
@@ -525,6 +527,8 @@ export interface ProcessApi {
    */
   spawn(opts: SpawnOptions & { mode?: "text" }): Promise<TextProcess>;
   spawn(opts: SpawnOptions & { mode: "jsonrpc" }): Promise<RpcProcess>;
+  /** Stand der Projektfreigabe, ohne zu fragen. "denied" bleibt, bis `askAgain` oder "Freigaben zuruecksetzen" es aufhebt. */
+  access(opts?: InProject): Promise<"granted" | "denied" | "unasked">;
   /**
    * Absoluter Pfad eines Programms oder null. Reihenfolge: `node_modules/.bin` des Projekts (nur mit erteilter
    * Projektfreigabe), dann `dirs` (absolut, z. B. ~/.cargo/bin, GOBIN, ~/.dotnet/tools, LLVM; gibt das Plugin selbst an), dann PATH.

@@ -964,6 +964,7 @@ pub fn run() {
             plugin_proc::plugin_proc_end,
             plugin_proc::plugin_proc_kill,
             plugin_proc::plugin_which,
+            plugin_proc::plugin_access,
             plugin_mcp::plugin_mcp_on,
             files::fs_create,
             files::fs_rename,

@@ -7,7 +7,7 @@
 //! und macht sichtbar, wer was startet (Protokoll); gegen ein boesartiges installiertes Plugin schuetzt es nicht, die Grenze
 //! gegen fremden Code ist die Installation selbst (plugins::app_plugin_install fragt ebenfalls nativ).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -241,32 +241,46 @@ fn key(root: &Path) -> String {
     plain(root.to_path_buf()).to_string_lossy().into_owned()
 }
 
-fn granted(g: &Grants, plugin: &str, root: &Path) -> bool {
+fn listed(g: &Grants, plugin: &str, root: &Path) -> bool {
     g.get(plugin).is_some_and(|l| l.contains(&key(root)))
 }
 
 /// Haelt eine Frage zur Zeit offen (auch plugin_mcp.rs); danach wird die Freigabe neu gelesen (zwei gleichzeitige spawn fragen nur einmal).
 pub(crate) static ASK: Mutex<()> = Mutex::new(());
-/// Lesen-Aendern-Schreiben der Freigabedatei; getrennt von ASK, damit Entfernen nicht auf eine offene Frage wartet.
+/// Lesen-Aendern-Schreiben der Freigabedateien; getrennt von ASK, damit Entfernen nicht auf eine offene Frage wartet.
 static FILE: Mutex<()> = Mutex::new(());
-/// Abgelehnt in dieser Sitzung: nicht bei jedem weiteren spawn neu fragen. Neustart oder Neuinstallation fragt wieder.
-static DENIED: Mutex<Option<HashSet<(String, String)>>> = Mutex::new(None);
+/// Zaehler der "Nein"-Antworten: wer hinter einer solchen Frage wartete, fragt nicht gleich noch einmal (auch mit askAgain).
+static NOS: AtomicU64 = AtomicU64::new(0);
+/// Zaehler von `forget`: ein "Nein" aus einer vorher geoeffneten Frage darf das Entfernen nicht ueberleben.
+static FORGOT: AtomicU64 = AtomicU64::new(0);
 
-fn denied(plugin: &str, root: &str) -> bool {
-    guard(&DENIED).as_ref().is_some_and(|d| d.contains(&(plugin.to_string(), root.to_string())))
+/// Dauerhafte Ablehnungen, gleiche Form wie die Freigaben.
+fn denials_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(grants_file(app)?.with_file_name("plugin-denials.json"))
 }
 
-/// Ablehnungen eines Plugins vergessen (Installieren), mit `grants` auch die Freigaben (Entfernen, Update aus anderer Quelle).
-pub(crate) fn forget(app: &AppHandle, plugin: &str, grants: bool) {
-    if let Some(d) = guard(&DENIED).as_mut() {
-        d.retain(|(p, _)| p != plugin);
+/// Projekt eintragen bzw. austragen; schreibt nur bei Aenderung. Aufrufer haelt FILE.
+fn set_listed(f: &Path, plugin: &str, project: &str, on: bool) -> Result<(), String> {
+    let mut g: Grants = load(f);
+    let l = g.entry(plugin.to_string()).or_default();
+    if l.iter().any(|p| p == project) == on {
+        return Ok(());
     }
-    if !grants {
-        return;
+    if on {
+        l.push(project.to_string());
+    } else {
+        l.retain(|p| p != project);
     }
+    g.retain(|_, l| !l.is_empty());
+    save(f, &g)
+}
+
+/// Freigaben und Ablehnungen eines Plugins vergessen (Entfernen, Zuruecksetzen, Neuinstallation oder andere Quelle).
+pub(crate) fn forget(app: &AppHandle, plugin: &str) {
     crate::plugin_mcp::forget(app, plugin);
     let _lock = guard(&FILE);
-    if let Ok(f) = grants_file(app) {
+    FORGOT.fetch_add(1, Ordering::SeqCst);
+    for f in [grants_file(app), denials_file(app)].into_iter().flatten() {
         let mut g: Grants = load(&f);
         if g.remove(plugin).is_some() {
             let _ = save(&f, &g);
@@ -274,9 +288,21 @@ pub(crate) fn forget(app: &AppHandle, plugin: &str, grants: bool) {
     }
 }
 
-/// Projekte, in denen das Plugin Programme starten darf.
-pub(crate) fn projects(app: &AppHandle, plugin: &str) -> Vec<String> {
-    grants_file(app).ok().and_then(|f| load::<Grants>(&f).remove(plugin)).unwrap_or_default()
+/// Projekte, in denen das Plugin Programme starten darf, und die abgelehnten.
+pub(crate) fn projects(app: &AppHandle, plugin: &str) -> (Vec<String>, Vec<String>) {
+    let of = |f: Result<PathBuf, String>| f.ok().and_then(|f| load::<Grants>(&f).remove(plugin)).unwrap_or_default();
+    (of(grants_file(app)), of(denials_file(app)))
+}
+
+/// Stand der Freigabe fuer `ctx.process.access`; eine Freigabe geht vor.
+fn state(grants: &Grants, denials: &Grants, plugin: &str, root: &Path) -> &'static str {
+    if listed(grants, plugin, root) {
+        "granted"
+    } else if listed(denials, plugin, root) {
+        "denied"
+    } else {
+        "unasked"
+    }
 }
 
 /// Nativer Ja/Nein-Dialog, modal zum Hauptfenster. Blockiert: nie auf dem Haupt-Thread aufrufen.
@@ -391,21 +417,27 @@ fn cancelled() -> String {
 }
 
 /// Freigabe pruefen, sonst nativ fragen; Antwort und Ablehnung landen im Protokoll. `id`: Vorbehalt in Procs; fehlt er nach
-/// der Frage, wurde waehrenddessen abgebrochen und es gibt keine Freigabe.
-fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &str, id: u64) -> Result<(), String> {
+/// der Frage, wurde waehrenddessen abgebrochen und es gibt keine Freigabe. `again`: trotz frueherer Ablehnung fragen.
+fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &str, id: u64, again: bool) -> Result<(), String> {
     let (name, version) = (m["name"].as_str().unwrap_or(plugin), m["version"].as_str().unwrap_or("?"));
     let project = key(root);
-    let no = || tr!("„{name}“ darf in {project} keine Programme starten (abgelehnt).", "“{name}” may not start programs in {project} (denied).");
-    let file = grants_file(app)?;
+    let no = || {
+        tr!(
+            "„{name}“ darf in {project} keine Programme starten (abgelehnt). Zurücknehmen: Einstellungen › Erweiterungen › Details.",
+            "“{name}” may not start programs in {project} (denied). To undo: Settings › Extensions › Details."
+        )
+    };
+    let (file, refused) = (grants_file(app)?, denials_file(app)?);
     // Erst ohne ASK: ein offener Dialog soll schon freigegebene Plugins nicht aufhalten. Unter ASK noch einmal (eben erteilt?).
-    if granted(&load(&file), plugin, root) {
+    if listed(&load(&file), plugin, root) {
         return Ok(());
     }
+    let nos = NOS.load(Ordering::SeqCst);
     let _ask = guard(&ASK);
-    if granted(&load(&file), plugin, root) {
+    if listed(&load(&file), plugin, root) {
         return Ok(());
     }
-    if denied(plugin, &project) {
+    if listed(&load(&refused), plugin, root) && (!again || NOS.load(Ordering::SeqCst) != nos) {
         return Err(no());
     }
     // Hat in der Warteschlange vor ASK schon jemand abgebrochen (z. B. Reload), nicht mehr fragen.
@@ -413,18 +445,44 @@ fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &st
         return Err(cancelled());
     }
     let shown_project = shown(&project, 500);
-    let text = tr!(
-        "Die Erweiterung „{name}“ ({plugin}, Version {version}) möchte in diesem Projekt Programme starten:\n\n{shown_project}\n\nProgramm: {line}\n\n\
-         Programme laufen mit deinen Rechten und können Projektcode ausführen (z. B. Language-Server, Build-Skripte). \
-         Die Freigabe gilt für alle Programme dieser Erweiterung in diesem Projekt.",
-        "The extension “{name}” ({plugin}, version {version}) wants to start programs in this project:\n\n{shown_project}\n\nProgram: {line}\n\n\
-         Programs run with your rights and can execute project code (e.g. language servers, build scripts). \
-         The permission covers all programs of this extension in this project."
-    );
-    let ok = confirm(app, tr!("Erweiterung darf Programme starten?", "Allow extension to start programs?"), text, tr!("Erlauben", "Allow"), tr!("Nicht erlauben", "Don't allow"));
+    // Nur die mitgelieferte: sonst behauptete eine installierte mit der id "lsp", mitgeliefert zu sein.
+    let (title, text) = if plugin == "lsp" && crate::plugins::bundled(plugin).is_some() {
+        (
+            tr!("Language-Server erlauben?", "Allow language servers?"),
+            tr!(
+                "Die mitgelieferte Erweiterung „Language-Server“ möchte in diesem Projekt Programme starten:\n\n{shown_project}\n\nProgramm: {line}\n\n\
+                 Language-Server prüfen den Code und liefern Fehler, Vervollständigung und Sprünge. Sie führen dabei Code aus dem Projekt aus \
+                 (z. B. Build-Skripte und Plugins). Erlaube das nur, wenn du dem Projekt vertraust. Fehlt ein Server, lädt die Erweiterung ihn herunter.\n\n\
+                 Die Freigabe gilt für alle Programme dieser Erweiterung in diesem Projekt.",
+                "The built-in extension “Language Server” wants to start programs in this project:\n\n{shown_project}\n\nProgram: {line}\n\n\
+                 Language servers check the code and provide errors, completion and navigation. In doing so they run code from the project \
+                 (e.g. build scripts and plugins). Only allow this if you trust the project. If a server is missing, the extension downloads it.\n\n\
+                 The permission covers all programs of this extension in this project."
+            ),
+        )
+    } else {
+        (
+            tr!("Erweiterung darf Programme starten?", "Allow extension to start programs?"),
+            tr!(
+                "Die Erweiterung „{name}“ ({plugin}, Version {version}) möchte in diesem Projekt Programme starten:\n\n{shown_project}\n\nProgramm: {line}\n\n\
+                 Programme laufen mit deinen Rechten und können Projektcode ausführen (z. B. Language-Server, Build-Skripte). \
+                 Die Freigabe gilt für alle Programme dieser Erweiterung in diesem Projekt.",
+                "The extension “{name}” ({plugin}, version {version}) wants to start programs in this project:\n\n{shown_project}\n\nProgram: {line}\n\n\
+                 Programs run with your rights and can execute project code (e.g. language servers, build scripts). \
+                 The permission covers all programs of this extension in this project."
+            ),
+        )
+    };
+    let forgot = FORGOT.load(Ordering::SeqCst);
+    let ok = confirm(app, title, text, tr!("Erlauben", "Allow"), tr!("Nicht erlauben", "Don't allow"));
     if !ok {
         log(app, plugin, "deny", &project, line);
-        guard(&DENIED).get_or_insert_with(HashSet::new).insert((plugin.to_string(), project.clone()));
+        NOS.fetch_add(1, Ordering::SeqCst);
+        // Gilt auch, wenn waehrenddessen neu geladen wurde; nicht, wenn inzwischen entfernt oder zurueckgesetzt wurde.
+        let _file = guard(&FILE);
+        if FORGOT.load(Ordering::SeqCst) == forgot {
+            set_listed(&refused, plugin, &project, true)?;
+        }
         return Err(no());
     }
     // Unter FILE pruefen und eintragen: Entfernen (kill_plugin, dann forget unter FILE) kommt nicht dazwischen.
@@ -434,9 +492,8 @@ fn ensure_grant(app: &AppHandle, m: &Value, plugin: &str, root: &Path, line: &st
         return Err(cancelled());
     }
     log(app, plugin, "grant", &project, line);
-    let mut g: Grants = load(&file);
-    g.entry(plugin.to_string()).or_default().push(project);
-    save(&file, &g)
+    set_listed(&refused, plugin, &project, false)?;
+    set_listed(&file, plugin, &project, true)
 }
 
 // ---------- Pfade ----------
@@ -524,8 +581,8 @@ pub(crate) fn lines_take(buf: &mut Vec<u8>) -> Vec<String> {
 /// Programm fuer ein Plugin starten (ctx.process.spawn). Liefert die Prozess-ID fuer send/end/kill.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
-pub async fn plugin_spawn(app: AppHandle, page: String, plugin: String, repo: String, command: String, args: Vec<String>, cwd: String, env: HashMap<String, String>, rpc: bool, on: Channel<Msg>) -> Result<u64, String> {
-    crate::git::blocking(move || spawn(&app, &page, &plugin, &repo, &command, &args, &cwd, &env, rpc, on)).await
+pub async fn plugin_spawn(app: AppHandle, page: String, plugin: String, repo: String, command: String, args: Vec<String>, cwd: String, env: HashMap<String, String>, rpc: bool, ask_again: bool, on: Channel<Msg>) -> Result<u64, String> {
+    crate::git::blocking(move || spawn(&app, &page, &plugin, &repo, &command, &args, &cwd, &env, rpc, ask_again, on)).await
 }
 
 /// Fehler fuer spawn mit fremder Seitenmarke; die aktuelle Seite meldet sich darauf neu an und versucht es einmal (ctxapi.ts).
@@ -540,7 +597,7 @@ pub fn plugin_proc_page(state: State<Procs>, page: String) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, args: &[String], cwd: &str, env: &HashMap<String, String>, rpc: bool, on: Channel<Msg>) -> Result<u64, String> {
+fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, args: &[String], cwd: &str, env: &HashMap<String, String>, rpc: bool, ask_again: bool, on: Channel<Msg>) -> Result<u64, String> {
     if !valid_id(plugin) {
         return Err(tr!("Ungültige Plugin-ID", "Invalid plugin ID"));
     }
@@ -571,7 +628,7 @@ fn spawn(app: &AppHandle, page: &str, plugin: &str, repo: &str, command: &str, a
         guard(&procs.0).remove(&id);
         return Err(STALE_PAGE.into());
     }
-    let ready = ensure_grant(app, &m, plugin, &root, &line, id).and_then(|()| open_project(app, repo)).and_then(|_| {
+    let ready = ensure_grant(app, &m, plugin, &root, &line, id, ask_again).and_then(|()| open_project(app, repo)).and_then(|_| {
         if guard(&procs.0).contains_key(&id) { Ok(()) } else { Err(cancelled()) }
     });
     if let Err(e) = ready {
@@ -732,6 +789,19 @@ pub async fn plugin_proc_kill(app: AppHandle, id: u64) -> Result<(), String> {
     .await
 }
 
+/// ctx.process.access: Stand der Projektfreigabe, fragt nie.
+#[tauri::command]
+pub async fn plugin_access(app: AppHandle, plugin: String, repo: String) -> Result<&'static str, String> {
+    crate::git::blocking(move || {
+        if !valid_id(&plugin) {
+            return Err(tr!("Ungültige Plugin-ID", "Invalid plugin ID"));
+        }
+        let root = open_project(&app, &repo)?;
+        Ok(state(&load(&grants_file(&app)?), &load(&denials_file(&app)?), &plugin, &root))
+    })
+    .await
+}
+
 /// ctx.process.which: node_modules/.bin nur mit erteilter Freigabe (ohne Dialog), dann dirs, dann PATH.
 #[tauri::command]
 pub async fn plugin_which(app: AppHandle, plugin: String, repo: String, name: String, dirs: Vec<String>) -> Result<Option<String>, String> {
@@ -740,7 +810,7 @@ pub async fn plugin_which(app: AppHandle, plugin: String, repo: String, name: St
             return Err(tr!("Ungültige Plugin-ID", "Invalid plugin ID"));
         }
         let root = open_project(&app, &repo)?;
-        let local = granted(&load(&grants_file(&app)?), &plugin, &root);
+        let local = listed(&load(&grants_file(&app)?), &plugin, &root);
         Ok(find(&root, &name, &dirs, local).map(|p| p.to_string_lossy().into_owned()))
     })
     .await
@@ -816,16 +886,23 @@ mod tests {
         let t = crate::test_util::Tmp::new("pproc-grants");
         let f = t.join("plugin-grants.json");
         let (a, b) = (t.join("a"), t.join("b"));
-        assert!(!granted(&load(&f), "p", &a));
+        assert!(!listed(&load(&f), "p", &a));
         std::fs::write(&f, "kaputt").unwrap();
         assert!(load::<Grants>(&f).is_empty());
-        let mut g = Grants::new();
-        g.entry("p".into()).or_default().push(key(&a));
-        save(&f, &g).unwrap();
-        let g = load(&f);
-        assert!(granted(&g, "p", &a));
-        assert!(!granted(&g, "p", &b), "anderes Projekt");
-        assert!(!granted(&g, "q", &a), "anderes Plugin");
+        std::fs::remove_file(&f).unwrap();
+        set_listed(&f, "p", &key(&a), true).unwrap();
+        set_listed(&f, "p", &key(&a), true).unwrap();
+        let g: Grants = load(&f);
+        assert_eq!(g["p"].len(), 1);
+        assert!(listed(&g, "p", &a));
+        assert!(!listed(&g, "p", &b), "anderes Projekt");
+        assert!(!listed(&g, "q", &a), "anderes Plugin");
+        let none = Grants::new();
+        assert_eq!(state(&g, &g, "p", &a), "granted");
+        assert_eq!(state(&none, &g, "p", &a), "denied");
+        assert_eq!(state(&g, &g, "p", &b), "unasked");
+        set_listed(&f, "p", &key(&a), false).unwrap();
+        assert!(load::<Grants>(&f).is_empty());
     }
 
     #[test]

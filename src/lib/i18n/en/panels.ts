@@ -305,6 +305,7 @@ export default {
   keine: "none",
   "Freigegebene Projekte": "Approved projects",
   "Freigegebene Werkzeuge": "Approved tools",
+  "Abgelehnte Projekte": "Denied projects",
   "Freigaben zurücksetzen": "Reset permissions",
   "Protokoll öffnen": "Open log",
   ja: "yes",

@@ -105,6 +105,7 @@ export function processApi({ alive, project }: Common, pid: string, own: (undo: 
         cwd: opts.cwd ?? "",
         env: opts.env ?? {},
         rpc: opts.mode === "jsonrpc",
+        askAgain: opts.askAgain === true,
         on: new Channel<ProcMsg>(on),
       });
     await registerPage();
@@ -142,6 +143,10 @@ export function processApi({ alive, project }: Common, pid: string, own: (undo: 
   }
   return {
     spawn,
+    async access(opts) {
+      alive();
+      return invoke<"granted" | "denied" | "unasked">("plugin_access", { plugin: pid, repo: project(opts) });
+    },
     async which(name, opts) {
       alive();
       return invoke<string | null>("plugin_which", { plugin: pid, repo: project(opts), name, dirs: opts?.dirs ?? [] });
