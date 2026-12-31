@@ -266,15 +266,16 @@
       await invoke("workflows_delete", { cwd: c, scope: f.scope, file: f.file });
       loadTemplates();
     } catch (e) {
-      tplError = String(e);
+      actionError = String(e);
     }
   }
   // Ohne Enter: Args dahinter tippen, dann selbst abschicken; startet nie versehentlich einen teuren Lauf
   // Wartet claude auf eine Freigabe, waere der Text dort die Antwort.
   const startTemplate = async (f: WfFile) => {
     const i = id;
-    if (await blocked(i)) return void (tplError = t("Claude wartet auf Freigabe"));
-    await ptyWrite(i, t("Fuehre den Workflow mit dem Workflow-Tool aus, scriptPath: {path}. Args: ", { path: JSON.stringify(f.path) })).catch((e) => (tplError = String(e)));
+    actionError = "";
+    if (await blocked(i)) return void (actionError = t("Claude wartet auf Freigabe"));
+    await ptyWrite(i, t("Fuehre den Workflow mit dem Workflow-Tool aus, scriptPath: {path}. Args: ", { path: JSON.stringify(f.path) })).catch((e) => (actionError = String(e)));
   };
 
   // Agent-Tool-Agents als Pseudo-Run mit id "": gleiche Liste und Zeitleiste wie Workflow-Agents
