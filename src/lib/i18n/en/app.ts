@@ -176,7 +176,7 @@ export default {
   "Probleme ein- und ausblenden": "Show or hide problems",
   "Doppelklick auf Tab": "Double-click on tab",
   "Vorschau-Tab (kursiv) behalten": "Keep preview tab (italic)",
-  "Tab ziehen": "Drag tab",
+  "Datei-Tab ziehen": "Drag file tab",
   "Umsortieren, an eine Kante ziehen teilt den Bereich": "Reorder; dragging to an edge splits the area",
   "Zurück zu den Projekten": "Back to projects",
   "Änderungen / Verlauf / Releases / CI / Unity": "Changes / history / releases / CI / Unity",

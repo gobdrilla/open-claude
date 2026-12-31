@@ -5,6 +5,8 @@ import { settings } from "./settings.ts";
 
 class State {
   current = $state.raw<Layouts>(emptyLayouts());
+  /** Vorher ist `current` nur der Platzhalter Standard. */
+  loaded = $state(false);
 }
 export const layouts = new State();
 export const effective = (repo: string | null) => of(layouts.current, repo);
@@ -25,6 +27,7 @@ let ready: ReturnType<typeof openLayouts> | undefined;
 export function loadLayouts() {
   return (ready ??= openLayouts(settings, editorEntries).then((r) => {
     layouts.current = r.layouts;
+    layouts.loaded = true;
     return r;
   }));
 }

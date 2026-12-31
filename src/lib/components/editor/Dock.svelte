@@ -13,7 +13,7 @@
   // Ziehen laeuft ueber Pointer-Events; HTML5-Drag-and-drop geht in WebView2 nicht, solange Tauris Drop-Handler an ist.
   import type { Snippet } from "svelte";
   import Splitter from "$lib/components/Splitter.svelte";
-  import { FILES, activate, edgeAt, groupOf, moveTab, panelPath, resize, splitAt, type Edge, type Group, type Layout, type Node, type PanelId } from "$lib/dock";
+  import { FILES, activate, edgeAt, groupOf, groups, moveTab, panelPath, resize, splitAt, takesFiles, type Edge, type Group, type Layout, type Node, type PanelId } from "$lib/dock";
 
   let {
     layout,
@@ -64,13 +64,14 @@
 
   function aim(x: number, y: number): Hint | null {
     if (!root || !drag) return null;
+    const targets = new Set(groups(layout).filter(takesFiles).map((g) => g.id));
     const box = root.getBoundingClientRect();
     const inside = (r: DOMRect) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
     const rect = (l: number, t: number, w: number, h: number) =>
       `left:${l - box.left}px;top:${t - box.top}px;width:${w}px;height:${h}px`;
     for (const bar of root.querySelectorAll<HTMLElement>("[data-bar]")) {
       const r = bar.getBoundingClientRect();
-      if (!inside(r)) continue;
+      if (!inside(r) || !targets.has(bar.dataset.bar!)) continue;
       const tabs = [...bar.querySelectorAll("[data-tab]")].map((t) => t.getBoundingClientRect());
       const index = tabs.filter((t) => x > t.left + t.width / 2).length;
       const left = tabs[index]?.left ?? tabs.at(-1)?.right ?? r.left;
@@ -81,6 +82,7 @@
       // Treffer samt Abstand um die Karte (Split-Kind), sonst faellt der Drop in der Luecke weg.
       if (!inside(body.parentElement!.parentElement!.getBoundingClientRect())) continue;
       const group = body.dataset.body!;
+      if (!targets.has(group)) return null;
       const edge = edgeAt(x - r.left, y - r.top, r.width, r.height);
       // Mitte der eigenen Gruppe: der Tab liegt schon dort.
       if (!edge && groupOf(layout, drag.id)?.id === group) return null;
@@ -102,6 +104,8 @@
     e.preventDefault();
     const tab = e.currentTarget as HTMLElement;
     tab.focus();
+    // Werkzeug-Panels liegen, wo das Layout sie hat.
+    if (!panelPath(id)) return;
     tab.setPointerCapture(e.pointerId);
     drag = { id, x: e.clientX, y: e.clientY, on: false };
   }

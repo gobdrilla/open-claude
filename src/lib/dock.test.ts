@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   activate,
+  takesFiles,
   closePanel,
   defaultLayout,
   edgeAt,
@@ -400,4 +401,9 @@ test("Zufallsfolgen halten die Invarianten", () => {
     ][rnd(6)]();
     valid(l);
   }
+});
+
+test("takesFiles: Editorbereich und Datei-Gruppen, keine Werkzeug-Gruppen", () => {
+  const tree = splitAt(openPanel(defaultLayout(), filePanel("a")), filePanel("b"), "g2", "right");
+  assert.deepEqual(groups(tree).map(takesFiles), [false, true, true]);
 });

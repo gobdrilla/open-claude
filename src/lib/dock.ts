@@ -131,6 +131,9 @@ export function mainGroup(layout: Layout): Group {
   return all.find((g) => g.main) ?? all[0];
 }
 
+/** Darf ein gezogener Datei-Tab hierher? Nur in den Editorbereich und in Gruppen mit Dateien, nie zu Werkzeugen. */
+export const takesFiles = (g: Group): boolean => !!g.main || g.tabs.some((p) => panelPath(p) !== null);
+
 /**
  * Panel zeigen: liegt es schon im Baum, wird es dort aktiv. Sonst kommt es ans Ende von `group`
  * (falls es die Gruppe gibt), sonst in die main-Gruppe, und wird aktiv.

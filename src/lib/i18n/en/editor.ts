@@ -44,7 +44,7 @@ export default {
   Starten: "Start",
   "Neu starten": "Restart",
   "Weitere Optionen": "More options",
-  "Dateien links, Editor in der Mitte; offene Dateien bleiben": "Files on the left, editor in the middle; open files stay",
+  "Panels wie im Layout anordnen; offene Dateien bleiben": "Arrange panels as in the layout; open files stay",
   "Layout zurücksetzen": "Reset layout",
   // FileTree
   "Neuer Ordner in {dir}": "New folder in {dir}",

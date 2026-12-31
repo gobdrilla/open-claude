@@ -71,7 +71,7 @@
         [key("editor.gotoLine"), t("Zu Zeile springen")],
         [`${mac ? "⌃" : t("Strg")} + Tab / ${mac ? "⌃" : t("Strg")} + ${SHIFT} + Tab`, t("Zuletzt verwendete Dateien durchgehen, Loslassen öffnet")],
         [t("Doppelklick auf Tab"), t("Vorschau-Tab (kursiv) behalten")],
-        [t("Tab ziehen"), t("Umsortieren, an eine Kante ziehen teilt den Bereich")],
+        [t("Datei-Tab ziehen"), t("Umsortieren, an eine Kante ziehen teilt den Bereich")],
       ])}
       {@render keys("Git", [
         ["Esc", t("Zurück zu den Projekten")],

@@ -4,6 +4,7 @@ import { closePanel, defaultLayout, filePanel, groupOf, groups, mainGroup, openP
 import {
   activitySide,
   openLayouts,
+  adopt,
   apply,
   createLayout,
   deleteLayout,
@@ -210,4 +211,18 @@ test("openLayouts: Migration nur ohne Schluessel, neuere Version und Ladefehler 
   assert.deepEqual(await run("Unsinn"), [0, 1]);
   assert.deepEqual(await run({ v: 2 }), [0, 0]);
   assert.deepEqual(await run(undefined, true), [0, 0]);
+});
+
+test("adopt: Bestand nur stempeln, gleiche Vorlage laesst den Baum, neue baut um", () => {
+  const tree = splitAt(openPanel(defaultLayout(), filePanel("a")), "files", null, "right");
+  const std = standardSet().editor;
+  const first = adopt(tree, std, null);
+  assert.equal(first.tree, tree);
+  const own = migrate([["c:/p/own", JSON.stringify({ layout: tree })]]).named["Layout own"].editor;
+  assert.equal(adopt(tree, own, null).tree, tree, "daraus uebernommenes Layout: Groessen bleiben");
+  const other = movePanel(standardSet(), "editor", "files", null, "top").editor;
+  assert.equal(panels(adopt(tree, other, null).tree)[0], "files", "inzwischen gewechseltes Layout gilt");
+  assert.equal(adopt(tree, std, first.applied).tree, tree);
+  assert.equal(panels(adopt(tree, std, "").tree)[0], "files");
+  assert.deepEqual(adopt(defaultLayout(), std, "").tree, defaultLayout(), "neues Projekt unter Standard: wie bisher");
 });

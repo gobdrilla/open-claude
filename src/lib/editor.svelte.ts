@@ -9,23 +9,17 @@ import { untrack } from "svelte";
 import type { EditorState, StateEffect } from "@codemirror/state";
 import {
   FILES,
-  PROBLEMS,
-  SEARCH,
   activate,
   closePanel,
-  defaultLayout,
   filePanel,
   groupOf,
   groups,
-  mainGroup,
   openPanel,
   panelPath,
   panels,
   reconcile,
   renamePanel,
   restore,
-  showPanel,
-  splitAt,
   type Area,
   type Layout,
   type PanelId,
@@ -36,6 +30,8 @@ import { moved, pushNav, under, verdict, type Spot } from "./editor.logic.ts";
 import { follow, touch } from "./mru.logic.ts";
 import { pushEditor } from "./ide.svelte.ts";
 import { hooks } from "./plugins/bus.ts";
+import { adopt, apply, insertLike } from "./layout.logic.ts";
+import { effective, layouts } from "./layouts.svelte.ts";
 
 /** Platte weicht vom Puffer ab, waehrend lokale Aenderungen offen sind. */
 export type Conflict = "changed" | "deleted";
@@ -62,6 +58,8 @@ export type RepoEditor = {
   repo: string;
   /** Wird immer als Ganzes ersetzt (setLayout), nie veraendert. */
   layout: Layout;
+  /** Stempel der Vorlage, nach der `layout` gebaut ist (adopt); null = noch keine angewandt. */
+  applied: string | null;
   /** Unbekannte Panels (z. B. ausgeschaltetes Plugin) samt Gruppe; kehren zurueck, sobald sie bekannt sind. */
   parked: Parked;
   /** Geladene Dateien nach Pfad. Ein Datei-Panel ohne Eintrag hier laedt noch. */
@@ -114,12 +112,36 @@ const NEVER = "\0";
 
 function persist(s: RepoEditor) {
   try {
-    const { layout, parked, active, expanded, preview } = s;
+    const { layout, applied, parked, active, expanded, preview } = s;
     // v = Format-Version; fehlt v, ist es Version 0 (gleiche Form, nur ohne parked).
-    localStorage.setItem(`editor:${s.repo}`, JSON.stringify({ v: 1, layout, parked, active, expanded, preview }));
+    localStorage.setItem(`editor:${s.repo}`, JSON.stringify({ v: 1, layout, applied, parked, active, expanded, preview }));
   } catch {
     // Ohne localStorage gilt das Layout nur fuer diese Sitzung.
   }
+}
+
+/** Vorlage des Projekts nachziehen (Layout gewechselt oder geaendert). Dateien, Puffer und Undo bleiben. */
+function adoptLayout(s: RepoEditor) {
+  const next = adopt(s.layout, effective(s.repo).editor, s.applied);
+  if (next.applied === s.applied) return;
+  s.applied = next.applied;
+  if (next.tree !== s.layout) {
+    s.layout = next.tree;
+    // Die Gruppen sind neu nummeriert: gemerkte IDs koennten jetzt eine fremde Gruppe treffen.
+    for (const panel of Object.keys(s.parked)) s.parked[panel] = "";
+    for (const key of [...lastGroup.keys()]) if (key.startsWith(snapKey(s.repo, ""))) lastGroup.delete(key);
+  }
+  persist(s);
+}
+
+/** Geparkte Panels, deren Gruppe ein Umbau (adoptLayout) unbekannt gemacht hat. */
+const homeless = (parked: unknown) => Object.entries(parked ?? {}).flatMap(([panel, group]) => (group === "" ? panel : []));
+
+/** Zurueckgekehrte Panels ohne alte Gruppe an den Platz der Vorlage, falls sie dort einen haben. */
+function toTemplate(s: RepoEditor, back: PanelId[]) {
+  const template = effective(s.repo).editor;
+  for (const panel of back)
+    if (groupOf(template, panel) && groupOf(s.layout, panel)) s.layout = insertLike(closePanel(s.layout, panel), template, panel);
 }
 
 /**
@@ -199,12 +221,16 @@ export function editor(repo: string): RepoEditor {
   const str = (v: unknown) => (typeof v === "string" ? v : null);
   // Format v: fehlt = Version 0 (gleiche Form, nur ohne parked); wird mit dem naechsten Speichern v 1.
   const { layout, parked } = restore(p.layout ? JSON.stringify(p.layout) : null, p.parked);
+  let back = homeless(p.parked).filter((panel) => !(panel in parked));
+  // Ohne gespeicherten Baum gibt es nichts zu bewahren: "" passt zu keiner Vorlage.
+  const applied = p.layout ? str(p.applied) : "";
   const paths = panels(layout).flatMap((x) => panelPath(x) ?? []);
   const active = str(p.active);
   const preview = str(p.preview);
   const s: RepoEditor = $state({
     repo,
     layout,
+    applied,
     parked,
     files: {},
     active: active !== null && paths.includes(active) ? active : (paths[0] ?? null),
@@ -232,6 +258,19 @@ export function editor(repo: string): RepoEditor {
         if (a !== null) untrack(() => {
             s.recent = touch(s.recent, a);
           });
+      });
+      // Laeuft noch vor dem ersten Zeichnen (Microtask), sind die Layouts da: kein sichtbarer Sprung.
+      $effect(() => {
+        if (!layouts.loaded) return;
+        // Nur auf die Layouts hoeren, nicht auf den Baum.
+        void layouts.current;
+        untrack(() => {
+          adoptLayout(s);
+          if (!back.length) return;
+          toTemplate(s, back);
+          back = [];
+          persist(s);
+        });
       });
       $effect(() => pushEditor(repo, { active: s.active, files: Object.values(s.files).map((f) => ({ path: f.path, dirty: f.dirty, conflict: f.conflict })) }));
     });
@@ -579,24 +618,16 @@ export function focus(repo: string, panel: PanelId): void {
   persist(s);
 }
 
-/**
- * "files", "search" bzw. "problems" ein-/ausblenden. Neu: files an die linke Kante des Layouts, search als Tab neben files (wie die Seitenleiste in VS Code), ohne files an die linke Kante;
- * problems unter die main-Gruppe (wie das Panel unten in VS Code).
- */
+/** "files", "search" bzw. "problems" ein-/ausblenden; eingeblendet wird an der Stelle, die das Layout vorsieht. */
 export function togglePanel(repo: string, panel: "files" | "search" | "problems"): void {
   const s = editor(repo);
-  const files = groupOf(s.layout, FILES)?.id;
   const g = groupOf(s.layout, panel);
   // A panel hidden behind another tab comes to the front instead of closing.
   s.layout = g
     ? g.active === panel
       ? closePanel(s.layout, panel)
       : activate(s.layout, panel)
-    : panel === SEARCH && files
-      ? openPanel(s.layout, panel, files)
-      : panel === PROBLEMS
-        ? splitAt(s.layout, panel, mainGroup(s.layout).id, "bottom")
-        : splitAt(s.layout, panel, null, "left");
+    : insertLike(s.layout, effective(repo).editor, panel);
   persist(s);
 }
 
@@ -608,32 +639,32 @@ export function reconcilePanels(): void {
   for (const s of store.values()) {
     const r = reconcile(s.layout, s.parked);
     if (!r.changed) continue;
+    const back = homeless(s.parked).filter((panel) => !(panel in r.parked));
     s.layout = r.layout;
     s.parked = r.parked;
+    toTemplate(s, back);
     persist(s);
   }
 }
 
-/** Plugin-Panel zeigen, aktivieren und fokussieren; liegt es nirgends: in die zuletzt genutzte Gruppe, falls es sie noch gibt, sonst an den Rand seiner area. */
+/** Plugin-Panel zeigen, aktivieren und fokussieren; liegt es nirgends: in die zuletzt genutzte Gruppe, falls es sie noch gibt, sonst an seinen Platz im Layout bzw. an den Rand seiner area. */
 export function revealPanel(repo: string, panel: PanelId, area?: Area): void {
   const s = editor(repo);
   const last = lastGroup.get(snapKey(repo, panel));
   s.layout =
     !groupOf(s.layout, panel) && last && groups(s.layout).some((g) => g.id === last)
       ? openPanel(s.layout, panel, last)
-      : showPanel(s.layout, panel, area);
+      : insertLike(s.layout, effective(repo).editor, panel, area);
   persist(s);
   // Nach dem Rendern: das Panel (PluginPane) existiert erst dann.
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-plugin-pane="${CSS.escape(panel)}"]`)?.focus());
 }
 
-/** "Layout zuruecksetzen": Standardlayout, offene Dateien bleiben als Tabs in der main-Gruppe. */
+/** "Layout zuruecksetzen": das wirksame Layout neu anwenden und den Dateibaum zeigen; Dateien und ihre Splits bleiben. */
 export function resetLayout(repo: string): void {
   const s = editor(repo);
-  let layout = defaultLayout();
-  for (const path of openPaths(s)) layout = openPanel(layout, filePanel(path));
-  if (s.active !== null) layout = activate(layout, filePanel(s.active));
-  s.layout = layout;
+  const template = effective(repo).editor;
+  s.layout = insertLike(apply(template, s.layout), template, FILES);
   persist(s);
 }
 

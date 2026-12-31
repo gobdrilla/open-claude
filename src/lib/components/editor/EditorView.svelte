@@ -199,7 +199,7 @@
         <DropdownMenu.Content align="end" class={menuContent}>
           <DropdownMenu.Item
             class={menuItem}
-            title={t("Dateien links, Editor in der Mitte; offene Dateien bleiben")}
+            title={t("Panels wie im Layout anordnen; offene Dateien bleiben")}
             onSelect={() => resetLayout(repo)}><LayoutDashboardIcon class="size-3.5" /> {t("Layout zurücksetzen")}</DropdownMenu.Item
           >
         </DropdownMenu.Content>

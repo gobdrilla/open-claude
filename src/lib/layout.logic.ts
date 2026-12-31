@@ -168,6 +168,18 @@ export function apply(template: Node, tree: Node): Node {
   return out;
 }
 
+/**
+ * Editor-Baum eines Projekts an seine Vorlage angleichen. `applied` = Stempel der zuletzt angewandten Vorlage:
+ * null = Bestandsdaten: unter Standard oder dem daraus uebernommenen Layout (migrate) gilt der Baum und wird nur gestempelt.
+ * Gestempelt wird die Vorlage selbst, nicht `rev`, damit fremde Layout-Aenderungen nichts umbauen.
+ */
+export function adopt(tree: Node, template: Node, applied: string | null): { tree: Node; applied: string } {
+  const stamp = JSON.stringify(template);
+  const same = () => JSON.stringify(places(parseView(tree, "editor", []))) === JSON.stringify(places(template));
+  const keep = applied === stamp || (applied === null && (stamp === JSON.stringify(standardSet().editor) || same()));
+  return { tree: keep ? tree : apply(template, tree), applied: stamp };
+}
+
 /** main folgt dem Hauptpanel, und das Terminal teilt sich nie eine Gruppe. */
 function settle(tree: Node, view: View): Node {
   let out = normalize(tree);
