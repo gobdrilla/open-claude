@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
-  import type { Store } from "@tauri-apps/plugin-store";
+  import type { Store } from "$lib/settings";
   import { forge, type Account, type ForgeKind } from "$lib/git";
   import { Badge, Button, Dialog, IconButton, Input, Segmented, TextButton } from "$lib/atelier-ui";
   import TrashIcon from "@lucide/svelte/icons/trash-2";

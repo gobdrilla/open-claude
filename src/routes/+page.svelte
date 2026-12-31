@@ -6,7 +6,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { homeDir } from "@tauri-apps/api/path";
-  import { load, type Store } from "@tauri-apps/plugin-store";
+  import { settings, type Store } from "$lib/settings";
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { check, type Update } from "@tauri-apps/plugin-updater";
   import { FILES_APP, SHIFT } from "$lib/editor.logic";
@@ -606,7 +606,7 @@
   }
 
   onMount(async () => {
-    store = await load("settings.json", { autoSave: true });
+    store = settings;
     // Vor allem anderen, damit auch der Erststart-Dialog gezoomt ist.
     applyZoom(clampZoom(await store.get("zoom")));
     const saved = await store.get<string>("root");

@@ -1172,6 +1172,7 @@ fn clone_blocking(
     if url.is_empty() || url.starts_with('-') {
         return Err(tr!("Ungültige URL: {url}", "Invalid URL: {url}"));
     }
+    crate::files::outside_locked(&dest)?;
     let target = std::path::Path::new(&dest);
     if target.exists() && std::fs::read_dir(target).map_or(true, |mut d| d.next().is_some()) {
         return Err(tr!("Zielordner ist nicht leer: {dest}", "Target folder is not empty: {dest}"));

@@ -102,6 +102,37 @@ pub(crate) fn within(repo: &str, path: &str) -> Result<PathBuf, String> {
     Ok(file)
 }
 
+/// Wie within, fuer Ziele, die git ersetzt statt ihnen zu folgen: ein Symlink zaehlt selbst, nicht wohin er zeigt.
+pub(crate) fn within_entry(repo: &str, path: &str) -> Result<(), String> {
+    let file = inside(repo, path)?;
+    if !file.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+        return within(repo, path).map(drop);
+    }
+    if let Some(up) = Path::new(path).parent().filter(|p| !p.as_os_str().is_empty()) {
+        contained(repo, &up.to_string_lossy())?;
+    }
+    if let (Some(up), Some(name)) = (file.parent(), file.file_name()) {
+        if locked(&real_path(up).join(name)) {
+            return Err(tr!("Ablage der Erweiterungen ist gesperrt: {path}", "Extension storage is locked: {path}"));
+        }
+    }
+    Ok(())
+}
+
+/// Zielordner von Klonen und Anlegen: absolut und nicht in der Plugin-Ablage (ein Klon nach plugins/<id> waere eine
+/// Installation ohne Rueckfrage). Namen wie in inside(): "plugins." legte Windows als "plugins" an.
+pub(crate) fn outside_locked(dir: &str) -> Result<(), String> {
+    let p = Path::new(dir);
+    let root: PathBuf = p.components().take_while(|c| matches!(c, Component::Prefix(_) | Component::RootDir)).collect();
+    let rest = p.strip_prefix(&root).ok().filter(|_| p.is_absolute());
+    let rest = rest.ok_or_else(|| tr!("Zielordner muss ein absoluter Pfad sein: {dir}", "Target folder must be an absolute path: {dir}"))?;
+    let file = inside(&root.to_string_lossy(), &rest.to_string_lossy())?;
+    if locked(&real_path(&file)) {
+        return Err(tr!("Ablage der Erweiterungen ist gesperrt: {dir}", "Extension storage is locked: {dir}"));
+    }
+    unlocked_above(&file, dir)
+}
+
 /// Umbenennen/Loeschen: nicht die Plugin-Ablage samt einem Ordner darueber (z. B. repo = %APPDATA%, "com...openclaude" -> "x").
 fn unlocked_above(file: &Path, path: &str) -> Result<(), String> {
     if holds_locked(&real_path(file)) {
@@ -604,6 +635,10 @@ mod tests {
         }
         assert!(within(&repo, "settings.json").is_ok());
         assert!(within(&repo, "plugins-alt/x").is_ok());
+        let at = |p: &str| outside_locked(&data.join(p).to_string_lossy());
+        assert!(at("plugins/neu").is_err() && at("plugin-data").is_err() && outside_locked("relativ/x").is_err());
+        assert!(!cfg!(windows) || (at("plugins./neu").is_err() && at("plugin-grants.json::$DATA").is_err()));
+        assert!(at("frei/neu").is_ok() && outside_locked(&t.join("neu").to_string_lossy()).is_ok());
         // Rust selbst liefert Plugin-Dateien weiter aus.
         assert!(contained(&data.join("plugins/p").to_string_lossy(), "main.js").is_ok());
         // Ordner darueber umbenennen oder loeschen naehme die Ablage mit.

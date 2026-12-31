@@ -697,6 +697,25 @@ fn discard(repo: &str, paths: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// `git apply` schreibt auch ohne Repository, und ein Patch nennt beliebige Ziele: jedes wie bei den fs-Commands pruefen.
+/// --numstat nennt bei Umbenennungen nur das Ziel, rueckwaerts nur die (dann geloeschte) Quelle: darum beide Richtungen.
+fn apply_targets(repo: &str, patch: &str) -> Result<(), String> {
+    // Pfade im Patch zaehlen ab der Wurzel des Repos.
+    let top = out(git(repo).args(["rev-parse", "--show-toplevel"]))?;
+    for dir in ["--no-reverse", "--reverse"] {
+        let mut cmd = git(repo);
+        cmd.args(["apply", "--recount", "--whitespace=nowarn", "--numstat", "-z", dir, "-"]);
+        let o = exec(&mut cmd, Some(patch.as_bytes()))?;
+        if !o.status.success() {
+            return Err(fail(&o));
+        }
+        for path in text(&o.stdout).split('\0').filter_map(|l| l.splitn(3, '\t').nth(2)) {
+            crate::files::within_entry(top.trim_end(), path)?;
+        }
+    }
+    Ok(())
+}
+
 fn apply(repo: &str, patch: &str, cached: bool, reverse: bool) -> Result<(), String> {
     let mut cmd = git(repo);
     cmd.args(["apply", "--recount", "--whitespace=nowarn"]);
@@ -705,6 +724,10 @@ fn apply(repo: &str, patch: &str, cached: bool, reverse: bool) -> Result<(), Str
     }
     if reverse {
         cmd.arg("--reverse");
+    }
+    // --cached schreibt nur den Index.
+    if !cached {
+        apply_targets(repo, patch)?;
     }
     let o = exec(cmd.arg("-"), Some(patch.as_bytes()))?;
     if o.status.success() {
@@ -1344,7 +1367,7 @@ pub async fn git_conflict_sides(repo: String) -> Result<Sides, String> {
 
 /// Ganze Seite uebernehmen, auch fuer Binaerdateien, die der Merge-Editor nicht laden kann.
 fn resolve_side(repo: &str, path: &str, theirs: bool) -> Result<(), String> {
-    inside(repo, path)?;
+    crate::files::within_entry(repo, path)?;
     if out(lit(repo).args(["ls-files", "-u", "--", path]))?.trim().is_empty() {
         return Err(tr!("{path} steht nicht im Konflikt.", "{path} is not in conflict."));
     }
@@ -1354,7 +1377,7 @@ fn resolve_side(repo: &str, path: &str, theirs: bool) -> Result<(), String> {
 }
 
 fn resolve(repo: &str, path: &str, content: &str) -> Result<(), String> {
-    let file = inside(repo, path)?;
+    let file = crate::files::within(repo, path)?;
     // Nur Dateien schreiben, die wirklich im Konflikt stehen.
     if out(lit(repo).args(["ls-files", "-u", "--", path]))?.trim().is_empty() {
         return Err(tr!("{path} steht nicht im Konflikt.", "{path} is not in conflict."));
@@ -2226,6 +2249,38 @@ refs/remotes/origin/feature/x\x1f \x1f\x1f\x1fs3\x1fd\x1fsub: mit doppelpunkt\n"
         apply(&r, &p, false, true).unwrap();
         let s = status(&r).unwrap();
         assert!(s.files.is_empty(), "{:?}", s.files);
+    }
+
+    #[test]
+    fn m_apply_ziele() {
+        let (_t, r) = fresh("apply-ziele");
+        ci(&r, "a.txt", "a\n", "a");
+        // Leerzeichen am Zeilenende trotz strenger Einstellung.
+        out(git(&r).args(["config", "apply.whitespace", "error-all"])).unwrap();
+        put(&r, "a.txt", "a\nb  \n");
+        let p = diff(&r, Some("a.txt"), false).unwrap();
+        apply(&r, &p, true, false).unwrap();
+        apply(&r, &p, true, true).unwrap();
+        apply(&r, &p, false, true).unwrap();
+        // Verknuepfung nach draussen: git ersetzt sie selbst, folgt ihr aber nicht; beide Seiten einer Umbenennung zaehlen.
+        let aussen = Tmp::new("m-apply-aussen");
+        std::fs::create_dir_all(&*aussen).unwrap();
+        std::fs::write(aussen.join("x.txt"), "x\n").unwrap();
+        let link = Path::new(&r).join("link");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&*aussen, &link).unwrap();
+        #[cfg(windows)]
+        assert!(Command::new("cmd").args(["/c", "mklink", "/J"]).args([link.as_path(), &*aussen]).output().unwrap().status.success());
+        assert!(crate::files::within(&r, "link").is_err());
+        assert!(crate::files::within_entry(&r, "link").is_ok());
+        assert!(crate::files::within_entry(&r, "link/x.txt").is_err());
+        for (from, to) in [("link/x.txt", "neu.txt"), ("a.txt", "link/neu.txt")] {
+            let p = format!("diff --git a/{from} b/{to}\nsimilarity index 100%\nrename from {from}\nrename to {to}\n");
+            assert!(apply_targets(&r, &p).is_err(), "{from}");
+        }
+        let p = "diff --git a/a.txt b/b.txt\nsimilarity index 100%\nrename from a.txt\nrename to b.txt\n";
+        apply(&r, p, false, false).unwrap();
+        assert!(Path::new(&r).join("b.txt").exists());
     }
 
     #[test]

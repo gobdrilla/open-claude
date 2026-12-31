@@ -3,7 +3,7 @@
 import { t } from "./i18n.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
-import type { Store } from "@tauri-apps/plugin-store";
+import type { Store } from "./settings.ts";
 import { compileLinker, resolve, serial, type Linker, type Manifest, type Values } from "./extensions.logic.ts";
 import { parsePluginManifest } from "./plugins/manifest.ts";
 import { safeMode } from "./safemode.ts";

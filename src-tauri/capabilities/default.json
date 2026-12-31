@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window. Nothing that takes a window label, opens a file dialog; own commands do that (ask.rs). Guards against accidents and tricks inside the page, not against an installed extension: that has full trust (terminal).",
+  "description": "Capability for the main window. Nothing that takes a window label, opens any JSON file or a file dialog; own commands do that (ask.rs, lib.rs). Guards against accidents and tricks inside the page, not against an installed extension: that has full trust (terminal).",
   "windows": ["main"],
   "permissions": [
     "core:app:default",
@@ -13,7 +13,6 @@
     "autostart:allow-enable",
     "autostart:allow-disable",
     "autostart:allow-is-enabled",
-    "store:default",
     "updater:default",
     "process:allow-restart",
     "notification:default"

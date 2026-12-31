@@ -653,6 +653,24 @@ fn hide(window: &tauri::Window) {
     });
 }
 
+/// settings.json fuer die Seite, nur diese Datei: die Rechte des Store-Plugins luden jede JSON-Datei, auch die Freigaben.
+/// Derselbe Speicher wie in forge.rs; Autosave und Speichern beim Beenden macht das Plugin.
+fn settings(app: &tauri::AppHandle) -> Result<std::sync::Arc<tauri_plugin_store::Store<tauri::Wry>>, String> {
+    use tauri_plugin_store::StoreExt;
+    app.store("settings.json").map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn settings_get(app: tauri::AppHandle, key: String) -> Result<Option<serde_json::Value>, String> {
+    Ok(settings(&app)?.get(key))
+}
+
+#[tauri::command]
+fn settings_set(app: tauri::AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
+    settings(&app)?.set(key, value);
+    Ok(())
+}
+
 /// Eigener Schliessen-Knopf und Esc bei Tray an: nur verstecken. Natives Schliessen (Alt+F4) beendet, siehe on_window_event.
 #[tauri::command]
 fn hide_window(window: tauri::Window) {
@@ -851,6 +869,8 @@ pub fn run() {
             trash_check,
             set_tray,
             hide_window,
+            settings_get,
+            settings_set,
             ask::pick_path,
             ask::window_op,
             ask::window_theme,

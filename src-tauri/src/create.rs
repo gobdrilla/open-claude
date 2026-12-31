@@ -137,6 +137,7 @@ fn prepare(dest: &str, name: &str, lang_id: &str) -> Result<bool, String> {
     if !target.is_absolute() {
         return Err(tr!("Zielordner muss ein absoluter Pfad sein: {dest}", "Target folder must be an absolute path: {dest}"));
     }
+    crate::files::outside_locked(dest)?;
     let existed = target.exists();
     if existed && std::fs::read_dir(target).map_or(true, |mut d| d.next().is_some()) {
         return Err(tr!("Zielordner ist nicht leer: {dest}", "Target folder is not empty: {dest}"));
