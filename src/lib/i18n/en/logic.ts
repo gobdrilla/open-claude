@@ -22,7 +22,12 @@ export default {
   // editor
   "Ungespeicherte Änderungen in „{name}“ verwerfen?": "Discard unsaved changes in “{name}”?",
   Verwerfen: "Discard",
-  "Ungespeicherte Änderungen im Editor verwerfen?": "Discard unsaved changes in the editor?",
+  "„{name}“ hat ungespeicherte Änderungen.": "“{name}” has unsaved changes.",
+  "Im Editor sind ungespeicherte Änderungen.": "The editor has unsaved changes.",
+  "Änderungen speichern?": "Save changes?",
+  "Nicht gespeichert:": "Not saved:",
+  "Datei-Tab schließen": "Close file tab",
+  Entf: "Delete",
   // extensions
   "{path}{k} muss ein Text sein": "{path}{k} must be a string",
   "{path}{k} ist länger als {max} Zeichen": "{path}{k} is longer than {max} characters",

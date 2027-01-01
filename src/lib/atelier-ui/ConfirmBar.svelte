@@ -31,9 +31,10 @@
           <p><span class="font-medium">{it.name}</span> <span class="text-muted-foreground">{it.detail}</span></p>
         {/each}
       </div>
-      <span class="ml-auto flex shrink-0 gap-1.5">
-        <Button variant="ghost" size="sm" onclick={() => q.done(false)}>{t("Abbrechen")}</Button>
+      <span class="ml-auto flex flex-wrap justify-end gap-1.5">
+        <Button variant="ghost" size="sm" onclick={() => q.done(false)}>{q.cancel ?? t("Abbrechen")}</Button>
         <Button variant={q.tone === "default" ? "default" : "destructive"} size="sm" onclick={() => q.done(true)}>{q.action}</Button>
+        {#if q.save}<Button size="sm" onclick={async () => q.done(await q.save!.run())}>{q.save.label}</Button>{/if}
       </span>
     </div>
   </div>

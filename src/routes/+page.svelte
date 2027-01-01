@@ -26,7 +26,7 @@
   import SessionTabs, { type TabGroupView } from "$lib/components/SessionTabs.svelte";
   import GitView from "$lib/components/git/GitView.svelte";
   import EditorView from "$lib/components/editor/EditorView.svelte";
-  import { isDirty, open as openFile } from "$lib/editor.svelte";
+  import { isDirty, open as openFile, saveAll } from "$lib/editor.svelte";
   import AppDialogs, { dialogOpen, dialogs, gitAccounts, openSub } from "$lib/components/shell/AppDialogs.svelte";
   import TitleBar from "$lib/components/shell/TitleBar.svelte";
   import { claudeTarget, ide, listenIde } from "$lib/ide.svelte";
@@ -78,6 +78,8 @@
   });
   // Editor-Puffer oder ungespeicherte keybindings.json.
   const unsaved = () => isDirty() || keys.draft !== null;
+  // Ein Entwurf der keybindings.json laesst sich nur in den Einstellungen speichern: dann kein Knopf, der "alles" verspricht.
+  const saveFirst = (label: string) => (isDirty() && keys.draft === null ? { save: { label, run: () => saveAll() } } : {});
   // Rust fragt vor dem Beenden nach, solange irgendwo ungespeicherte Aenderungen liegen.
   $effect(() => {
     editorDirty(unsaved()).catch(() => {});
@@ -163,12 +165,12 @@
     if (!byKey) return void windowOp("close");
     const lost = [sessions.list.length ? sessionsLost() : "", unsaved() ? t("Ungespeicherte Änderungen gehen dabei verloren.") : ""].filter(Boolean);
     const message = [t("Esc schließt das Fenster und beendet die App."), ...lost].join(" ");
-    if (await confirm(message, t("Beenden"), t("L'Atelier de Claude beenden?"))) await invoke("quit_now");
+    if (await confirm(message, t("Beenden"), t("L'Atelier de Claude beenden?"), saveFirst(t("Speichern und beenden")))) await invoke("quit_now");
   }
 
   /** Ein Neustart laeuft an der Rueckfrage in Rust vorbei: hier fragen. */
   async function mayRestart(title: string, ask = confirm) {
-    if (unsaved() && !(await ask(t("Ungespeicherte Änderungen gehen dabei verloren."), t("Neu starten"), title))) return false;
+    if (unsaved() && !(await ask(t("Ungespeicherte Änderungen gehen dabei verloren."), t("Neu starten"), title, saveFirst(t("Speichern und neu starten"))))) return false;
     return !sessions.list.length || (await ask(sessionsLost(), t("Neu starten"), title));
   }
 
@@ -262,7 +264,7 @@
   // Beenden mit laufenden Sitzungen oder Ungespeichertem (lib.rs, on_window_event): eigener Dialog statt des nativen.
   onMount(() => {
     const off = listen<string>("quit-ask", async (e) => {
-      if (await confirm(e.payload, t("Beenden"), t("L'Atelier de Claude beenden?"))) await invoke("quit_now");
+      if (await confirm(e.payload, t("Beenden"), t("L'Atelier de Claude beenden?"), saveFirst(t("Speichern und beenden")))) await invoke("quit_now");
     });
     return () => void off.then((f) => f());
   });

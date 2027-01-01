@@ -3,6 +3,7 @@
   import Notice from "$lib/components/Notice.svelte";
   import { IconButton, RefreshButton, Segmented, TextButton } from "$lib/atelier-ui";
   import { age } from "$lib/utils";
+  import { confirm } from "$lib/confirm.svelte";
   import { remoteHost } from "$lib/gitstore.logic";
   import { git, forge, type ForgeKind, type Job, type Run, type RunAction, type RunStatus } from "$lib/git";
   import CircleCheckIcon from "@lucide/svelte/icons/circle-check";
@@ -155,6 +156,11 @@
     }
   }
 
+  async function cancel(runId: number, id: number, job: boolean) {
+    const [title, action] = job ? [t("Job abbrechen?"), t("Job abbrechen")] : [t("Pipeline abbrechen?"), t("Pipeline abbrechen")];
+    if (await confirm(t("Was gerade läuft, wird gestoppt, auch ein laufendes Deployment."), action, title, { cancel: t("Zurück") })) await act(runId, id, job, "cancel");
+  }
+
   function toggle(r: Run) {
     open[r.id] = !open[r.id];
     if (open[r.id] && !jobs[r.id]) loadJobs(r.id);
@@ -284,7 +290,7 @@
           <!-- Fixed width for up to three icons, so the time column stays aligned when a row has an extra action. -->
           <span class="flex w-19 shrink-0 justify-end gap-2">
             {#if pending(r.status)}
-              {@render action(t("Abbrechen"), () => act(r.id, r.id, false, "cancel"), SquareIcon, `false:${r.id}`)}
+              {@render action(t("Pipeline abbrechen"), () => cancel(r.id, r.id, false), SquareIcon, `false:${r.id}`)}
             {:else}
               {#if kind === "github"}
                 {@render action(t("Alle Jobs neu starten"), () => act(r.id, r.id, false, "rerun"), RotateCcwIcon, `false:${r.id}`)}
@@ -310,7 +316,7 @@
                   <span class="text-muted-foreground shrink-0 text-meta tabular-nums">{#if j.duration_s != null}{t("Dauer {time}", { time: duration(j.duration_s) })}{/if}</span>
                   {#if pending(j.status)}
                     {#if kind === "gitlab"}
-                      {@render action(t("Job abbrechen"), () => act(r.id, j.id, true, "cancel"), SquareIcon, `true:${j.id}`)}
+                      {@render action(t("Job abbrechen"), () => cancel(r.id, j.id, true), SquareIcon, `true:${j.id}`)}
                     {/if}
                   {:else if j.manual}
                     {@render action(t("Job starten"), () => act(r.id, j.id, true, "play"), PlayIcon, `true:${j.id}`)}

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Button, IconButton, Input, Segmented, Select, SettingRow, SettingsSection, Slider, Switch, TextButton, Textarea } from "$lib/atelier-ui";
+  import { Button, ConfirmBar, IconButton, Input, Segmented, Select, SettingRow, SettingsSection, Slider, Switch, TextButton, Textarea } from "$lib/atelier-ui";
   import PaletteIcon from "@lucide/svelte/icons/palette";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import TrashIcon from "@lucide/svelte/icons/trash-2";
+  import { Asker } from "$lib/confirm.svelte";
   import { theme, setMode } from "$lib/theme.svelte";
   import { t } from "$lib/i18n";
   import { css } from "$lib/color";
@@ -28,6 +29,12 @@
     const tk = derive(x, theme.dark);
     const bg = x.backdrop.on ? `${gradientCss(x.backdrop.gradient, true, (r) => css(refColor(tk, r)))}, ` : "";
     return { bg: `${bg}${css(tk.background)}`, fg: css(tk.foreground), dot: css(tk.primary), card: css(tk.card) };
+  }
+
+  const asker = new Asker();
+  async function remove(x: Theme) {
+    note = "";
+    if (await asker.ask(t("Theme „{name}“ löschen? Das lässt sich nicht rückgängig machen.", { name: x.name }), t("Löschen"))) deleteTheme(x.id);
   }
 
   let importing = $state(false);
@@ -107,10 +114,11 @@
       <Button variant="outline" size="sm" onclick={doExport}>{t("Exportieren")}</Button>
       <Button variant="outline" size="sm" aria-expanded={importing} onclick={startImport}>{t("Importieren")}</Button>
       {#if !preset}
-        <IconButton size="md" tone="danger" label={t("Theme {name} löschen", { name: th.name })} onclick={() => ((note = ""), deleteTheme(th.id))}><TrashIcon class="size-3.5" /></IconButton>
+        <IconButton size="md" tone="danger" label={t("Theme {name} löschen", { name: th.name })} onclick={() => remove(th)}><TrashIcon class="size-3.5" /></IconButton>
       {/if}
       {#if note}<span class="text-muted-foreground text-meta" role="status" {@attach (el) => el.scrollIntoView({ block: "nearest" })}>{note}</span>{/if}
     </div>
+    <ConfirmBar {asker} class="m-2" />
     {#if importing}
       <div class="flex flex-col gap-1.5 px-2 py-2">
         <Textarea bind:value={pasted} class="h-24 font-mono text-meta" placeholder={t("Theme-JSON hier einfügen")} aria-label={t("Theme-JSON")} />

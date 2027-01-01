@@ -5,7 +5,14 @@ import { t } from "./i18n.ts";
 
 /** Eintrag einer Liste im Dialog: Name fett, Detail klein darunter. */
 export type Item = { name: string; detail: string };
-type Opts = { items?: Item[]; tone?: "destructive" | "default" };
+type Opts = {
+  items?: Item[];
+  tone?: "destructive" | "default";
+  /** Anderer Name fuer "Abbrechen", wenn die Aktion selbst etwas abbricht. */
+  cancel?: string;
+  /** Dritter Knopf: erst speichern. run() = true zaehlt als bestaetigt, false (etwas blieb ungespeichert) als abgelehnt. */
+  save?: { label: string; run: () => Promise<boolean> };
+};
 type Question = { title: string; message: string; action: string; resolve: (ok: boolean) => void } & Opts;
 
 export const confirming = $state<{ q: Question | null }>({ q: null });
@@ -22,6 +29,13 @@ export function answer(ok: boolean) {
   const q = confirming.q;
   confirming.q = null;
   q?.resolve(ok);
+}
+
+/** Dritter Knopf: Frage schliessen, speichern, dann entscheiden. */
+export async function answerSave() {
+  const q = confirming.q;
+  confirming.q = null;
+  q?.resolve(await q.save!.run());
 }
 
 /** Rueckfrage innerhalb eines offenen Dialogs: ConfirmBar zeigt sie dort an, statt einen zweiten Dialog zu oeffnen. */

@@ -49,6 +49,8 @@ export function huge(text: string) {
 export const MOD = typeof navigator !== "undefined" && navigator.userAgent.includes("Mac") ? "⌘" : tr("Strg");
 /** Shift key in shortcut texts: the symbol on the Mac, as its keys are labeled. */
 export const SHIFT = MOD === "⌘" ? "⇧" : tr("Umschalt");
+/** Loeschtaste im Dateibaum. */
+export const DEL = MOD === "⌘" ? "⌘⌫" : tr("Entf");
 /** Name des Dateimanagers fuer "Im … zeigen": Finder, Explorer, unter Linux allgemein. */
 export const FILES_APP =
   typeof navigator === "undefined" ? "Explorer" : navigator.userAgent.includes("Mac") ? "Finder" : navigator.userAgent.includes("Windows") ? "Explorer" : tr("Dateimanager");

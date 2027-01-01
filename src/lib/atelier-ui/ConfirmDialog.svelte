@@ -13,6 +13,8 @@
     cancel = t("Abbrechen"),
     onconfirm,
     oncancel,
+    save,
+    onsave,
     tone = "destructive",
     wide = false,
     disabled = false,
@@ -26,6 +28,9 @@
     cancel?: string;
     onconfirm: () => void;
     oncancel: () => void;
+    /** Label of a third button that saves first. */
+    save?: string;
+    onsave?: () => void;
     // destructive fuer Loeschen/Verwerfen, default (Akzentfarbe) fuer harmlose Aktionen wie Installieren
     tone?: "destructive" | "default";
     wide?: boolean;
@@ -43,9 +48,10 @@
       <Dialog.Description>{message}</Dialog.Description>
     </Dialog.Header>
     {@render children?.()}
-    <div class="flex justify-end gap-2">
+    <div class="flex flex-wrap justify-end gap-2">
       <Button variant="ghost" size="sm" onclick={oncancel}>{cancel}</Button>
       <Button variant={tone} size="sm" onclick={onconfirm} {disabled}>{action}</Button>
+      {#if save}<Button size="sm" onclick={onsave}>{save}</Button>{/if}
     </div>
   </Dialog.Content>
 </Dialog.Root>

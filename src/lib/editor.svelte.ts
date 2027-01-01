@@ -5,7 +5,7 @@
 import { t } from "./i18n.ts";
 import { confirm } from "./confirm.svelte";
 import { safeMode } from "./safemode.ts";
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import type { EditorState, StateEffect } from "@codemirror/state";
 import {
   FILES,
@@ -29,6 +29,7 @@ import { KONFLIKT, fs, previewAllow } from "./files.ts";
 import { moved, pushNav, under, verdict, type Spot } from "./editor.logic.ts";
 import { follow, touch } from "./mru.logic.ts";
 import { pushEditor } from "./ide.svelte.ts";
+import { notices } from "./notices.svelte.ts";
 import { hooks } from "./plugins/bus.ts";
 import { adopt, apply, insertLike } from "./layout.logic.ts";
 import { effective, layouts } from "./layouts.svelte.ts";
@@ -318,6 +319,12 @@ export function open(repo: string, path: string, line?: number, col?: number, pr
   return go(s, path, line, col, preview);
 }
 
+/** Schreibmarke in die offene Datei setzen: ein schon sichtbarer Tab wird nicht neu gebaut und nimmt den Fokus nicht von selbst. */
+export async function focusCode(path: string): Promise<void> {
+  await tick();
+  document.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"] .cm-content`)?.focus();
+}
+
 /** Zurueck (fwd = false) bzw. Vor (true) im Sprungverlauf; false = Stapel leer. */
 export function navigate(repo: string, fwd: boolean): boolean {
   const s = editor(repo);
@@ -443,8 +450,11 @@ export const repos = (): string[] => [...store.keys()];
 /** Tab einer Datei schliessen. Bei ungespeicherten Aenderungen erst nachfragen, ausser force. false = abgebrochen. */
 export async function close(repo: string, path: string, force = false): Promise<boolean> {
   const s = editor(repo);
-  if (!force && s.files[path]?.dirty && !(await confirm(t("Ungespeicherte Änderungen in „{name}“ verwerfen?", { name: name(path) }), t("Verwerfen"))))
-    return false;
+  if (!force && s.files[path]?.dirty) {
+    const ask = t("„{name}“ hat ungespeicherte Änderungen.", { name: name(path) });
+    const save = { label: t("Speichern"), run: () => saveAll(repo, path) };
+    if (!(await confirm(ask, t("Verwerfen"), t("Änderungen speichern?"), { save }))) return false;
+  }
   forget(s, path);
   persist(s);
   return true;
@@ -500,6 +510,26 @@ export async function save(repo: string, path?: string, force = false): Promise<
   } finally {
     saving.delete(key);
   }
+}
+
+/**
+ * Ungespeicherte Dateien speichern: eine, alle des Projekts oder (ohne repo) alle. Nichts wird ueberschrieben, was sich auf der
+ * Platte geaendert hat. false = etwas blieb offen; der Hinweis ueber der Ansicht nennt Datei und Grund.
+ */
+export async function saveAll(repo?: string, path?: string): Promise<boolean> {
+  const dirty = () =>
+    (repo === undefined ? [...store.values()] : [editor(repo)]).flatMap((s) =>
+      Object.values(s.files).filter((f) => f.dirty && (path === undefined || f.path === path)).map((f) => ({ s, f })),
+    );
+  const failed: string[] = [];
+  for (const { s, f } of dirty()) {
+    if (await save(s.repo, f.path)) continue;
+    const why = f.conflict === "deleted" ? t("Datei wurde außerhalb gelöscht.") : f.conflict ? t("Datei wurde außerhalb geändert.") : s.error;
+    failed.push(`${f.path}: ${why}`);
+  }
+  if (failed.length) notices.notice = t("Nicht gespeichert:") + "\n" + failed.join("\n");
+  // Waehrend des Speicherns weitergetippt: auch das ist noch offen.
+  return !dirty().length;
 }
 
 /** "Neu laden": Puffer verwerfen, Platte lesen, conflict loeschen, rev++. Gibt es die Datei nicht mehr, schliesst der Tab. */
@@ -821,7 +851,10 @@ export function isDirty(repo?: string): boolean {
  */
 export async function drop(repo: string, force = false): Promise<boolean> {
   if (!store.has(repo)) return true;
-  if (!force && isDirty(repo) && !(await confirm(t("Ungespeicherte Änderungen im Editor verwerfen?"), t("Verwerfen")))) return false;
+  if (!force && isDirty(repo)) {
+    const save = { label: t("Speichern"), run: () => saveAll(repo) };
+    if (!(await confirm(t("Im Editor sind ungespeicherte Änderungen."), t("Verwerfen"), t("Änderungen speichern?"), { save }))) return false;
+  }
   for (const path of Object.keys(store.get(repo)?.files ?? {})) hooks.close?.(repo, path);
   hooks.drop?.(repo);
   for (const key of [...snapshots.keys()]) if (key.startsWith(snapKey(repo, ""))) snapshots.delete(key);

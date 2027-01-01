@@ -59,7 +59,7 @@
   import HelpDialog from "$lib/components/shell/HelpDialog.svelte";
   import ProfilesDialog from "$lib/components/skills/ProfilesDialog.svelte";
   import SkillsDialog from "$lib/components/skills/SkillsDialog.svelte";
-  import { answer } from "$lib/confirm.svelte";
+  import { answer, answerSave } from "$lib/confirm.svelte";
   import { join } from "$lib/nav.svelte";
   import { isFree, projects, rescan, split } from "$lib/projects.svelte";
   import { saveProfiles, setProjectSkills, skillState } from "$lib/projectskills.svelte";
@@ -147,6 +147,9 @@
   title={confirming.q?.title ?? ""}
   action={confirming.q?.action ?? ""}
   tone={confirming.q?.tone}
+  cancel={confirming.q?.cancel}
+  save={confirming.q?.save?.label}
+  onsave={answerSave}
   wide={!!confirming.q?.items}
   onconfirm={() => answer(true)}
   oncancel={() => answer(false)}

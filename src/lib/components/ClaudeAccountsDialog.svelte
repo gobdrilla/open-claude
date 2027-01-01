@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button, Checkbox, Dialog, HoldTheme, Input } from "$lib/atelier-ui";
+  import { Button, Checkbox, ConfirmBar, Dialog, HoldTheme, Input } from "$lib/atelier-ui";
+  import { Asker } from "$lib/confirm.svelte";
   import { Channel, invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { forge } from "$lib/git";
@@ -77,6 +78,11 @@
     if (!a) return;
     if (a.what === "use") act(() => invoke("claude_account_use", { id: a.id }));
     else act(() => invoke("claude_account_remove", { id: a.id }));
+  }
+
+  const asker = new Asker();
+  async function forget(email: string) {
+    if (await asker.ask(t("{email} aus der Liste entfernen?", { email }), t("Entfernen"))) act(() => invoke("claude_account_legacy_forget", { email }));
   }
 
   const DAY = 86_400_000;
@@ -273,9 +279,10 @@
             <div class="flex items-center gap-2 text-ui">
               <span class="min-w-0 flex-1 truncate" title={e}>{e}</span>
               <Button variant="outline" size="sm" disabled={busy} onclick={() => startLogin(null, e)}>{t("Anmelden")}</Button>
-              <Button variant="ghost" size="sm" disabled={busy} onclick={() => act(() => invoke("claude_account_legacy_forget", { email: e }))}>{t("Entfernen")}</Button>
+              <Button variant="ghost" size="sm" disabled={busy} onclick={() => forget(e)}>{t("Entfernen")}</Button>
             </div>
           {/each}
+          <ConfirmBar {asker} />
         </div>
       {/if}
     {/if}

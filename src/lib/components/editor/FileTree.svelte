@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { confirm } from "$lib/confirm.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { ContextMenu } from "bits-ui";
@@ -10,9 +11,9 @@
   import FolderIcon from "@lucide/svelte/icons/folder";
   import FolderXIcon from "@lucide/svelte/icons/folder-x";
   import { fs, type Entry } from "$lib/files";
-  import { editor, open, permanent, setExpanded, renamed, removed, poll } from "$lib/editor.svelte";
+  import { editor, focusCode, open, setExpanded, renamed, removed, poll } from "$lib/editor.svelte";
   import { rows, join, dirname, treeKey, type Row } from "$lib/tree";
-  import { FILES_APP, atRef, under } from "$lib/editor.logic";
+  import { DEL, FILES_APP, atRef, under } from "$lib/editor.logic";
   import { sendToClaude } from "$lib/ide.svelte";
   import { t } from "$lib/i18n";
 
@@ -55,22 +56,47 @@
 
   const visible = $derived(rows(lists, s.expanded));
 
-  function click(r: Row) {
+  /** Zum Schreiben oeffnen: der Tab bleibt, die Schreibmarke steht im Code. */
+  async function edit(path: string) {
+    await open(repo, path);
+    await focusCode(path);
+  }
+
+  async function click(r: Row, byKey: boolean) {
     if (r.dir) setExpanded(repo, r.path, !r.open);
     // Single click: preview tab (like VS Code), double click keeps it.
-    else open(repo, r.path, undefined, undefined, true);
+    else {
+      await open(repo, r.path, undefined, undefined, true);
+      // Enter oeffnet zum Schreiben, der einfache Klick laesst den Fokus im Baum.
+      if (byKey) await focusCode(r.path);
+    }
   }
 
   let box = $state<HTMLElement>();
   function onKey(e: KeyboardEvent) {
     const btns = [...(box?.querySelectorAll<HTMLElement>("[data-tree-row]") ?? [])];
     const i = btns.indexOf(document.activeElement as HTMLElement);
+    // macOS wie im Finder: Cmd+Ruecktaste.
+    const del = DEL === "⌘⌫" ? e.key === "Backspace" && e.metaKey : e.key === "Delete" && !e.ctrlKey;
+    if (visible[i] && !e.altKey && !e.shiftKey && (del || (e.key === "F2" && !e.ctrlKey && !e.metaKey))) {
+      e.preventDefault();
+      return void (del ? remove(visible[i]) : rename(visible[i]));
+    }
     const k = i < 0 || e.altKey || e.ctrlKey || e.metaKey ? null : treeKey(visible, i, e.key);
     if (!k) return;
     e.preventDefault();
     if (k.toggle) setExpanded(repo, k.toggle, !s.expanded.includes(k.toggle));
     if (k.focus !== undefined) btns[k.focus]?.focus();
   }
+
+  // Nach Umbenennen/Loeschen verschwindet die Zeile samt Fokus: auf `to` weitergehen, sobald der Baum neu gelesen ist.
+  let refocus = $state.raw<{ gone: string; to: string } | null>(null);
+  $effect(() => {
+    const r = refocus;
+    if (!r || visible.some((x) => x.path === r.gone) || !visible.some((x) => x.path === r.to)) return;
+    refocus = null;
+    void tick().then(() => [...(box?.querySelectorAll<HTMLElement>("[data-tree-row]") ?? [])].find((b) => b.title === r.to)?.focus());
+  });
 
   async function run(action: () => Promise<void>) {
     error = "";
@@ -106,7 +132,7 @@
       const path = join(dir, name);
       await fs.create(repo, path, isDir);
       if (dir) setExpanded(repo, dir, true);
-      if (!isDir) await open(repo, path);
+      if (!isDir) await edit(path);
     });
   }
 
@@ -116,6 +142,7 @@
       if (to === r.path) return;
       await fs.rename(repo, r.path, to);
       renamed(repo, r.path, to);
+      refocus = { gone: r.path, to };
     });
   }
 
@@ -123,9 +150,12 @@
     const dirty = Object.values(s.files).some((f) => f.dirty && under(f.path, r.path));
     const message = t("„{path}“ in den Papierkorb legen?", { path: r.path }) + (dirty ? "\n" + t("Ungespeicherte Änderungen im Editor gehen verloren.") : "");
     if (!(await confirm(message, t("Löschen")))) return;
+    const i = visible.findIndex((x) => x.path === r.path);
+    const next = visible.slice(i + 1).find((x) => !under(x.path, r.path)) ?? visible[i - 1];
     run(async () => {
       await fs.delete(repo, r.path);
       removed(repo, r.path);
+      if (next) refocus = { gone: r.path, to: next.path };
     });
   }
 
@@ -175,8 +205,8 @@
             dim={r.ignored}
             text="md" selected={r.path === s.active} class="h-6 pr-2"
             style="padding-left:{4 + r.depth * 12}px"
-            onclick={(e) => ((e.currentTarget as HTMLElement).focus(), click(r))}
-            ondblclick={() => !r.dir && permanent(repo, r.path)}
+            onclick={(e) => ((e.currentTarget as HTMLElement).focus(), click(r, e.detail === 0))}
+            ondblclick={() => !r.dir && edit(r.path)}
             data-tree-row
             aria-expanded={r.dir ? r.open : undefined}
             title={r.path}
@@ -195,9 +225,9 @@
             <ContextItem label={t("An Claude")} onSelect={() => sendToClaude(repo, atRef(r.path))} />
             <ContextItem label={t("Neue Datei")} onSelect={() => create(dir, false)} />
             <ContextItem label={t("Neuer Ordner")} onSelect={() => create(dir, true)} />
-            <ContextItem label={t("Umbenennen")} onSelect={() => rename(r)} />
+            <ContextItem label={t("Umbenennen")} shortcut="F2" onSelect={() => rename(r)} />
             <ContextItem label={t("Im {app} zeigen", { app: FILES_APP })} onSelect={() => reveal(dir)} />
-            <ContextItem label={t("Löschen")} onSelect={() => remove(r)} destructive />
+            <ContextItem label={t("Löschen")} shortcut={DEL} onSelect={() => remove(r)} destructive />
           </ContextMenu.Content>
         </ContextMenu.Portal>
       </ContextMenu.Root>

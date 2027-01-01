@@ -6,6 +6,7 @@
   import { keymap } from "@codemirror/view";
   import { indentWithTab, isolateHistory, selectParentSyntax, undoSelection } from "@codemirror/commands";
   import { lintGutter, setDiagnostics } from "@codemirror/lint";
+  import { confirm } from "$lib/confirm.svelte";
   import { Button, DiffDialog, Empty } from "$lib/atelier-ui";
   import TriangleAlertIcon from "@lucide/svelte/icons/triangle-alert";
   import { cursorAt, diff, edited, editor, flush, keep, navigate, peek, prefs, reload, save, snapKey, snapshots, togglePanel, toggleWrap } from "$lib/editor.svelte";
@@ -155,8 +156,9 @@
     v.scrollDOM.addEventListener("scroll", keepScroll, { passive: true });
     view = v;
     trackView(key, v);
-    // Fokus nur fuer die aktive Datei, und nie aus Eingabefeldern (Umbenennen im Baum, Strg+P) heraus.
-    if (untrack(() => s.active) === path && !document.activeElement?.closest("input, textarea, [role=dialog]")) v.focus();
+    // Fokus nur fuer die aktive Datei, und nie aus Eingabefeldern (Umbenennen im Baum, Strg+P) oder einer Zeile im Baum
+    // heraus: dort gelten nach dem Klick Pfeile, F2 und Entf.
+    if (untrack(() => s.active) === path && !document.activeElement?.closest("input, textarea, [role=dialog], [data-tree-row]")) v.focus();
     const loaded = lang.get(v.state);
     plain = Array.isArray(loaded) && !loaded.length && untrack(() => huge(f!.text));
     if (Array.isArray(loaded) && !loaded.length && !plain)
@@ -242,6 +244,11 @@
     });
   });
 
+  async function reloadAsked() {
+    const name = path.split("/").pop() ?? path;
+    if (!f?.dirty || (await confirm(t("Ungespeicherte Änderungen in „{name}“ verwerfen?", { name }), t("Verwerfen"), t("Neu laden?")))) await reload(repo, path);
+  }
+
   const showDiff = () =>
     diff(repo, path).then(
       (d) => (compare = d),
@@ -258,7 +265,7 @@
         <TriangleAlertIcon class="text-warning size-3.5 shrink-0" />
         <span class="text-warning min-w-48 flex-1">{f.conflict === "deleted" ? t("Datei wurde außerhalb gelöscht.") : t("Datei wurde außerhalb geändert.")}</span>
         <span class="ml-auto flex flex-wrap justify-end gap-1.5">
-          <Button size="xs" variant="outline" onclick={() => reload(repo, path)}>{t("Neu laden")}</Button>
+          <Button size="xs" variant="outline" onclick={reloadAsked}>{t("Neu laden")}</Button>
           <Button size="xs" variant="outline" onclick={() => keep(repo, path)}>{t("Meine behalten")}</Button>
           <Button size="xs" variant="outline" onclick={showDiff}>{t("Vergleichen")}</Button>
         </span>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Dialog } from "$lib/atelier-ui";
-  import { FILES_APP, SHIFT } from "$lib/editor.logic";
+  import { DEL, FILES_APP, SHIFT } from "$lib/editor.logic";
   import { t } from "$lib/i18n";
   import { keyLabels, keyPair, keyRange } from "$lib/keys.logic";
   import { keys as keymap } from "$lib/keys.svelte";
@@ -66,6 +66,7 @@
       {@render keys("Claude", [[mac ? "⌘ + C / ⌘ + V" : `${t("Strg")} + ${SHIFT} + C / ${t("Strg")} + V`, t("Im Terminal kopieren / einfügen")], [t("{mod} + Klick auf „Sitzung“", { mod }), t("Gleich eine neue Sitzung im selben Projekt")]])}
       {@render keys("Editor", [
         [key("editor.save"), t("Datei speichern")],
+        [key("editor.closeTab"), t("Datei-Tab schließen")],
         [key("editor.quickOpen"), t("Datei suchen und öffnen")],
         [key("editor.commands"), t("Befehlspalette")],
         [key("editor.search"), t("In Dateien suchen")],
@@ -73,6 +74,7 @@
         [key("editor.problems"), t("Probleme ein- und ausblenden")],
         [key("editor.gotoLine"), t("Zu Zeile springen")],
         [`${mac ? "⌃" : t("Strg")} + Tab / ${mac ? "⌃" : t("Strg")} + ${SHIFT} + Tab`, t("Zuletzt verwendete Dateien durchgehen, Loslassen öffnet")],
+        [`F2 / ${DEL}`, t("Im Dateibaum: umbenennen / löschen")],
         [t("Doppelklick auf Tab"), t("Vorschau-Tab (kursiv) behalten")],
         [t("Datei-Tab ziehen"), t("Umsortieren, an eine Kante ziehen teilt den Bereich")],
       ])}

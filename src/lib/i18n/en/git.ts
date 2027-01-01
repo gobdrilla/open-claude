@@ -119,6 +119,10 @@ export default {
   "offen – Seite wählen": "open – pick a side",
   "Speichern & als gelöst markieren": "Save & mark as resolved",
   // PipelinesPanel
+  "Pipeline abbrechen": "Cancel pipeline",
+  "Pipeline abbrechen?": "Cancel the pipeline?",
+  "Job abbrechen?": "Cancel the job?",
+  "Was gerade läuft, wird gestoppt, auch ein laufendes Deployment.": "Whatever is running will be stopped, including a deployment in progress.",
   "Erfolgreich": "Succeeded",
   "Fehlgeschlagen": "Failed",
   "Läuft": "Running",

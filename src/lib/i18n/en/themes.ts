@@ -112,6 +112,7 @@ export default {
   "Stopp {n}: {color}, {pos} %": "Stop {n}: {color}, {pos} %",
   "Stopp {n} entfernen": "Remove stop {n}",
   "Farbe von Stopp {n}": "Color of stop {n}",
+  "Theme „{name}“ löschen? Das lässt sich nicht rückgängig machen.": "Delete theme “{name}”? This cannot be undone.",
   "Klick auf die Leiste fügt einen Stopp hinzu; Pfeiltasten verschieben, Entf entfernt.": "Click the bar to add a stop; arrow keys move it, Delete removes it.",
   Deckkraft: "Opacity",
   Winkel: "Angle",

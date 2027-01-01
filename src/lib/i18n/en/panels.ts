@@ -372,6 +372,7 @@ export default {
   "Name, z. B. Shop (Frontend + API)": "Name, e.g. Shop (frontend + API)",
   "nicht gefunden (Haupt-Repo)": "not found (main repo)",
   "nicht gefunden": "not found",
+  "{email} aus der Liste entfernen?": "Remove {email} from the list?",
   "{name} (nicht gefunden)": "{name} (not found)",
   "{n} nicht gefunden": "{n} not found",
   "Gruppe „{name}“ ohne {missing} gestartet: Ordner nicht gefunden.": "Group “{name}” started without {missing}: folder not found.",

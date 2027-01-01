@@ -1,10 +1,9 @@
 <script lang="ts">
   // Ctrl+Tab / Ctrl+Shift+Tab (Ctrl on mac too, like VS Code): open files in most-recently-used order.
   // Capture phase on window, so CodeMirror (indentWithTab) and the file tree never see the key.
-  import { tick } from "svelte";
   import { Row, fileIcon } from "$lib/atelier-ui";
   import { filePanel, groupOf } from "$lib/dock";
-  import { editor, open } from "$lib/editor.svelte";
+  import { editor, focusCode, open } from "$lib/editor.svelte";
   import { step } from "$lib/mru.logic";
   import { t } from "$lib/i18n";
 
@@ -31,9 +30,7 @@
     cancel();
     // preview: switching to the preview tab must not make it permanent.
     await open(repo, path, undefined, undefined, true);
-    await tick();
-    // A tab already visible in another group is not remounted and would not take focus by itself.
-    document.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"] .cm-content`)?.focus();
+    await focusCode(path);
   }
 
   function down(e: KeyboardEvent) {

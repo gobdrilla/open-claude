@@ -14,8 +14,8 @@
   import SearchIcon from "@lucide/svelte/icons/search";
   import BlocksIcon from "@lucide/svelte/icons/blocks";
   import { tick, untrack } from "svelte";
-  import { FILES, PROBLEMS, SEARCH, activate, groupOf, panelPath, type PanelId } from "$lib/dock";
-  import { closeTab, editor, focus, permanent, resetLayout, save, setLayout, togglePanel, watch } from "$lib/editor.svelte";
+  import { FILES, PROBLEMS, SEARCH, activate, filePanel, groupOf, panelPath, type PanelId } from "$lib/dock";
+  import { focusCode, closeTab, editor, focus, permanent, resetLayout, save, setLayout, togglePanel, watch } from "$lib/editor.svelte";
   import Dock, { type TabInfo } from "./Dock.svelte";
   import FileTree from "./FileTree.svelte";
   import CodePane from "./CodePane.svelte";
@@ -91,6 +91,13 @@
     document.querySelector<HTMLInputElement>("[data-search]")?.select();
   }
 
+  /** Aktive Datei schliessen und im naechsten Tab weitertippen koennen; wer im Baum steht, bleibt dort. */
+  async function closeActive() {
+    if (s.active === null || !(await closeTab(repo, filePanel(s.active)))) return;
+    await tick();
+    if (s.active !== null && document.activeElement === document.body) await focusCode(s.active);
+  }
+
   function onKey(e: KeyboardEvent) {
     const cmd = keyCmd(e, "editor");
     // Kuerzel der Erweiterungen (und User-Regeln dafuer): nie, was CodeMirror schon genutzt hat, nie unter Dialog oder Menue.
@@ -112,6 +119,9 @@
       if (!e.defaultPrevented) togglePanel(repo, "problems");
     } else if (cmd === "editor.save") {
       if (!e.defaultPrevented) save(repo);
+    } else if (cmd === "editor.closeTab") {
+      // Gehalten: nicht einen Tab nach dem anderen.
+      if (!e.repeat) void closeActive();
     } else if (cmd === "editor.quickOpen") [quickInit, quick] = ["", true];
     // Nicht, wenn CodeMirror die Taste schon nutzt (Ctrl-T vertauscht auf dem Mac Zeichen).
     else if (cmd === "editor.projectSymbols" && !e.defaultPrevented) [quickInit, quick] = ["#", true];
