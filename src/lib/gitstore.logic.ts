@@ -9,3 +9,7 @@ export const droppedWith = (key: string, gone: string, projects: string[]) => {
   const inside = (p: string) => key === p || key.startsWith(p + "/");
   return inside(gone) && !projects.some((p) => p !== gone && inside(p));
 };
+
+/** Host of a remote URL, "" for a local path ("../x.git", "C:\x", "file://"): there is no forge account for those. */
+export const remoteHost = (url: string) =>
+  url.match(/^(?!file:)(?:(?:https?|ssh|git):\/\/(?:[^@/]+@)?|[^@/\\]+@|(?=[^/\\:]{2,}:))([^/:\\]+)/i)?.[1] ?? "";

@@ -51,6 +51,7 @@ export const en: Record<string, string> = {
   "1 Implementierung": "1 implementation",
   "Verwendungen zeigen": "Show usages",
   "Implementierungen zeigen": "Show implementations",
+  "1 Fundstelle": "1 result",
   "{n} Fundstellen": "{n} results",
   "Auswahl": "Choices",
   "Referenzen konnten nicht geladen werden": "Could not load the references",

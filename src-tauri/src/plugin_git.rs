@@ -442,6 +442,13 @@ pub(crate) fn scan_text(file: &str, text: &str, out: &mut Vec<Finding>) {
     }
 }
 
+/// Bild oder Schrift mit NUL-Byte: Binaerdaten, dort sind die Zeichen Zufall. Alles andere wird ganz gelesen, auch mit NUL,
+/// sonst liesse sich Code damit verstecken (`main` und importierte Module enden auf .js/.mjs).
+fn binary_asset(p: &Path, b: &[u8]) -> bool {
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "ico" | "bmp" | "woff" | "woff2" | "ttf" | "otf") && b.contains(&0)
+}
+
 /// Alle Dateien unter `root` (ohne .git), bei `only` nur diese (relativ, mit /). Ungueltiges UTF-8 wird mit Ersatzzeichen gelesen
 /// (sonst liesse sich der Scan mit einem einzigen ungueltigen Byte aushebeln); zu grosse Dateien zaehlen als nicht geprueft.
 fn scan_dir(root: &Path, only: Option<&HashSet<String>>) -> Scan {
@@ -464,7 +471,7 @@ fn scan_dir(root: &Path, only: Option<&HashSet<String>>) -> Scan {
                 }
                 if e.metadata().is_ok_and(|m| m.len() > MAX_SCAN) {
                     out.skipped += 1;
-                } else if let Ok(b) = std::fs::read(&p) {
+                } else if let Some(b) = std::fs::read(&p).ok().filter(|b| !binary_asset(&p, b)) {
                     scan_text(&rel, &String::from_utf8_lossy(&b), &mut out.found);
                 }
             }
@@ -473,6 +480,14 @@ fn scan_dir(root: &Path, only: Option<&HashSet<String>>) -> Scan {
     let mut out = Scan::default();
     walk(root, root, only, &mut out);
     out
+}
+
+fn skipped_text(n: usize) -> String {
+    if n == 1 {
+        tr!("1 Datei über 2 MB nicht geprüft", "1 file over 2 MB not checked")
+    } else {
+        tr!("{n} Dateien über 2 MB nicht geprüft", "{n} files over 2 MB not checked")
+    }
 }
 
 /// Befunde eines Ordners als Zeilen (Pruefen in plugin_dev.rs), maskiert.
@@ -484,8 +499,7 @@ pub(crate) fn unicode_findings(root: &Path) -> Vec<String> {
     };
     let mut out: Vec<String> = s.found.iter().map(line).collect();
     if s.skipped > 0 {
-        let n = s.skipped;
-        out.push(tr!("{n} Dateien über 2 MB nicht geprüft", "{n} files over 2 MB not checked"));
+        out.push(skipped_text(s.skipped));
     }
     out
 }
@@ -497,10 +511,17 @@ fn scan_report(s: &Scan) -> String {
         tr!("Unicode-Prüfung: keine unsichtbaren oder Richtungs-Zeichen gefunden", "Unicode check: no invisible or bidirectional characters found")
     } else {
         let n = f.len();
-        let mut o = tr!(
-            "⚠ WARNUNG Unicode: {n} Fundstellen mit unsichtbaren oder Richtungs-Zeichen (Code kann anders aussehen, als er ist):",
-            "⚠ WARNING Unicode: {n} findings of invisible or bidirectional characters (code can look different from what it is):"
-        );
+        let mut o = if n == 1 {
+            tr!(
+                "⚠ WARNUNG Unicode: 1 Fundstelle mit unsichtbaren oder Richtungs-Zeichen (Code kann anders aussehen, als er ist):",
+                "⚠ WARNING Unicode: 1 finding of invisible or bidirectional characters (code can look different from what it is):"
+            )
+        } else {
+            tr!(
+                "⚠ WARNUNG Unicode: {n} Fundstellen mit unsichtbaren oder Richtungs-Zeichen (Code kann anders aussehen, als er ist):",
+                "⚠ WARNING Unicode: {n} findings of invisible or bidirectional characters (code can look different from what it is):"
+            )
+        };
         for x in f.iter().take(5) {
             o += &format!("\n• {}:{} U+{:04X}", shown(&x.file, 80), x.line, x.ch as u32);
         }
@@ -511,7 +532,7 @@ fn scan_report(s: &Scan) -> String {
         o
     };
     if skipped > 0 {
-        out += &tr!("\n⚠ {skipped} Dateien über 2 MB nicht geprüft", "\n⚠ {skipped} files over 2 MB not checked");
+        out += &format!("\n⚠ {}", skipped_text(skipped));
     }
     out
 }
@@ -886,11 +907,15 @@ mod tests {
         std::fs::write(t.join("bin.dat"), [0xff, 0xfe, 0xe2]).unwrap();
         std::fs::write(t.join("kaputt.js"), b"\xff\xfe x\xe2\x80\xaey").unwrap();
         std::fs::write(t.join("gross.js"), vec![b'a'; (MAX_SCAN + 1) as usize]).unwrap();
+        // Nur Bild/Schrift mit NUL zaehlt als binaer.
+        std::fs::write(t.join("logo.png"), "\0\u{061C}").unwrap();
+        std::fs::write(t.join("nul.js"), "\0\u{202E}").unwrap();
+        std::fs::write(t.join("text.png"), "\u{200B}").unwrap();
         let all = scan_dir(&t, None);
         // Ungueltiges UTF-8 entzieht eine Datei nicht dem Scan; zu grosse zaehlen als ungeprueft.
         assert_eq!(all.skipped, 1);
         let all = all.found;
-        assert_eq!(all.iter().map(|f| f.file.as_str()).collect::<Vec<_>>(), ["alt.js", "kaputt.js", "sub/neu.js"]);
+        assert_eq!(all.iter().map(|f| f.file.as_str()).collect::<Vec<_>>(), ["alt.js", "kaputt.js", "nul.js", "sub/neu.js", "text.png"]);
         let only: HashSet<String> = ["sub/neu.js".to_string()].into();
         assert_eq!(scan_dir(&t, Some(&only)).found.len(), 1);
     }

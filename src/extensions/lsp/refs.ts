@@ -35,7 +35,7 @@ function panel(locs: Loc[], docs: Map<string, Text | undefined>, project: string
     const dom = document.createElement("div");
     dom.className = "cm-refs";
     const head = el(dom, "div", "cm-refs-head");
-    const title = t("{n} Fundstellen", { n: locs.length });
+    const title = locs.length === 1 ? t("1 Fundstelle") : t("{n} Fundstellen", { n: locs.length });
     el(head, "span", "", title);
     const x = el(head, "button", ctx.ui.classes.button({ variant: "ghost", size: "icon-sm" }), "×") as HTMLButtonElement;
     x.type = "button";

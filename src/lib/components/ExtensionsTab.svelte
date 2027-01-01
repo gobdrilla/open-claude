@@ -2,7 +2,7 @@
   import { Button, ConfirmDialog, Input, RefreshButton, SettingRow, SettingsSection, Switch } from "$lib/atelier-ui";
   import { invoke } from "@tauri-apps/api/core";
   import { linkerProblems, resolve, type Manifest } from "$lib/extensions.logic";
-  import { checkUpdates, exts, ignoreRecs, installGit, installPlugin, isOn, pendingRecs, removePlugin, rescan, setEnabled, updatePlugin, type Entry, type Rec } from "$lib/extensions.svelte";
+  import { checkUpdates, exts, ignoreRecs, installGit, installPlugin, isOn, isSet, pendingRecs, removePlugin, rescan, setEnabled, updatePlugin, type Entry, type Rec } from "$lib/extensions.svelte";
   import { plugins } from "$lib/plugins/host.svelte";
   import { dev, developFolder, refreshDev, stopDev } from "$lib/plugins/dev.svelte";
   import { checkFolder } from "$lib/plugins/check";
@@ -139,7 +139,7 @@
           {#if e.source === "plugin" && e.removable}
             <Button variant="outline" size="sm" onclick={() => (removing = e)}>{t("Entfernen")}</Button>
           {/if}
-          <Switch label={t("{name} einschalten", { name: label(e) })} on={isOn(e)} disabled={!!e.error || safeMode} onclick={() => setEnabled(e.manifest!.id, !isOn(e))} />
+          <Switch label={t("{name} einschalten", { name: label(e) })} on={isSet(e)} disabled={!!e.error || safeMode} onclick={() => setEnabled(e.manifest!.id, !isOn(e))} />
         </div>
       </SettingRow>
       {#if e.folder && exts.updates[e.folder] && exts.pins[e.folder]}

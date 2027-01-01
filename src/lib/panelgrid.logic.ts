@@ -75,7 +75,8 @@ export function place(tree: Node, width: number, height: number, stored: (key: s
     };
     const need = least(rest, n.axis);
     if (x && hasMain(rest)) shrink(fixed.filter((i) => !i.side), Math.max(need, 400));
-    shrink(fixed, need);
+    // Schmales Fenster: die Sidebar geht auf ihr Minimum, damit Liste und Diff daneben noch lesbar sind.
+    shrink(fixed, x && hasMain(rest) ? Math.max(need, 360) : need);
     // Reicht selbst das nicht (Mindestfenster): main behaelt wenigstens einen gleichen Anteil.
     const sum = fixed.reduce((a, i) => a + i.px, 0);
     const scale = Math.min(1, (total - Math.min(need, total / (fixed.length + 1))) / sum);

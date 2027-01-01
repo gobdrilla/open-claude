@@ -50,12 +50,12 @@
     onclose={() => reject(d)}
   >
     <HoldTheme />
-    <span class="ml-auto flex shrink-0 gap-1.5">
+    <span class="ml-auto flex min-w-0 flex-wrap justify-end gap-1.5">
       <Input
         bind:value={reason}
         placeholder={t("Grund (optional)")}
         density="sm"
-        class="w-48"
+        class="w-48 min-w-0 max-[600px]:w-24"
         onkeydown={(e) => e.key === "Enter" && reason.trim() && reject(d)}
       />
       <Button variant="outline" size="sm" onclick={() => reject(d)}>{t("Ablehnen")}</Button>

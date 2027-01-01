@@ -39,7 +39,7 @@
   {#if n.message}
     {@const button = n.command ? commandButton(n.plugin, n.command, repo) : undefined}
     <div class="flex flex-wrap items-center gap-1.5 px-2 py-1 text-meta" role="status">
-      <span class="text-muted-foreground min-w-0 flex-1 break-words">{n.message}</span>
+      <span class="text-muted-foreground min-w-48 flex-1 break-words">{n.message}</span>
       {#if button}<Button size="xs" variant="outline" onclick={button.run}>{button.name}</Button>{/if}
     </div>
   {/if}

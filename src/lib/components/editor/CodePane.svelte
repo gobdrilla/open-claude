@@ -257,7 +257,7 @@
       <div class="bg-warning/10 border-border/60 flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-1.5 text-ui">
         <TriangleAlertIcon class="text-warning size-3.5 shrink-0" />
         <span class="text-warning min-w-48 flex-1">{f.conflict === "deleted" ? t("Datei wurde außerhalb gelöscht.") : t("Datei wurde außerhalb geändert.")}</span>
-        <span class="ml-auto flex shrink-0 gap-1.5">
+        <span class="ml-auto flex flex-wrap justify-end gap-1.5">
           <Button size="xs" variant="outline" onclick={() => reload(repo, path)}>{t("Neu laden")}</Button>
           <Button size="xs" variant="outline" onclick={() => keep(repo, path)}>{t("Meine behalten")}</Button>
           <Button size="xs" variant="outline" onclick={showDiff}>{t("Vergleichen")}</Button>

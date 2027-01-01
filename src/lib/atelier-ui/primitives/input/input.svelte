@@ -27,8 +27,16 @@
 		// Off unless a field opts in: the OS-level check is enabled globally (lib.rs) and would mark names and paths.
 		spellcheck = false,
 		"data-slot": dataSlot = "input",
+		onkeydown,
 		...restProps
 	}: Props = $props();
+
+	// Handlers that close a dialog on Enter move focus to the opener; the same Enter would then click it.
+	// Inside a <form> the default stays: there it submits.
+	function keydown(e: KeyboardEvent & { currentTarget: EventTarget & HTMLInputElement }) {
+		if (e.key === "Enter" && !e.currentTarget.form) e.preventDefault();
+		onkeydown?.(e);
+	}
 </script>
 
 {#if type === "file"}
@@ -58,6 +66,7 @@
 		{type}
 		{spellcheck}
 		bind:value
+		onkeydown={keydown}
 		{...restProps}
 	/>
 {/if}

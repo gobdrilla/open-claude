@@ -105,7 +105,11 @@
     <Empty icon={SearchIcon} hint={s.q ? undefined : keyText("editor.search")}>{busy ? t("Suche …") : s.q ? t("Keine Treffer.") : t("Suchbegriff eingeben.")}</Empty>
   {:else}
     <div class="text-muted-foreground px-2 py-0.5 text-meta" role="status">
-      {t("{n} Treffer in {files} Dateien", { n: hits.length >= 2000 ? t("Über 2000") : hits.length, files: groups.length })}
+      {hits.length === 1
+        ? t("1 Treffer in 1 Datei")
+        : groups.length === 1
+          ? t("{n} Treffer in 1 Datei", { n: hits.length >= 2000 ? t("Über 2000") : hits.length })
+          : t("{n} Treffer in {files} Dateien", { n: hits.length >= 2000 ? t("Über 2000") : hits.length, files: groups.length })}
     </div>
     <ul class="min-h-0 flex-1 overflow-y-auto pb-1" aria-label={t("Suchergebnisse")}>
       {#each groups as [path, list] (path)}

@@ -230,7 +230,7 @@
     <span class="mr-1 min-w-0 flex-1 truncate font-mono text-meta" title={path}>{path}</span>
     <span
       class="shrink-0 font-mono text-meta whitespace-nowrap tabular-nums {open.length ? 'text-destructive' : 'text-primary'}"
-      title={total ? t("{done} von {total} Konflikten gelöst", { done: total - open.length, total }) : undefined}
+      title={total ? (total === 1 ? t("{done} von 1 Konflikt gelöst", { done: total - open.length }) : t("{done} von {total} Konflikten gelöst", { done: total - open.length, total })) : undefined}
     >
       {#if total}{total - open.length}/{total}{:else}{t("keine Konfliktmarker")}{/if}
     </span>

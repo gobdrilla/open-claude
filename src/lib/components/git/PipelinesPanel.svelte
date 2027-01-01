@@ -3,6 +3,7 @@
   import Notice from "$lib/components/Notice.svelte";
   import { IconButton, RefreshButton, Segmented, TextButton } from "$lib/atelier-ui";
   import { age } from "$lib/utils";
+  import { remoteHost } from "$lib/gitstore.logic";
   import { git, forge, type ForgeKind, type Job, type Run, type RunAction, type RunStatus } from "$lib/git";
   import CircleCheckIcon from "@lucide/svelte/icons/circle-check";
   import CircleXIcon from "@lucide/svelte/icons/circle-x";
@@ -54,9 +55,6 @@
 
   const filter = () => (onlyBranch && branch ? branch : "");
   const active = $derived(runs.some((r) => r.status === "queued" || r.status === "running"));
-
-  // "git@host:pfad", "ssh://git@host:22/pfad", "https://host/pfad" -> host
-  const hostOf = (url: string) => url.match(/^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)/i)?.[1] ?? url;
 
   function duration(s: number | null) {
     if (s == null) return "";
@@ -256,7 +254,7 @@
       <p class="text-muted-foreground px-2 py-4 text-center text-meta">{t("Kein Remote „origin“.")}</p>
     {:else if noAccount && originUrl}
       <p class="text-muted-foreground px-2 py-4 text-center text-meta">
-        {t("Kein GitHub-/GitLab-Konto für {host} – unter Git-Konten anmelden.", { host: hostOf(originUrl) })}
+        {remoteHost(originUrl) ? t("Kein GitHub-/GitLab-Konto für {host} – unter Git-Konten anmelden.", { host: remoteHost(originUrl) }) : t("Das Remote origin liegt nicht auf GitHub oder GitLab.")}
       </p>
     {:else}
       {#each runs as r (r.id)}

@@ -159,7 +159,8 @@ const translated = (m: Manifest): Manifest => ({
 const OFF_BY_DEFAULT = new Set(["extras"]);
 /** Built-ins default to on (Jira stays inert without a URL) unless listed above; user extensions are off until switched on. */
 // Abgesichert ist keine an; die gespeicherten Schalter bleiben.
-export const isOn = (e: Entry) => !safeMode && !!e.manifest && !e.error && (exts.enabled[e.manifest.id] ?? (e.source === "builtin" && !OFF_BY_DEFAULT.has(e.manifest.id)));
+export const isSet = (e: Entry) => !!e.manifest && !e.error && (exts.enabled[e.manifest.id] ?? (e.source === "builtin" && !OFF_BY_DEFAULT.has(e.manifest.id)));
+export const isOn = (e: Entry) => !safeMode && isSet(e);
 export const active = () => exts.list.filter(isOn).map((e) => e.manifest!);
 
 const save = () => store?.set("extensions", $state.snapshot({ enabled: exts.enabled, settings: exts.settings }));

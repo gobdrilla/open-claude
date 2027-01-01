@@ -13,7 +13,9 @@ test("Standard: Sidebar wie bisher, auch gedeckelt und im schmalen Fenster", () 
   assert.equal(wide.handles[0].key, "git.side");
   assert.equal(wide.handles[0].limit, 480);
   assert.equal(place(tree, 1200, 600, () => 480).cells[0].w, 300);
-  assert.equal(place(tree, 504, 400, none).cells[0].w, 240);
+  // Mindestfenster: die Sidebar geht auf 160, main bekommt den Rest. Ab 600 px bleibt sie bei 240.
+  assert.equal(place(tree, 504, 400, none).cells[0].w, 160);
+  assert.equal(place(tree, 884, 500, none).cells[0].w, 240);
 });
 
 test("Drei Spalten bei 900 px: nichts ragt hinaus, main bleibt breit genug", () => {

@@ -57,6 +57,8 @@
     return [dim(kids?.[2 * i]), dim(kids?.[2 * i + 2])];
   }
 
+  const barW = $state<Record<string, number>>({});
+
   function select(id: PanelId, group: string) {
     if (groupOf(layout, id)?.active !== id) onlayout(activate(layout, id));
     onfocus?.(id, group);
@@ -199,6 +201,7 @@
           data-ui="editor.tabs"
           data-bar={n.id}
           role="tablist"
+          bind:clientWidth={barW[n.id]}
           class="bg-chrome/50 border-border/60 @container flex h-8 shrink-0 items-center gap-0.5 overflow-x-auto overflow-y-hidden border-b px-1 select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           onwheel={(e) => {
             // Ohne Scrollbar: Mausrad scrollt die Tabs seitlich (Trackpad liefert deltaX selbst)
@@ -209,6 +212,10 @@
             {@const t = tab(id)}
             <div
               data-tab
+              {@attach (el) => {
+                // Aktiven Tab ins Bild holen, auch wenn die Leiste schmaler wird.
+                if (n.active === id && barW[n.id]) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+              }}
               role="tab"
               tabindex={n.active === id ? 0 : -1}
               aria-selected={n.active === id}

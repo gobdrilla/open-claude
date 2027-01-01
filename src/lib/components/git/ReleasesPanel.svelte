@@ -6,6 +6,7 @@
   import Markdown from "$lib/components/Markdown.svelte";
   import { untrack } from "svelte";
   import { age } from "$lib/utils";
+  import { remoteHost } from "$lib/gitstore.logic";
   import { git, forge, type ForgeKind, type Release, type ReleaseAsset, type ReleaseInput } from "$lib/git";
   import { invoke } from "@tauri-apps/api/core";
   import { FILES_APP } from "$lib/editor.logic";
@@ -37,7 +38,7 @@
   // gen verwirft Antworten, die ein neueres reload() ueberholt hat.
   let gen = 0;
 
-  const host = $derived(originUrl?.match(/^(?:[\w+]+:\/\/)?(?:[^@/]+@)?([^/:]+)/)?.[1] ?? "");
+  const host = $derived(remoteHost(originUrl ?? ""));
   const latestId = $derived(items.find((r) => !r.draft && !r.prerelease)?.id ?? null);
 
   async function reload(select: Release | null = selected) {
@@ -196,7 +197,7 @@
 
   {#if (!originUrl && !loading) || noAccount}
     <p class="text-muted-foreground flex items-center justify-center gap-2 px-2 py-4 text-meta">
-      {#if !originUrl}{t("Kein Remote origin.")}{:else}{t("Kein GitHub-/GitLab-Konto für {host} — unter Git-Konten anmelden.", { host })}{/if}
+      {#if !originUrl}{t("Kein Remote origin.")}{:else if !host}{t("Das Remote origin liegt nicht auf GitHub oder GitLab.")}{:else}{t("Kein GitHub-/GitLab-Konto für {host} – unter Git-Konten anmelden.", { host })}{/if}
       <RefreshButton {loading} onclick={() => reload()} />
     </p>
   {:else}

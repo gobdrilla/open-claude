@@ -430,7 +430,7 @@
           open={!!expanded.open}
           onclick={() => (expanded.open = !expanded.open)}
           title={t("Branches mit Commits, die noch nicht in {base} sind", { base }) +
-            (merges < open.length ? t(" · {n} Merges reichen, eingerückte kommen mit", { n: merges }) : "")}
+            (merges < open.length ? (merges === 1 ? t(" · 1 Merge reicht, eingerückte kommen mit") : t(" · {n} Merges reichen, eingerückte kommen mit", { n: merges })) : "")}
         >
           <span class="bg-muted-foreground/15 text-muted-foreground grid size-5 shrink-0 place-items-center rounded-md"><GitMergeIcon class="size-3" /></span>
           <!-- origin/ dropped and no mono font, so "Nicht in master" fits at 900 px; the tooltip has the full ref -->

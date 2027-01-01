@@ -78,6 +78,8 @@ export default {
   "Suche …": "Searching …",
   "Keine Treffer.": "No matches.",
   "Suchbegriff eingeben.": "Enter a search term.",
+  "1 Treffer in 1 Datei": "1 match in 1 file",
+  "{n} Treffer in 1 Datei": "{n} matches in 1 file",
   "{n} Treffer in {files} Dateien": "{n} matches in {files} files",
   "Über 2000": "Over 2000",
   Suchergebnisse: "Search results",
