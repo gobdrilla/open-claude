@@ -59,7 +59,7 @@
   <Dialog.Content bind:ref={content} class="flex h-[80vh] flex-col gap-3 sm:max-w-4xl" {onkeydown} onOpenAutoFocus={autoFocus}>
     <Dialog.Header>
       <div class="flex min-w-0 items-center gap-2 pr-8">
-        <Dialog.Title class="min-w-0 truncate">{title}</Dialog.Title>
+        <Dialog.Title class="min-w-0 truncate pr-0">{title}</Dialog.Title>
         {@render children?.()}
         {#if step}
           <span class="ml-auto flex shrink-0 gap-0.5">

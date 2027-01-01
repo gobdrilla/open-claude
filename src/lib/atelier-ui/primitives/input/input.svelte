@@ -32,9 +32,9 @@
 	}: Props = $props();
 
 	// Handlers that close a dialog on Enter move focus to the opener; the same Enter would then click it.
-	// Inside a <form> the default stays: there it submits.
+	// Inside a <form> the default stays: there it submits. In a Command too: it ignores an Enter that is already prevented.
 	function keydown(e: KeyboardEvent & { currentTarget: EventTarget & HTMLInputElement }) {
-		if (e.key === "Enter" && !e.currentTarget.form) e.preventDefault();
+		if (e.key === "Enter" && !e.currentTarget.form && dataSlot !== "command-input") e.preventDefault();
 		onkeydown?.(e);
 	}
 </script>

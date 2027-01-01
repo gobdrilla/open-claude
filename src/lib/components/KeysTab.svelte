@@ -166,7 +166,7 @@
       </ul>
     {/if}
     <ConfirmBar {asker} />
-    <div bind:this={actions} class="flex items-center gap-2">
+    <div bind:this={actions} class="flex flex-wrap items-center gap-2">
       {#if dirty}<span class="text-muted-foreground text-meta">{t("Nicht gespeichert")}</span>{/if}
       <span class="flex-1"></span>
       <Button variant="outline" size="sm" onclick={reload}>{t("Neu laden")}</Button>
