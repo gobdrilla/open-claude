@@ -15,6 +15,11 @@ export default {
   "Eigenes Theme-CSS ist aus. {key} schaltet es wieder ein.": "Custom theme CSS is off. {key} turns it back on.",
   "Eigenes Theme-CSS ist an.": "Custom theme CSS is on.",
   "Eigenes Theme-CSS aus / wieder ein": "Custom theme CSS off / back on",
+  // ThemeTab.svelte, themes.svelte.ts: import and export
+  "Das CSS ist größer als 64 KiB": "The CSS is larger than 64 KiB",
+  "Zeile {line}, Spalte {column}: {message}": "Line {line}, column {column}: {message}",
+  "Das CSS wurde nicht übernommen. {why}": "The CSS was not imported. {why}",
+  "Es enthält eigenes CSS.": "It contains its own CSS.",
   // labels.ts: code schemes and the color list
   "Wie Theme": "Like the theme",
   Klar: "Clear",

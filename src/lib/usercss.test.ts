@@ -67,5 +67,5 @@ test("theme css: no second path into a sheet", () => {
   assert.deepEqual(using(/adoptedStyleSheets|new CSSStyleSheet/), ["lib/themes.svelte.ts"]);
   assert.deepEqual(using(/theme_css_check/), ["lib/themes.svelte.ts", "lib/usercss.ts"]);
   // the raw text of a theme is read only to be checked and validated
-  assert.deepEqual(using(/(\bth|current\(\))\.css\b/), ["lib/themes.svelte.ts"]);
+  assert.deepEqual(using(/(\bth|current\(\))\.css\b/), ["lib/components/theme/ThemeTab.svelte", "lib/themes.svelte.ts"]);
 });

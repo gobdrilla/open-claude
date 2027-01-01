@@ -876,6 +876,7 @@ pub fn run() {
             ask::window_badge,
             ask::window_zoom,
             theme_css::theme_css_check,
+            theme_css::theme_css_import,
             deps::deps_missing,
             deps::deps_install,
             pty::pty_open,

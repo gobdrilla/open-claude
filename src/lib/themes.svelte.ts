@@ -162,8 +162,12 @@ export function deleteTheme(id: string) {
   apply();
 }
 
-/** Theme from pasted JSON; undefined if it is not one. Always gets a fresh id. */
-export function importTheme(text: string): Theme | undefined {
+let asking = false;
+
+/** Theme from pasted JSON, always with a fresh id; undefined if it is not one, null while another import still waits
+ *  for its answer. Its CSS may come from anyone: Rust checks it and asks in its own window before it is kept. */
+export async function importTheme(text: string): Promise<{ name: string; cssError?: CssError } | undefined | null> {
+  if (asking) return null;
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -173,11 +177,25 @@ export function importTheme(text: string): Theme | undefined {
   const th = parseTheme(raw);
   if (!th) return undefined;
   th.id = newId();
-  // Pasted CSS may come from anyone. Next step (9.5): ask in its own window before keeping it.
-  delete th.css;
+  const css = (raw as { css?: unknown }).css;
+  let cssError: CssError | undefined;
+  if (th.css) {
+    asking = true;
+    try {
+      if (!(await invoke<boolean>("theme_css_import", { name: th.name, css: th.css }))) delete th.css;
+    } catch (e) {
+      delete th.css;
+      cssError = typeof e === "string" ? { line: 0, column: 0, message: e } : (e as CssError);
+    } finally {
+      asking = false;
+    }
+  } else if (typeof css === "string" && css) {
+    // parseTheme drops only for size.
+    cssError = { line: 0, column: 0, message: t("Das CSS ist größer als 64 KiB") };
+  }
   themes.own.push(th);
   selectTheme(th.id);
-  return th;
+  return { name: th.name, cssError };
 }
 
 export function exportTheme(): string {

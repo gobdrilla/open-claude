@@ -849,9 +849,133 @@ pub fn theme_css_check(css: String) -> Result<String> {
     check(&css)
 }
 
+/// Was die Frage zeigt: genau das, was angewendet wuerde (ohne Kommentare), umbrochen, unsichtbare Zeichen als
+/// CSS-Escape. None: keine Regel, nichts zu fragen.
+fn readable(checked: &str) -> Option<String> {
+    let inner = checked.strip_prefix(HEAD)?.strip_suffix('}')?;
+    fn line(s: &mut String, depth: usize) {
+        s.truncate(s.trim_end().len());
+        s.push('\n');
+        s.extend(std::iter::repeat_n("  ", depth));
+    }
+    fn put(s: &mut String, c: char) {
+        if crate::plugin_proc::hidden(c) {
+            s.push_str(&format!("\\{:X} ", c as u32));
+        } else {
+            s.push(c);
+        }
+    }
+    let (mut s, mut depth, mut quoted) = (String::new(), 0, false);
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                s.push(c);
+                chars.next().into_iter().for_each(|c| put(&mut s, c));
+            }
+            '{' if !quoted => {
+                s.push_str(" {");
+                depth += 1;
+                line(&mut s, depth);
+            }
+            '}' if !quoted => {
+                depth = usize::saturating_sub(depth, 1);
+                line(&mut s, depth);
+                s.push('}');
+                line(&mut s, depth);
+            }
+            ';' if !quoted => {
+                s.push(c);
+                line(&mut s, depth);
+            }
+            ' ' if s.ends_with([' ', '\n']) && !quoted => {}
+            c => {
+                quoted ^= c == '"';
+                put(&mut s, c);
+            }
+        }
+    }
+    s.truncate(s.trim_end().len());
+    (!s.is_empty()).then_some(s)
+}
+
+/// Name aus fremder Hand: eine Zeile, unsichtbare Zeichen maskiert, kurz.
+fn foreign_name(name: &str) -> String {
+    let one_line = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    crate::plugin_proc::shown(&one_line, 40)
+}
+
+/// Import eines Themes mit CSS: erst pruefen, dann im eigenen Fenster fragen. true: CSS behalten.
+/// Fehler mit Zeile 0: die Frage konnte nicht gestellt werden.
+#[tauri::command]
+pub async fn theme_css_import(app: tauri::AppHandle, name: String, css: String) -> Result<bool> {
+    let Some(full) = readable(&check(&css)?) else {
+        return Ok(true);
+    };
+    let key = if cfg!(target_os = "macos") {
+        tr!("Cmd+Umschalt+F12", "Cmd+Shift+F12")
+    } else {
+        tr!("Strg+Umschalt+F12", "Ctrl+Shift+F12")
+    };
+    let name = foreign_name(&name);
+    let question = crate::ask::Question {
+        title: tr!("CSS des Themes übernehmen?", "Import the theme's CSS?"),
+        text: tr!(
+            "Dieses Theme bringt eigenes CSS mit. Es ändert das Aussehen der ganzen App und kann Bedienelemente verstecken. {key} schaltet es aus. Unten steht, was angewendet würde.\n\nName des Themes: {name}",
+            "This theme brings its own CSS. It changes the look of the whole app and can hide controls. {key} turns it off. Below is what would be applied.\n\nName of the theme: {name}"
+        ),
+        expanded: None,
+        full: Some(full),
+        yes: tr!("Mit CSS importieren", "Import with CSS"),
+        no: tr!("Ohne CSS", "Without CSS"),
+    };
+    crate::git::blocking(move || crate::ask::ask(&app, question))
+        .await
+        .map_err(|message| CssError {
+            line: 0,
+            column: 0,
+            message,
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frage_zeigt_das_angewendete_css_lesbar() {
+        let show = |css: &str| readable(&check(css).unwrap());
+        for blank in ["", "  \n\t ", "/* a { color: red } */"] {
+            assert_eq!(show(blank), None, "{blank:?}");
+        }
+        assert_eq!(
+            show("/* harmlos */ @media (min-width: 9px){ a , b{color:red;  margin:0} } [x=\"{;}\"]{}").unwrap(),
+            "@media (min-width: 9px) {\n  a , b {\n    color:red;\n    margin:0;\n  }\n}\n[x=\"{;}\"] {\n}"
+        );
+        let hidden =
+            show("[data-x=\"a\u{202e}b\\\"{\"] a\u{200b}{font-family:\"\u{3164}\"}").unwrap();
+        assert!(
+            !hidden
+                .chars()
+                .any(|c| c != '\n' && crate::plugin_proc::hidden(c)),
+            "{hidden:?}"
+        );
+        assert!(
+            hidden.contains("a\\202E b")
+                && hidden.contains("\\200B ")
+                && hidden.contains("\\3164 "),
+            "{hidden}"
+        );
+        // Das gezeigte ist selbst gueltiges CSS mit gleicher Wirkung.
+        assert_eq!(show(&hidden).unwrap(), hidden);
+    }
+
+    #[test]
+    fn fremder_name_faelscht_nichts() {
+        let n = foreign_name("a\r\n\nName:\u{3000}\u{3000}b\u{202e}\u{200b}");
+        assert_eq!(n, "a Name: b\\u{202e}\\u{200b}");
+        assert!(foreign_name(&"x".repeat(300)).chars().count() < 70);
+    }
 
     fn inner(out: &str) -> &str {
         out.strip_prefix(HEAD)

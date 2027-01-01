@@ -38,14 +38,27 @@
     importing = !importing;
     note = "";
   }
-  function doImport() {
-    const x = importTheme(pasted);
-    note = x ? t("„{name}“ importiert.", { name: x.name }) : t("Kein gültiges Theme (JSON mit \"version\": 1 oder 2).");
-    if (x) importing = false;
+  let waiting = $state(false);
+  async function doImport() {
+    // a double click reaches here twice before the button is disabled
+    if (waiting) return;
+    waiting = true;
+    const x = await importTheme(pasted);
+    waiting = false;
+    // null: the question of an earlier import is still open
+    if (x === null) return;
+    if (!x) return void (note = t("Kein gültiges Theme (JSON mit \"version\": 1 oder 2)."));
+    importing = false;
+    note = t("„{name}“ importiert.", { name: x.name });
+    const e = x.cssError;
+    if (e) {
+      const why = e.line ? t("Zeile {line}, Spalte {column}: {message}", { line: e.line, column: e.column, message: e.message }) : e.message;
+      note += " " + t("Das CSS wurde nicht übernommen. {why}", { why });
+    }
   }
   async function doExport() {
     await navigator.clipboard.writeText(exportTheme()).then(
-      () => (note = t("Theme als JSON in die Zwischenablage kopiert.")),
+      () => (note = t("Theme als JSON in die Zwischenablage kopiert.") + (th.css ? " " + t("Es enthält eigenes CSS.") : "")),
       () => (note = t("Zwischenablage nicht verfügbar.")),
     );
   }
@@ -96,12 +109,12 @@
       {#if !preset}
         <IconButton size="md" tone="danger" label={t("Theme {name} löschen", { name: th.name })} onclick={() => ((note = ""), deleteTheme(th.id))}><TrashIcon class="size-3.5" /></IconButton>
       {/if}
-      {#if note}<span class="text-muted-foreground text-meta" role="status">{note}</span>{/if}
+      {#if note}<span class="text-muted-foreground text-meta" role="status" {@attach (el) => el.scrollIntoView({ block: "nearest" })}>{note}</span>{/if}
     </div>
     {#if importing}
       <div class="flex flex-col gap-1.5 px-2 py-2">
         <Textarea bind:value={pasted} class="h-24 font-mono text-meta" placeholder={t("Theme-JSON hier einfügen")} aria-label={t("Theme-JSON")} />
-        <Button size="sm" class="self-end" disabled={!pasted.trim()} onclick={doImport}>{t("Übernehmen")}</Button>
+        <Button size="sm" class="self-end" disabled={!pasted.trim() || waiting} onclick={doImport}>{t("Übernehmen")}</Button>
       </div>
     {/if}
   </SettingsSection>
