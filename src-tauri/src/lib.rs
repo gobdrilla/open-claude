@@ -60,6 +60,8 @@ mod plugin_proc;
 mod plugin_dev;
 // Start ohne Erweiterungen und eigenes Theme.
 mod safemode;
+// Erlaubnisliste fuer CSS aus Themes.
+mod theme_css;
 // Plugins API v2: Werkzeuge fuer Claude (contributes.mcpTools), Freigabe je Werkzeug.
 mod plugin_mcp;
 // Plugins API v2: Installieren aus Git, SHA-Lockdatei, Update-Hinweis, Unicode-Scan, .atelier/plugins.json.
@@ -873,6 +875,7 @@ pub fn run() {
             ask::window_theme,
             ask::window_badge,
             ask::window_zoom,
+            theme_css::theme_css_check,
             deps::deps_missing,
             deps::deps_install,
             pty::pty_open,

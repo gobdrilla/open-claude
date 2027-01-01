@@ -4020,6 +4020,7 @@ name = "ocui"
 version = "1.5.17"
 dependencies = [
  "base64 0.23.1",
+ "cssparser",
  "ctrlc",
  "futures-util",
  "getrandom 0.3.4",
