@@ -8,16 +8,29 @@
   import { marked } from "marked";
   import DOMPurify from "dompurify";
   import { forge } from "$lib/git";
+  import { mdLink } from "$lib/mdlink";
 
   /** base: Seite, gegen die relative Links aufgeloest werden (z. B. Release-URL). size: Schriftgroesse (Tailwind).
-   *  root: Ordner, gegen den relative Bildpfade aufgeloest werden (Projekt der Sitzung). */
+   *  root: Ordner, gegen den relative Bildpfade aufgeloest werden (Projekt der Sitzung).
+   *  onLink: gesetzt = fremdes Dokument (ctx.ui.markdown): engere Bereinigung, nur http(s) oeffnet der Browser, relative
+   *  Links gehen an onLink. */
   let {
     text,
     base,
     root,
     onerror,
+    onLink,
     size = "text-meta",
-  }: { text: string; base?: string; root?: string; onerror?: (e: string) => void; size?: string } = $props();
+  }: { text: string; base?: string; root?: string; onerror?: (e: string) => void; onLink?: (href: string) => void; size?: string } = $props();
+
+  // Dokumente aus ctx.ui.markdown: nichts, was die App verdeckt (class/popover) oder nachahmt (id/data-*), keine
+  // Formulare, keine Bildkarten.
+  const STRICT = {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ["style", "form", "button", "textarea", "select", "map", "area", "dialog"],
+    FORBID_ATTR: ["class", "id", "name", "popover", "popovertarget", "accesskey", "autofocus", "usemap"],
+    ALLOW_DATA_ATTR: false,
+  };
 
   // Fremdes Markdown: ohne DOMPurify waere {@html} XSS mit Zugriff auf alle Tauri-Commands.
   const html = $derived(render(marked.parse(text, { gfm: true, breaks: true, async: false })));
@@ -25,8 +38,10 @@
   function render(raw: string): string {
     if (base) return DOMPurify.sanitize(raw);
     // RETURN_DOM: der Baum liegt in einem inerten Dokument (laedt nichts) und wird nur einmal serialisiert.
-    const body = DOMPurify.sanitize(raw, { RETURN_DOM: true }) as HTMLElement;
+    const body = DOMPurify.sanitize(raw, { ...(onLink && STRICT), RETURN_DOM: true }) as HTMLElement;
     offline(body);
+    // Nur die Haekchen der Aufgabenlisten bleiben.
+    if (onLink) for (const i of body.querySelectorAll("input:not([type=checkbox][disabled])")) i.remove();
     return body.innerHTML;
   }
 
@@ -90,6 +105,7 @@
   let el: HTMLDivElement;
   $effect(() => {
     void html;
+    void root;
     if (base) return;
     for (const img of el.querySelectorAll("img")) {
       // file:///C:/x -> C:/x, file:///Users/x -> /Users/x
@@ -119,18 +135,26 @@
     e.preventDefault();
     const href = a.getAttribute("href");
     if (!href || href.startsWith("#")) return;
+    const open = (url: string) => forge.openUrl(url).catch((err) => onerror?.(String(err)));
+    if (onLink) {
+      const link = mdLink(href);
+      if (link === "web") open(new URL(href).href);
+      else if (link === "relative") onLink(href);
+      return;
+    }
     let url: string;
     try {
       url = new URL(href, base).href;
     } catch {
       return;
     }
-    forge.openUrl(url).catch((err) => onerror?.(String(err)));
+    open(url);
   }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div bind:this={el} class="md {size} break-words select-text" onclick={click}>{@html html}</div>
+<!-- key: neues root laedt auch bei gleichem Text die Bilder neu. -->
+<div bind:this={el} class="md {size} break-words select-text" onclick={click} onauxclick={(e) => e.button === 1 && click(e)}>{#key root}{@html html}{/key}</div>
 
 <style>
   .md :global(:where(h1, h2, h3, h4, h5, h6)) {

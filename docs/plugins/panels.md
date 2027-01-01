@@ -52,6 +52,31 @@ und später neu ein. Darum:
 
 Die [Vorlage](template/main.js) macht genau das.
 
+## Markdown anzeigen
+
+Fremdes Markdown (z. B. eine README) zeigst du mit `ctx.ui.markdown`. Die App bereinigt es wie
+ihre eigene Anzeige; eigenes `marked` oder ein Sanitizer sind nicht nötig.
+
+```js
+export function activate(ctx) {
+  ctx.panels.register("preview", (el, { project }) => {
+    const view = ctx.ui.markdown(el, ctx.editor.active()?.text() ?? "# Hallo", {
+      root: project,
+      onLink: (href) => ctx.ui.notify(decodeURI(href)),
+    });
+    return () => view.dispose();
+  });
+}
+```
+
+- `view.update(text, root)` tauscht den Inhalt; ohne `root` bleibt der bisherige Ordner.
+- `root` ist der Ordner, gegen den relative Bildpfade gelten, meist der Ordner der Datei.
+  Bilder mit `../` oder absolutem Pfad zeigt die App auch außerhalb des Projekts.
+- Bilder aus dem Netz werden nicht geladen, sondern als Link angezeigt.
+- `http`/`https`-Links öffnen im System-Browser. Relative Links gehen an `onLink`, ohne
+  `onLink` tun sie nichts. Anker (`#…`) und andere Links tun nichts.
+- Abstände und Scrollen regelst du an `el`.
+
 ## Aussehen
 
 - Abstände setzt du selbst, das Panel hat keine.
@@ -64,4 +89,5 @@ Die [Vorlage](template/main.js) macht genau das.
   Alle Namen stehen als `DesignToken` in der
   [atelier-editor.d.ts](../../src/lib/plugins/atelier-editor.d.ts).
 - Fremden Text (Dateinamen, Dateiinhalte) nie mit `innerHTML` einsetzen, sondern mit
-  `textContent`. Sonst läuft darin versteckter Code mit allen Rechten der App.
+  `textContent`, Markdown mit `ctx.ui.markdown`. Sonst läuft darin versteckter Code mit allen
+  Rechten der App.

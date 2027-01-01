@@ -18,6 +18,7 @@ import { LANG, t } from "../i18n.ts";
 import { plugin as cmSlot } from "./cmhost.ts";
 import { docOf } from "./editorapi.ts";
 import { pick, prompt, track } from "./ui.svelte.ts";
+import { mountMarkdown } from "./markdown.svelte.ts";
 import { gitChanges, language, theme } from "../components/editor/cm.ts";
 import { folding } from "../components/editor/folds.ts";
 import { declaredLanguage } from "./declared.ts";
@@ -186,7 +187,7 @@ export function previewApi({ alive, project }: Common): PreviewApi {
   };
 }
 
-export function uiApi(pid: string, alive: () => void, notify: UiApi["notify"]): UiApi {
+export function uiApi(pid: string, alive: () => void, own: (undo: () => void) => Disposable, notify: UiApi["notify"]): UiApi {
   return {
     classes: {
       button: (o) => buttonVariants({ variant: o?.variant, size: o?.size }),
@@ -194,6 +195,27 @@ export function uiApi(pid: string, alive: () => void, notify: UiApi["notify"]): 
       paneBar,
     },
     locale: LANG,
+    markdown(el, text, opts) {
+      alive();
+      if (!(el instanceof Element)) throw new TypeError(t("markdown: el muss ein Element sein"));
+      const str = (v: unknown) => {
+        if (typeof v !== "string") throw new TypeError(t("markdown: text und root müssen Zeichenketten sein"));
+        return v;
+      };
+      const view = mountMarkdown(el, str(text), opts?.root === undefined ? undefined : str(opts.root), (href) => {
+        try {
+          opts?.onLink?.(href);
+        } catch (e) {
+          console.error(`[${pid}]`, e);
+        }
+      });
+      const d = own(view.destroy);
+      return {
+        // Nach dispose schreibt update nur noch in den Zustand einer ausgehaengten Anzeige.
+        update: (text, root) => view.update(str(text), root === undefined ? undefined : str(root)),
+        dispose: () => d.dispose(),
+      };
+    },
     notify: (m, kind) => (alive(), notify(m, kind)),
     confirm(message, o) {
       alive();

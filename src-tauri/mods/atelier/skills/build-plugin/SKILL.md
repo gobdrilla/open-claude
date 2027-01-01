@@ -13,7 +13,7 @@ It is already attached to this skill: the whole API (`atelier-editor.d.ts`, the 
 
 Use only what the d.ts declares. If the API lacks something, say so plainly. Never import app modules or packages, never call `invoke` or app internals, never bundle CodeMirror (use `ctx.cm`).
 
-There is no function for rendering foreign HTML or Markdown safely. Show foreign text with `textContent`. If the request needs rendered Markdown or HTML, say that the app has no function for it yet and offer the plain-text version.
+Show foreign Markdown with `ctx.ui.markdown` (the app sanitizes it); never bring your own renderer. There is no function for rendering foreign HTML safely: show it with `textContent`, say that the app has no function for it and offer the plain-text version.
 
 ## 2. Target folder
 

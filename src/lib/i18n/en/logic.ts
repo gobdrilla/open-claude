@@ -89,6 +89,8 @@ export default {
   "Werkzeug „{name}“ hat keinen Text geliefert": "Tool “{name}” did not return text",
   "Ergebnis von „{name}“ ist zu groß ({n} Zeichen)": "Result of “{name}” is too large ({n} characters)",
   "Die Erweiterung ist ausgeschaltet": "The extension is disabled",
+  "markdown: el muss ein Element sein": "markdown: el must be an element",
+  "markdown: text und root müssen Zeichenketten sein": "markdown: text and root must be strings",
   "Die Erweiterung {name} läuft im abgesicherten Modus nicht. Der Nutzer kann die App unter Einstellungen › Erweiterungen normal neu starten.":
     "The {name} extension does not run in safe mode. The user can restart the app normally under Settings › Extensions.",
   "Die Erweiterung {name} ist ausgeschaltet (Einstellungen › Erweiterungen).": "The {name} extension is off (Settings › Extensions).",

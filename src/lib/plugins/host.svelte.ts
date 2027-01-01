@@ -541,7 +541,7 @@ function makeCtx(r: Running, e: Entry): Context {
     },
     // Im localStorage je Plugin und Projekt (wie das Layout des Editors); ohne Rust.
     storage: { project: (opts) => kv(project(opts)) },
-    ui: uiApi(`${m.id}#${r.inst}`, alive, (message, kind = "info") => {
+    ui: uiApi(`${m.id}#${r.inst}`, alive, own, (message, kind = "info") => {
       plugins.notice = message;
       plugins.noticeKind = kind === "info" ? "note" : kind;
     }),

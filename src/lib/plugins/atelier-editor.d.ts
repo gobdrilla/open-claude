@@ -732,12 +732,30 @@ export interface UiApi {
   notify(message: string, kind?: "info" | "warning" | "error"): void;
   /** Sprache der Oberflaeche; gilt bis zum Neustart. */
   readonly locale: "de" | "en";
+  /**
+   * Zeigt fremdes Markdown sicher in `el` an (haengt an, ersetzt nichts). Skripte, Formulare, Frames, Stile, `class` und
+   * `id` fallen weg; Bilder aus dem Netz werden Links. Lokale Bilder (png, jpg, gif, webp) laedt die App, relative gegen
+   * `root` (absoluter Ordner). Achtung: absolute Pfade und `../` koennen auch Bilder ausserhalb des Projekts anzeigen.
+   * http(s)-Links oeffnen im System-Browser; nur relative Links rufen `onLink` (href wie im Dokument, URL-kodiert).
+   * Andere Links und Anker tun nichts. Beim Ausschalten der Erweiterung raeumt die App auf; beim Aushaengen eines Panels
+   * gehoert `dispose` in die Aufraeumfunktion.
+   * @example
+   * const view = ctx.ui.markdown(el, doc.text(), { root: folder, onLink: (href) => ctx.ui.notify(decodeURI(href)) });
+   * view.update("# Neu", folder);
+   * return () => view.dispose();
+   */
+  markdown(el: HTMLElement, text: string, opts?: { root?: string; onLink?(href: string): void }): MarkdownView;
   /** items: Liste unter der Frage, z. B. die betroffenen Dateien. */
   confirm(message: string, opts?: { title?: string; ok?: string; danger?: boolean; items?: { name: string; detail: string }[] }): Promise<boolean>;
   /** undefined bei Abbruch. */
   prompt(title: string, opts?: { value?: string; placeholder?: string }): Promise<string | undefined>;
   /** Auswahlliste mit Unscharf-Suche wie Quick Open; undefined bei Abbruch. */
   pick<T extends PickItem>(items: T[] | Promise<T[]>, opts?: { placeholder?: string }): Promise<T | undefined>;
+}
+
+export interface MarkdownView extends Disposable {
+  /** Neuer Text; ohne `root` bleibt der bisherige Ordner. Nach dispose ohne Wirkung. */
+  update(text: string, root?: string): void;
 }
 
 // --- cm --------------------------------------------------------------------------------------------------------------
