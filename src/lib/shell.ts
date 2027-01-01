@@ -76,6 +76,8 @@ export function installLinkLock() {
   window.open = (url) => (url && external(String(url)), null);
   // Bubble-Phase: Markdown.svelte u. a. erledigen ihre Links selbst (defaultPrevented).
   const onClick = (e: MouseEvent) => {
+    // auxclick kommt auch beim Rechtsklick: der oeffnet nichts.
+    if (e.button === 2) return;
     const a = (e.target as Element | null)?.closest?.("a[href]");
     if (!a || e.defaultPrevented) return;
     e.preventDefault();
