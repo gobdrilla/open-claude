@@ -3,6 +3,7 @@
   import type { Snippet } from "svelte";
   import * as Dialog from "./primitives/dialog/index.js";
   import { Button } from "./primitives/button/index.js";
+  import HoldTheme from "./HoldTheme.svelte";
 
   let {
     open,
@@ -36,6 +37,7 @@
 
 <Dialog.Root {open} onOpenChange={(o) => !o && oncancel()}>
   <Dialog.Content class={wide ? "sm:max-w-md" : "sm:max-w-sm"}>
+    <HoldTheme />
     <Dialog.Header>
       <Dialog.Title>{title}</Dialog.Title>
       <Dialog.Description>{message}</Dialog.Description>

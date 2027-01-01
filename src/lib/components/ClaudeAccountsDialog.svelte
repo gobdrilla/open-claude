@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Checkbox, Dialog, Input } from "$lib/atelier-ui";
+  import { Button, Checkbox, Dialog, HoldTheme, Input } from "$lib/atelier-ui";
   import { Channel, invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { forge } from "$lib/git";
@@ -199,6 +199,7 @@
           <li class="flex flex-col gap-2 px-3 py-2">
             <div class="flex min-h-9 items-center gap-2.5">
               {#if ask}
+                <HoldTheme />
                 <div class="min-w-0 flex-1 text-ui">
                   <div class="truncate font-medium" title={a.email}>{a.email || (a.id ? t("Nicht angemeldet") : t("Standard"))}</div>
                   <div class="text-muted-foreground">

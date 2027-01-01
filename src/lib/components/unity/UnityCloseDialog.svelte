@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Dialog, Switch } from "$lib/atelier-ui";
+  import { Button, Dialog, HoldTheme, Switch } from "$lib/atelier-ui";
   import { unity } from "$lib/unity";
   import { t } from "$lib/i18n";
 
@@ -35,6 +35,7 @@
 
 <Dialog.Root open={path !== null} onOpenChange={(o) => !o && !closing && dismiss()}>
   <Dialog.Content class="sm:max-w-sm">
+    <HoldTheme />
     <Dialog.Header>
       <Dialog.Title>{t("Unity-Editor schließen")}</Dialog.Title>
       <Dialog.Description>{t("Schließt ohne zu speichern. Ungesicherte Änderungen im Editor gehen verloren.")}</Dialog.Description>

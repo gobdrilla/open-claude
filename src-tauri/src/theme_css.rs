@@ -3,6 +3,7 @@
 //! dekodierten Tokens neu serialisiert wurde, nie Quelltext.
 
 use cssparser::{ParseError, Parser, ParserInput, ToCss, Token, TokenSerializationType};
+use std::collections::HashMap;
 
 const MAX_BYTES: usize = 64 * 1024;
 const MAX_RULES: u32 = 1000;
@@ -10,6 +11,13 @@ const MAX_BLOCKS: u32 = 8; // { }
 const MAX_PARENS: u32 = 8; // ( ) [ ] und Funktionen
 const MAX_NUMBER: f32 = 10_000.0;
 const MAX_HAS: u32 = 10;
+/// Alle Deklarationen mit var() zusammen, ausgeschrieben: ungebremst vervielfacht var() in var() die Arbeit je
+/// Element (Sekunden pro Bild).
+const MAX_EXPANDED: u64 = 32 * 1024;
+/// Angenommene Laenge einer Variable, die die App selbst setzt.
+const APP_VAR: u64 = 32;
+/// Eintraege einer Kommaliste (Hintergruende, Schatten), auch aus var(): jede Ebene malt der Browser je Element.
+const MAX_LAYERS: u64 = 32;
 
 const HEAD: &str = "@layer theme, base, components, utilities, user;@layer user{";
 
@@ -100,7 +108,13 @@ pub fn check(css: &str) -> Result<String> {
     nodes.pop();
 
     let mut out = String::from(HEAD);
-    Checker { rules: 0, has: 0 }.list(&nodes, Ctx::Top, &mut out)?;
+    let mut checker = Checker {
+        rules: 0,
+        has: 0,
+        decls: Vec::new(),
+    };
+    checker.list(&nodes, Ctx::Top, &mut out)?;
+    expansion(&checker.decls)?;
     out.push('}');
     Ok(out)
 }
@@ -574,9 +588,164 @@ fn write(nodes: &[Node], out: &mut String) {
     }
 }
 
+struct Decl {
+    /// Name, wenn die Deklaration eine Variable setzt.
+    var: Option<String>,
+    len: u64,
+    /// Kommas der Liste, Fallbacks mitgezaehlt.
+    commas: u64,
+    /// Jede var() im Wert, auch in Funktionen und Fallbacks.
+    refs: Vec<String>,
+    line: u32,
+    column: u32,
+}
+
 struct Checker {
     rules: u32,
     has: u32,
+    decls: Vec<Decl>,
+}
+
+fn refs(nodes: &[Node], out: &mut Vec<String>) {
+    for n in nodes {
+        if matches!(n.tok, Token::Function(ref f) if f.eq_ignore_ascii_case("var")) {
+            if let Some(Token::Ident(name)) = n.kids.iter().find(|k| !k.blank()).map(|k| &k.tok) {
+                out.push(name.to_string());
+            }
+        }
+        refs(&n.kids, out);
+    }
+}
+
+fn commas(nodes: &[Node]) -> u64 {
+    let mut all = 0;
+    for n in nodes {
+        match n.tok {
+            Token::Comma => all += 1,
+            // Das erste Komma trennt nur den Fallback ab.
+            Token::Function(ref f) if f.eq_ignore_ascii_case("var") => {
+                all += commas(&n.kids).saturating_sub(1)
+            }
+            _ => {}
+        }
+    }
+    all
+}
+
+/// Obergrenze fuer jede Kaskade: je Variable zaehlt ihre laengste Deklaration. Im Kreis: ueber der Grenze.
+fn expansion(decls: &[Decl]) -> Result {
+    /// (Bytes, Listeneintraege), ausgeschrieben.
+    type Size = (u64, u64);
+    const OVER: Size = (MAX_EXPANDED + 1, MAX_LAYERS + 1);
+    fn size<'a>(
+        name: &'a str,
+        by_var: &HashMap<&'a str, Vec<&'a Decl>>,
+        memo: &mut HashMap<&'a str, Size>,
+        depth: u32,
+    ) -> Size {
+        if let Some(&n) = memo.get(name) {
+            return n;
+        }
+        // Lange Ketten gelten wie Kreise als zu gross, damit die Rekursion nicht den Stack sprengt.
+        if depth > 32 {
+            return OVER;
+        }
+        memo.insert(name, OVER);
+        let mut max = (APP_VAR, 1);
+        for d in by_var.get(name).into_iter().flatten() {
+            let s = expanded(d, by_var, memo, depth + 1);
+            max = (max.0.max(s.0), max.1.max(s.1));
+        }
+        memo.insert(name, max);
+        max
+    }
+    fn expanded<'a>(
+        d: &'a Decl,
+        by_var: &HashMap<&'a str, Vec<&'a Decl>>,
+        memo: &mut HashMap<&'a str, Size>,
+        depth: u32,
+    ) -> Size {
+        d.refs.iter().fold((d.len, d.commas + 1), |sum, r| {
+            let s = size(r, by_var, memo, depth);
+            (sum.0.saturating_add(s.0), sum.1.saturating_add(s.1 - 1))
+        })
+    }
+    let mut by_var: HashMap<&str, Vec<&Decl>> = HashMap::new();
+    for d in decls {
+        if let Some(name) = &d.var {
+            by_var.entry(name).or_default().push(d);
+        }
+    }
+    let mut memo = HashMap::new();
+    let mut total = 0u64;
+    for d in decls {
+        let (bytes, layers) = expanded(d, &by_var, &mut memo, 0);
+        if !d.refs.is_empty() {
+            total = total.saturating_add(bytes);
+        }
+        let message = if total > MAX_EXPANDED {
+            tr!(
+                "`var()` vervielfacht sich hier zu stark (mehr als 32 KiB ausgeschrieben oder im Kreis)",
+                "`var()` multiplies too much here (more than 32 KiB written out, or circular)"
+            )
+        } else if layers > MAX_LAYERS {
+            tr!(
+                "Mehr als 32 Einträge in einer Kommaliste",
+                "More than 32 entries in one comma list"
+            )
+        } else {
+            continue;
+        };
+        return Err(CssError {
+            line: d.line,
+            column: d.column,
+            message,
+        });
+    }
+    Ok(())
+}
+
+/// Ein versetzter Textschatten zeichnet die Beschriftung ueber die daneben: Versatz nur als Verzierung.
+fn text_shadow(val: &[Node]) -> Result {
+    for shadow in val.split(|n| n.tok == Token::Comma) {
+        let (mut lengths, mut early_var) = (0, None);
+        for n in shadow {
+            let (v, unit) = match n.tok {
+                Token::Number { value, .. } => (value, ""),
+                Token::Dimension {
+                    value, ref unit, ..
+                } => (value, &**unit),
+                Token::Function(ref f) if f.eq_ignore_ascii_case("var") => {
+                    if lengths < 2 {
+                        early_var.get_or_insert(n);
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            lengths += 1;
+            let max = if unit.ends_with("em") || unit.ends_with("EM") {
+                0.25
+            } else {
+                4.0
+            };
+            if lengths <= 2 && v.abs() > max {
+                let x = n.show();
+                return Err(n.err(tr!(
+                    "Textschatten: `{x}` versetzt zu weit (höchstens 4px)",
+                    "Text shadow: `{x}` is offset too far (4px at most)"
+                )));
+            }
+        }
+        // Steht var() vor dem Versatz, kann es ihn selbst liefern, ausser alle drei Laengen stehen schon da.
+        if let Some(n) = early_var.filter(|_| lengths < 3) {
+            return Err(n.err(tr!(
+                "Textschatten: Versatz und Weichzeichnung als Zahlen schreiben, `var()` nur für die Farbe",
+                "Text shadow: write offsets and blur as numbers, `var()` only for the color"
+            )));
+        }
+    }
+    Ok(())
 }
 
 impl Checker {
@@ -601,7 +770,7 @@ impl Checker {
                     {
                         return Err(first.no());
                     }
-                    declaration(head, out)?;
+                    self.decls.push(declaration(head, out)?);
                 }
             }
         }
@@ -773,7 +942,7 @@ impl Checker {
     }
 }
 
-fn declaration(nodes: &[Node], out: &mut String) -> Result {
+fn declaration(nodes: &[Node], out: &mut String) -> Result<Decl> {
     let first = &nodes[0];
     let Token::Ident(ref name) = first.tok else {
         return Err(first.no());
@@ -833,7 +1002,11 @@ fn declaration(nodes: &[Node], out: &mut String) -> Result {
     } else {
         value(val, kind, false)?;
     }
+    if name == "text-shadow" {
+        text_shadow(val)?;
+    }
 
+    let start = out.len();
     let _ = cssparser::serialize_identifier(&name, out);
     out.push(':');
     write(val, out);
@@ -841,7 +1014,19 @@ fn declaration(nodes: &[Node], out: &mut String) -> Result {
         out.push_str("!important");
     }
     out.push(';');
-    Ok(())
+    let mut decl = Decl {
+        var: None,
+        len: (out.len() - start) as u64,
+        commas: commas(val),
+        refs: Vec::new(),
+        line: first.line,
+        column: first.column,
+    };
+    refs(val, &mut decl.refs);
+    if name.starts_with("--") {
+        decl.var = Some(name);
+    }
+    Ok(decl)
 }
 
 #[tauri::command]
@@ -1299,6 +1484,94 @@ mod tests {
                 "{decl}:{bad}"
             );
         }
+    }
+
+    #[test]
+    fn textschatten_nur_verzierung() {
+        for good in [
+            "0 0 8px red",
+            "4px -4px 64px var(--primary)",
+            "0 1px var(--theme-a)",
+            "var(--ring) 0 0 8px",
+            "1px 1px 2px black, 0 0 .25em var(--primary)",
+            "color-mix(in srgb, var(--primary) 50%, red) 0 0 4px",
+            "none",
+        ] {
+            ok(&format!("a{{text-shadow:{good}}}"));
+        }
+        for bad in [
+            "-64px 0 red",
+            "0 4.5px red",
+            "1em 0 red",
+            "0 0 red, 5px 0 red",
+            "var(--theme-a)",
+            "var(--theme-a) 0 0",
+            "0 var(--theme-a) 0",
+            "red var(--theme-a, -64px 0)",
+        ] {
+            assert!(check(&format!("a{{text-shadow:{bad}}}")).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn var_vervielfacht_sich_begrenzt() {
+        // Abgeleitete Farben, wie ein Theme sie baut.
+        ok(":root{--theme-base:oklch(0.6 0.2 250);--theme-soft:color-mix(in oklch,var(--theme-base) 40%,var(--background));\
+            --theme-line:color-mix(in oklch,var(--theme-soft) 60%,var(--foreground));--primary:var(--theme-base);\
+            --border:var(--theme-line)}a{background:linear-gradient(var(--theme-soft),var(--theme-line));color:var(--primary)}");
+        // 3 Verbraucher einer 10-KB-Variable passen, 4 nicht.
+        let big = format!(":root{{--theme-a:{}}}", "red ".repeat(2500));
+        let uses = |n: usize| format!("{big}{}", "a{color:var(--theme-a)}\n".repeat(n));
+        ok(&uses(3));
+        let e = check(&uses(4)).unwrap_err();
+        assert_eq!((e.line, e.column), (4, 3), "{}", e.message);
+        // Eine App-Variable hundertfach, wie ein ganzes Theme.
+        ok(&"a{color:var(--primary)}".repeat(500));
+        // Doppelt je Stufe, Kreis, Fallback, lange Kette.
+        let double = |n: usize| {
+            (0..n)
+                .map(|i| {
+                    format!(
+                        "*{{--theme-{i}:var(--theme-{j}) var(--theme-{j})}}",
+                        j = i + 1
+                    )
+                })
+                .collect::<String>()
+        };
+        ok(&double(5));
+        assert!(check(&double(11)).is_err());
+        let fallback =
+            |n: usize| format!("a{{color:var(--theme-x,{})}}", "var(--theme-y) ".repeat(n));
+        ok(&fallback(600));
+        assert!(check(&fallback(800)).is_err());
+        for css in [
+            "a{--theme-a:var(--theme-a)}",
+            "a{--theme-a:var(--theme-b)}b{--theme-b:var(--theme-a)}",
+        ] {
+            assert!(check(css).is_err(), "{css}");
+        }
+        let chain: String = (0..2000)
+            .map(|i| format!("--theme-{i}:var(--theme-{});", i + 1))
+            .collect();
+        assert!(check(&format!("a{{{chain}}}")).is_err());
+    }
+
+    #[test]
+    fn kommalisten_begrenzt() {
+        let list = |n: usize| vec!["0 0 red"; n].join(",");
+        ok(&format!("a{{box-shadow:{}}}", list(32)));
+        assert!(check(&format!("a{{box-shadow:{}}}", list(33))).is_err());
+        // Auch ueber var() und Fallback.
+        let via = |n: usize| {
+            format!(
+                ":root{{--theme-a:{}}}a{{box-shadow:{}}}",
+                list(8),
+                vec!["var(--theme-a)"; n].join(",")
+            )
+        };
+        ok(&via(4));
+        assert!(check(&via(5)).is_err());
+        assert!(check(&format!("a{{box-shadow:var(--theme-x,{})}}", list(33))).is_err());
     }
 
     #[test]

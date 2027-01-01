@@ -27,7 +27,15 @@ function write(key: string, v: string) {
 function ownThemes(): Theme[] {
   try {
     const v: unknown = JSON.parse(read(OWN) ?? "[]");
-    return Array.isArray(v) ? v.map(parseTheme).filter((x) => x !== undefined) : [];
+    if (!Array.isArray(v)) return [];
+    // A taken or built-in id (edited storage) gets a new one: the theme stays, the list keys stay unique.
+    const seen = new Set<string>();
+    return v.map(parseTheme).filter((x) => x !== undefined).map((th) => {
+      let id = th.id;
+      for (let n = 2; seen.has(id) || isPreset(id); n++) id = `${th.id.slice(0, 60)}-${n}`;
+      seen.add((th.id = id));
+      return th;
+    });
   } catch {
     return [];
   }
@@ -51,12 +59,13 @@ let later: ReturnType<typeof setTimeout> | undefined;
 const CSS_OFF = "themeCssOff";
 /** The theme's own CSS: switched off by the user (all themes), and what the checker says about the current text. */
 export const userCss = $state<{ off: boolean; error: CssError | null }>({ off: read(CSS_OFF) === "1", error: null });
-/** An approval question is on screen: a theme must not hide or cut off what is being approved. */
-let held = false;
+/** Questions on screen in which a click approves, destroys or grants something: a theme must not move, hide or
+ *  relabel anything there, which no property list can rule out. */
+let held = 0;
 // Safe mode: no sheet, the css is not even checked.
 const sheet = safeMode ? undefined : new CSSStyleSheet();
 const syncSheet = () => {
-  if (sheet) sheet.disabled = userCss.off || held;
+  if (sheet) sheet.disabled = userCss.off || held > 0;
 };
 if (sheet) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 syncSheet();
@@ -64,9 +73,17 @@ syncSheet();
 const lang = sheet && invoke("set_lang", { lang: LANG }).catch(() => {});
 const fill = sheet && cssFiller(sheet, (css) => lang!.then(() => invoke<string>("theme_css_check", { css })), (e) => (userCss.error = e));
 
-export function holdThemeCss(on: boolean) {
-  held = on;
+/** Theme css off until the returned release is called (once counts). Components use HoldTheme.svelte. */
+export function holdThemeCss(): () => void {
+  held++;
   syncSheet();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    held--;
+    syncSheet();
+  };
 }
 
 /** The way out (Ctrl+Shift+F12). false in safe mode, where there is nothing to switch. */
@@ -137,12 +154,17 @@ export function editTheme(fn: (th: Theme) => void, burst: "" | "css" = "") {
   apply();
 }
 
+/** CSS text over the limit per theme: never saved, but not thrown away while the app runs (CssTab). */
+export const cssDrafts = $state<Record<string, string>>({});
+
 /** Back to the state before the last burst of edits (also switches back to that theme). */
 export function undoTheme() {
+  delete cssDrafts[themes.active];
   const prev = history.pop();
   if (!prev) return;
   const i = themes.own.findIndex((x) => x.id === prev.id);
   if (i < 0) return;
+  delete cssDrafts[prev.id];
   themes.own[i] = prev;
   themes.active = prev.id;
   lastEdit = 0;

@@ -105,7 +105,7 @@
 
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
-  import { Button, Dialog, IconButton, Input, Segmented, Select, SettingRow, SettingsSection, Switch, Textarea } from "$lib/atelier-ui";
+  import { Button, Dialog, HoldTheme, IconButton, Input, Segmented, Select, SettingRow, SettingsSection, Switch, Textarea } from "$lib/atelier-ui";
   const MODES = [
     [t("Manuell"), "default", t("Fragt vor Änderungen und Befehlen")],
     [t("Edits annehmen"), "acceptEdits", t("Dateiänderungen ohne Rückfrage")],
@@ -312,6 +312,7 @@
 
     <div class="flex items-center justify-end gap-2">
       {#if asking}
+        <HoldTheme />
         <span class="text-ui mr-auto">{t("Ungespeicherte Änderungen gehen verloren.")}</span>
         <Button variant="ghost" size="sm" onclick={() => (asking = null)}>{t("Zurück")}</Button>
         <Button variant="destructive" size="sm" onclick={discardNow}>{t("Verwerfen")}</Button>

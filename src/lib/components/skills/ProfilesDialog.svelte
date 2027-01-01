@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { Button, Dialog, Input, Row, Segmented, Select } from "$lib/atelier-ui";
+  import { Button, Dialog, HoldTheme, Input, Row, Segmented, Select } from "$lib/atelier-ui";
   import Notice from "$lib/components/Notice.svelte";
   import { fuzzy } from "$lib/fuzzy";
   import { skills, renameProfile, fromProject, adjust, emptyProject, type SkillStore, type SkillsInfo } from "$lib/skills";
@@ -170,6 +170,7 @@
               />
               <span class="flex-1"></span>
               <Input bind:value={query} placeholder={t("Skill suchen")} density="sm" class="w-40" />
+              {#if askDel}<HoldTheme />{/if}
               <Button
                 variant={askDel ? "destructive" : "ghost-danger"}
                 size="sm"

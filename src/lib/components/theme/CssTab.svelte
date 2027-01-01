@@ -1,8 +1,3 @@
-<script lang="ts" module>
-  // Text ueber dem Limit je Theme: nie gespeichert, aber nicht verworfen, solange die App laeuft.
-  const drafts = $state<Record<string, string>>({});
-</script>
-
 <script lang="ts">
   import { untrack } from "svelte";
   import { Row, SectionToggle, Switch, Textarea } from "$lib/atelier-ui";
@@ -11,7 +6,7 @@
   import { MOD, SHIFT } from "$lib/editor.logic";
   import { safeMode } from "$lib/safemode";
   import { MAX_CSS_BYTES } from "$lib/themes";
-  import { current, editTheme, toggleThemeCss, userCss } from "$lib/themes.svelte";
+  import { cssDrafts as drafts, current, editTheme, toggleThemeCss, userCss } from "$lib/themes.svelte";
   import { ruleSpot } from "$lib/usercss";
 
   // Eigenes CSS des aktiven Themes. Geprueft und angewendet wird in themes.svelte.ts.
@@ -115,6 +110,9 @@
       <li>{t("Nur Aussehen: Farben, Schrift, Rahmen, Schatten, Ecken, Übergänge.")}</li>
       <li>{t("Größen und Abstände bis 64px.")}</li>
       <li>{t("Nicht erlaubt: verschieben, überdecken, url().")}</li>
+      <li>{t("Textschatten höchstens 4px versetzt.")}</li>
+      <li>{t("Listen wie Verläufe oder Schatten bis 32 Einträge.")}</li>
+      <li>{t("Fragen, die etwas freigeben oder löschen, erscheinen ohne dein CSS.")}</li>
       <li>{t("Eigene Variablen heißen --theme-…, eigene Animationen theme-…")}</li>
       <li>{t("Code-Fläche, Terminal-Rahmen und einige Bausteine brauchen !important.")}</li>
       <li>{t("Ausweg, wenn etwas unbrauchbar wird: {key}.", { key })}</li>

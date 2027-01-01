@@ -44,7 +44,7 @@
     const shown = res.shownCommand;
     if (shown?.sha256) {
       const cmd = JSON.stringify(shown.command ?? shown);
-      if (!(await confirm(t("Der Marketplace will dieses Kommando ausführen:\n{cmd}", { cmd }), t("Zulassen"), undefined, { unstyled: true }))) return null;
+      if (!(await confirm(t("Der Marketplace will dieses Kommando ausführen:\n{cmd}", { cmd }), t("Zulassen")))) return null;
       res = await skills.pluginRun(cwd, action, target, scope, shown.sha256);
     }
     if (res.outcome !== "ok") throw res.message ?? JSON.stringify(res);

@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import { Button, Dialog, Switch } from "$lib/atelier-ui";
+  import { Button, Dialog, HoldTheme, Switch } from "$lib/atelier-ui";
   import { invoke } from "@tauri-apps/api/core";
   import { shares } from "$lib/share.svelte";
   import CopyIcon from "@lucide/svelte/icons/copy";
@@ -60,6 +60,7 @@
 
 <Dialog.Root bind:open onOpenChange={(o) => !o && close()}>
   <Dialog.Content class="sm:max-w-md">
+    <HoldTheme />
     <Dialog.Header>
       <Dialog.Title>{t("Sitzung teilen")}</Dialog.Title>
       <Dialog.Description>

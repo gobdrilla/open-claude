@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
   import { untrack } from "svelte";
-  import { Button, Dialog, IconButton, Select, TextButton, Textarea } from "$lib/atelier-ui";
+  import { Button, Dialog, HoldTheme, IconButton, Select, TextButton, Textarea } from "$lib/atelier-ui";
   import { git, type Commit } from "$lib/git";
   import { moveRow, rebaseProblem, rebaseSteps, type RebaseOp, type RebaseRow, type RebaseStep } from "$lib/rebase.logic";
   import ArrowUpIcon from "@lucide/svelte/icons/arrow-up";
@@ -73,6 +73,7 @@
 
 <Dialog.Root open={from !== null} onOpenChange={(o) => !o && onclose()}>
   <Dialog.Content class="flex max-h-[85vh] flex-col sm:max-w-2xl">
+    <HoldTheme />
     <Dialog.Header>
       <Dialog.Title>{t("Interaktiver Rebase")}</Dialog.Title>
       <Dialog.Description>

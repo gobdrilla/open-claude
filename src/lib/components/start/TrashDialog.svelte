@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { Button, Dialog } from "$lib/atelier-ui";
+  import { Button, Dialog, HoldTheme } from "$lib/atelier-ui";
   import { drop } from "$lib/editor.svelte";
   import { git } from "$lib/git";
   import { dropGit } from "$lib/gitstore.svelte";
@@ -68,6 +68,7 @@
 
 <Dialog.Root open={doomed !== null} onOpenChange={(o) => !o && !trashing && (doomed = null)}>
   <Dialog.Content class="sm:max-w-md">
+    <HoldTheme />
     <Dialog.Header>
       <Dialog.Title>{t("„{name}“ vom Gerät löschen?", { name: doomed ? split(doomed.repo.rel)[1] : "" })}</Dialog.Title>
       <Dialog.Description>

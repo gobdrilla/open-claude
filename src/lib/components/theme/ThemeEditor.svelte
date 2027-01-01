@@ -7,7 +7,7 @@
   import { t } from "$lib/i18n";
   import { MOD } from "$lib/editor.logic";
   import { css, hex } from "$lib/color";
-  import { CODE_FONTS, DEFAULTS, TOKENS, UI_FONTS, derive, isPreset, type ColorId } from "$lib/themes";
+  import { DEFAULTS, builtinStyle, derive, isPreset, type ColorId } from "$lib/themes";
   import { canUndo, current, themeEditor, undoTheme } from "$lib/themes.svelte";
   import { COLOR_LABEL } from "./labels";
   import ThemeColors from "./ThemeColors.svelte";
@@ -19,10 +19,7 @@
   // it stays usable whatever the theme does (there is no contrast guard).
 
   const th = $derived(current());
-  // Built-in fonts too: a symbol font must not make the way back unreadable.
-  const builtin = $derived(
-    [...TOKENS.map((k) => `--${k}:${css((theme.dark ? DEFAULTS.dark : DEFAULTS.light)[k])}`), `--font-sans:${UI_FONTS}`, `--font-mono:${CODE_FONTS}`, "font-family:var(--font-sans)"].join(";"),
-  );
+  const builtin = $derived(builtinStyle(theme.dark));
   let tab = $state<"colors" | "type" | "css">("colors");
   let cssTab = $state<CssTab>();
 

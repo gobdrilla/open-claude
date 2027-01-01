@@ -37,5 +37,5 @@ export const HOOKS: { name: string; desc: string }[] = [
   { name: "git.unity", desc: t("Unity-Panel") },
   { name: "git.merge", desc: t("Konfliktauflösung (Merge-Editor)") },
   { name: "notice", desc: t("Hinweise") },
-  { name: "dialog", desc: t("Dialoge (nicht die Freigabefragen im eigenen Fenster)") },
+  { name: "dialog", desc: t("Dialoge (Fragen, die freigeben oder löschen, erscheinen ohne eigenes CSS)") },
 ];

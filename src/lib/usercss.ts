@@ -2,18 +2,32 @@
 // (Command theme_css_check, src-tauri/src/theme_css.rs).
 export type CssError = { line: number; column: number; message: string };
 
-/** Stelle fuer eine neue Regel: die Schreibmarke, in einem offenen Block erst hinter ihm (sonst waere sie verschachtelt). */
+/** Stelle fuer eine neue Regel: die Schreibmarke, in einer Regel oder ihrem Selektor erst dahinter (sonst waere sie
+ *  verschachtelt oder zerschnitte ihn). Klammern in Strings und Kommentaren zaehlen nicht. */
 export function ruleSpot(css: string, at: number): number {
   let depth = 0;
-  // Klammern in Strings und Kommentaren zaehlen nicht.
-  for (const m of css.matchAll(/\/\*[^]*?(?:\*\/|$)|"(?:\\[^]|[^"\\\n])*"?|'(?:\\[^]|[^'\\\n])*'?|[{}]/g)) {
-    if (m.index >= at && !depth) break;
-    if (m[0] === "{") depth++;
-    else if (m[0] === "}" && depth && !--depth && m.index >= at) return m.index + 1;
-    // Mitten im Kommentar oder String: dahinter.
-    if (!depth && m.index < at && m.index + m[0].length > at) return m.index + m[0].length;
+  let start = -1; // of the top-level rule being read
+  for (const m of css.matchAll(/\/\*[^]*?(?:\*\/|$)|"(?:\\[^]|[^"\\\n])*"?|'(?:\\[^]|[^'\\\n])*'?|[{};]|(?:[^{};"'/\s]|\/(?!\*))+/g)) {
+    const tok = m[0];
+    const end = m.index + tok.length;
+    if (tok.startsWith("/*")) {
+      if (start >= 0 || m.index >= at) continue;
+      if (tok.length < 4 || !tok.endsWith("*/")) return m.index;
+      if (at < end) return end;
+      continue;
+    }
+    if (start < 0) {
+      if (m.index >= at) return at;
+      start = m.index;
+    }
+    if (tok === "{") depth++;
+    else if ((tok === "}" && (!depth || !--depth)) || (tok === ";" && !depth)) {
+      if (at > start && at < end) return end;
+      start = -1;
+    }
   }
-  return depth ? css.length : at;
+  // Still open at the end: in front of it, behind it the new rule would be swallowed.
+  return start >= 0 && at > start ? start : at;
 }
 
 export function cssFiller(

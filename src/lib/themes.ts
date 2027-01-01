@@ -158,6 +158,11 @@ export const DEFAULTS: { light: Tokens; dark: Tokens } = {
   },
 };
 
+/** Inline style that gives a subtree the built-in colors and fonts, whatever the theme sets: the theme editor (the
+ *  way back must stay readable) and the marketplace command question. Fonts too: a symbol font reads as anything. */
+export const builtinStyle = (dark: boolean) =>
+  [...TOKENS.map((k) => `--${k}:${css(DEFAULTS[dark ? "dark" : "light"][k])}`), `--font-sans:${UI_FONTS}`, `--font-mono:${CODE_FONTS}`, "font-family:var(--font-sans)"].join(";");
+
 const fromHexes = (m: Record<string, string>): Colors => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, fromHex(v)!]));
 
 /** ANSI colors of termtheme.ts (tuned for the built-in theme); magenta follows the accent. */

@@ -42,6 +42,16 @@ for (const f of files(bundled)) {
     else if (/^\$(lib|app)\b/.test(m[1]) || (m[1].startsWith(".") && !join(dirname(f), m[1]).startsWith(own + sep))) bad.push(`${relative(root, f)}  mitgeliefertes Plugin importiert App-Code (${m[1]})`);
 }
 
+// Fragen, bei denen ein Klick loescht oder freigibt, zeigen sich ohne Theme-CSS: rote Knoepfe und alertdialog brauchen HoldTheme.
+// Rote Knoepfe, die selbst nichts tun, sondern erst eine dieser Fragen oeffnen.
+const ASKS_LATER = ["components/git/DiffView.svelte", "components/git/ReleasesPanel.svelte"];
+const DANGER = /role="alertdialog"|<Button\b[^>]*variant=(?:"destructive"|\{[^}]*(?:tone|destructive))/;
+for (const f of files(src, true)) {
+  if (!f.endsWith(".svelte") || f.includes("primitives") || ASKS_LATER.some((x) => f.endsWith(x.split("/").join(sep)))) continue;
+  const text = readFileSync(f, "utf8");
+  if (DANGER.test(text) && !text.includes("<HoldTheme")) bad.push(`${relative(root, f)}  Frage mit rotem Knopf ohne <HoldTheme />`);
+}
+
 // data-ui: stabile Bereichsnamen fuer Theme-CSS und Tests. Jeder Name muss als festes Literal in src stehen, und umgekehrt.
 const UI_NAMES = HOOKS.map((h) => h.name);
 const uiSeen = new Map();

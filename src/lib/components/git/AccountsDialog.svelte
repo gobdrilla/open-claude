@@ -2,7 +2,7 @@
   import { t } from "$lib/i18n";
   import type { Store } from "$lib/settings";
   import { forge, type Account, type ForgeKind } from "$lib/git";
-  import { Badge, Button, Dialog, IconButton, Input, Segmented, TextButton } from "$lib/atelier-ui";
+  import { Badge, Button, Dialog, HoldTheme, IconButton, Input, Segmented, TextButton } from "$lib/atelier-ui";
   import TrashIcon from "@lucide/svelte/icons/trash-2";
   import ExternalLinkIcon from "@lucide/svelte/icons/external-link";
   import GlobeIcon from "@lucide/svelte/icons/globe";
@@ -111,6 +111,7 @@
           <li class="flex min-h-10 items-center gap-2 px-2.5 py-1.5">
             {#if asking === keyOf(a)}
 {@const parts = t("{account} entfernen? Der Token wird gelöscht.").split("{account}")}
+              <HoldTheme />
               <span class="min-w-0 flex-1 text-ui">
                 {parts[0]}<span class="font-medium">{a.user}@{a.host}</span>{parts[1]}
               </span>

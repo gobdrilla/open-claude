@@ -57,7 +57,7 @@ test("theme css: invalid keeps the last state while editing, empties on theme ch
   assert.equal(sheet.text, "");
 });
 
-test("theme css: a new rule goes behind the open block", () => {
+test("theme css: a new rule never lands inside a rule, selector or comment", () => {
   // | is the cursor, ^ the spot
   for (const [css, want] of [
     ["|", "^"],
@@ -67,7 +67,15 @@ test("theme css: a new rule goes behind the open block", () => {
     ["a { content: \"}\"; | }", "a { content: \"}\";  }^"],
     ["/* { */ |a {}", "/* { */ ^a {}"],
     ["/* x | y */ a {}", "/* x  y */^ a {}"],
-    ["a { color: red|", "a { color: red^"],
+    ["a { color: red|", "^a { color: red"],
+    ["a {}\nb { |", "a {}\n^b { "],
+    ["a {} /* x |", "a {} ^/* x "],
+    ["/*/|", "^/*/"],
+    [".foo| .bar { } c {}", ".foo .bar { }^ c {}"],
+    ["@media |screen { a{} }", "@media screen { a{} }^"],
+    ["a {}\n.fo|", "a {}\n^.fo"],
+    ["|.foo {}", "^.foo {}"],
+    ["@import x;| a {}", "@import x;^ a {}"],
   ]) {
     const text = css.replace("|", "");
     const at = ruleSpot(text, css.indexOf("|"));

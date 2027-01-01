@@ -1,7 +1,7 @@
 <script lang="ts">
   // Vorgeschlagene Aenderung von Claude (IDE-Protokoll, openDiff): annehmen schreibt claude selbst, nicht wir.
   // Schliessen = ablehnen; claude wartet so lange, die Rueckfrage im Terminal gilt parallel.
-  import { Button, DiffDialog, Input } from "$lib/atelier-ui";
+  import { Button, DiffDialog, HoldTheme, Input } from "$lib/atelier-ui";
   import { fs } from "$lib/files";
   import { blocked, claudeTarget, decide, ide, rel, sendToClaude, type IdeDiff } from "$lib/ide.svelte";
   import { t } from "$lib/i18n";
@@ -49,6 +49,7 @@
     empty={error || (diff === null ? t("Lädt …") : t("Keine Änderung"))}
     onclose={() => reject(d)}
   >
+    <HoldTheme />
     <span class="ml-auto flex shrink-0 gap-1.5">
       <Input
         bind:value={reason}
