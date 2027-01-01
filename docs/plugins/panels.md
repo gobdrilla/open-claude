@@ -40,12 +40,16 @@ export function activate(ctx) {
 `area` ist `left`, `right`, `bottom` oder `editor` und gilt nur beim ersten Öffnen. Danach
 entscheidet der Nutzer (*Einstellungen › Layout*).
 
+`reveal` braucht ein Projekt mit offenem Editor. Ohne `project` gilt der sichtbare Editor; ist
+keiner zu sehen, wirft der Aufruf *Kein Editor offen* (aus einem Befehl heraus als Meldung).
+
 ## Aufräumen
 
 Die Funktion läuft **oft**: Liegt das Panel hinter einem anderen Tab, hängt die App es aus
 und später neu ein. Darum:
 
-- Gib eine Aufräumfunktion zurück.
+- Gib eine Aufräumfunktion zurück. Die Funktion darf deshalb nicht `async` sein: Daten lädst du
+  danach mit `.then(…)` und prüfst dort, ob das Panel inzwischen weg ist.
 - Melde dort jedes `ctx.…onDid…` ab, das du im Panel angemeldet hast (`sub.dispose()`), sonst
   sammeln sich die Listener.
 - Merke Zustand im Modul (bis zum Neuladen) oder in `ctx.storage.project()` (bleibt).
@@ -76,6 +80,7 @@ export function activate(ctx) {
 - `http`/`https`-Links öffnen im System-Browser. Relative Links gehen an `onLink`, ohne
   `onLink` tun sie nichts. Anker (`#…`) und andere Links tun nichts.
 - Abstände und Scrollen regelst du an `el`.
+- `view.dispose()` entfernt auch den Inhalt.
 
 Eine ganze Vorschau baut das [Tutorial](tutorial-markdown.md).
 
@@ -85,7 +90,8 @@ Eine ganze Vorschau baut das [Tutorial](tutorial-markdown.md).
 - `ctx.ui.classes.button` bricht nicht um. Für Listen mit langen Zeilen setzt du am Button
   `overflow: hidden` und `text-overflow: ellipsis`, dazu `title` mit dem ganzen Text.
 - Fertige Klassen gibt es nur drei: `ctx.ui.classes.button(…)`, `ctx.ui.classes.input` und
-  `ctx.ui.classes.paneBar` (Kopfleiste). Eigene Tailwind-Klassen wirken nicht zuverlässig.
+  `ctx.ui.classes.paneBar` (Kopfleiste). `button` ist eine Funktion, `input` und `paneBar` sind
+  Zeichenketten. Eigene Tailwind-Klassen wirken nicht zuverlässig.
 - Farben nimmst du aus dem Theme: `var(--foreground)`, `var(--muted-foreground)`,
   `var(--primary)`, `var(--border)`, `var(--card)`. Dann passt das Panel zu hell und dunkel.
   Alle Namen stehen als `DesignToken` in der

@@ -84,6 +84,12 @@ deshalb `ctx.editor.documents()`: während du mit Claude sprichst, ist kein Edit
 Projekte. Filtere mit `doc.project === project`: beide sind derselbe Pfad in derselben
 Schreibweise. Zurück zur Projektliste schließt die Dokumente.
 
+Aufrufe mit Projekt (`ctx.fs`, `ctx.settings` …) gehen nur, solange der Editor dieses Projekts
+offen ist (ein Wechsel zu Claude oder Git schadet nicht, zurück zur Projektliste schon). Sonst
+werfen sie *Kein Editor offen*, und das Werkzeug schlägt mit dieser Meldung fehl. Fang das ab und
+antworte mit einem Satz, der sagt, was zu tun ist. Ausnahme ist
+`ctx.storage.project({ project })`: das geht auch ohne Editor und bleibt nach einem Neustart.
+
 ## Wann der Code startet
 
 Die App lädt `main` erst, wenn er gebraucht wird: Befehl ausgeführt, Panel sichtbar, Datei mit

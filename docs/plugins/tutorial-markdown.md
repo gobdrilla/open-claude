@@ -85,7 +85,15 @@ die Datei gesetzt. Beim Tippen ändert sich noch nichts.
 
 ## 4. Mitlaufen
 
-Jetzt folgt das Panel dem Editor. Ersetze den Block `ctx.panels.register(…)` noch einmal:
+Jetzt folgt das Panel dem Editor. Dafür merkst du dir je Projekt den letzten Stand. Setze diesen
+Speicher direkt über `ctx.commands.register`:
+
+```js
+  // Je Projekt der letzte Stand: er bleibt bei anderen Dateien und wenn die App das Panel neu einhängt.
+  const shown = new Map();
+```
+
+Dann ersetze den Block `ctx.panels.register(…)` noch einmal:
 
 ```js
   ctx.panels.register("preview", (el, { project }) => {
@@ -110,13 +118,6 @@ Jetzt folgt das Panel dem Editor. Ersetze den Block `ctx.panels.register(…)` n
       view.dispose();
     };
   });
-```
-
-Und setze direkt über `ctx.commands.register` den Speicher dafür ein:
-
-```js
-  // Je Projekt der letzte Stand: er bleibt bei anderen Dateien und wenn die App das Panel neu einhängt.
-  const shown = new Map();
 ```
 
 - Beim Tippen meldet die App jede Änderung. 200 ms zu warten genügt.

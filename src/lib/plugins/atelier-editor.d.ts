@@ -354,7 +354,7 @@ export interface InProject {
   project?: string;
 }
 
-/** Haengt Inhalt in `el` ein und liefert die Aufraeum-Funktion. Kann oft laufen: das Dock haengt inaktive Tabs aus. */
+/** Haengt Inhalt in `el` ein und liefert die Aufraeum-Funktion, sofort (nicht async). Kann oft laufen: das Dock haengt inaktive Tabs aus. */
 export type Mount<I extends { project: string } = { project: string }> = (el: HTMLElement, info: I) => () => void;
 
 // --- editor ----------------------------------------------------------------------------------------------------------
@@ -523,7 +523,7 @@ export interface PanelsApi {
    * Zustand nicht im DOM halten (Aushaengen), sondern im Modul oder in storage.
    */
   register(id: string, mount: Mount): Disposable;
-  /** Panel zeigen und fokussieren; erster Aufruf: in seiner `area`, nach dem Schliessen: in der zuletzt genutzten Gruppe. */
+  /** Wirft ohne offenen Editor (InProject). Panel zeigen und fokussieren; erster Aufruf: in seiner `area`, nach dem Schliessen: in der zuletzt genutzten Gruppe. */
   reveal(id: string, opts?: InProject): void;
 }
 
@@ -565,7 +565,8 @@ export interface KeyValue {
  */
 export interface StorageApi {
   /**
-   * Pro Projekt, im localStorage der WebView (landet nie in git). Das Kontingent teilen sich App und alle Plugins: nur kleine
+   * Pro Projekt, im localStorage der WebView (landet nie in git), bleibt nach einem Neustart. Mit `project`
+   * geht es auch ohne offenen Editor (z. B. im Handler eines Werkzeugs), ohne wirft es dann. Das Kontingent teilen sich App und alle Plugins: nur kleine
    * Werte; ist es voll, rejected `set`. Deinstallieren loescht die Werte. `ctx.fs` erreicht `ctx.plugin.dataDir` nicht,
    * dort koennen nur gestartete Programme schreiben.
    */
@@ -738,7 +739,7 @@ export interface UiApi {
    * `root` (absoluter Ordner). Achtung: absolute Pfade und `../` koennen auch Bilder ausserhalb des Projekts anzeigen.
    * http(s)-Links oeffnen im System-Browser; nur relative Links rufen `onLink` (href wie im Dokument, URL-kodiert).
    * Andere Links und Anker tun nichts. Beim Ausschalten der Erweiterung raeumt die App auf; beim Aushaengen eines Panels
-   * gehoert `dispose` in die Aufraeumfunktion.
+   * gehoert `dispose` in die Aufraeumfunktion. `dispose` entfernt auch den Inhalt.
    * @example
    * const view = ctx.ui.markdown(el, doc.text(), { root: folder, onLink: (href) => ctx.ui.notify(decodeURI(href)) });
    * view.update("# Neu", folder);
@@ -821,7 +822,7 @@ export interface CmApi {
 // --- mcp, preview ----------------------------------------------------------------------------------------------------
 
 export interface McpCall {
-  /** Projekt der Claude-Sitzung, die das Tool aufruft (Sitzung ohne Projekt: Home-Ordner; Aufrufe mit project scheitern dann). */
+  /** Projekt der Claude-Sitzung, die das Tool aufruft (Sitzung ohne Projekt: Home-Ordner; Aufrufe mit project scheitern dann, ausser storage). */
   readonly project: string;
 }
 

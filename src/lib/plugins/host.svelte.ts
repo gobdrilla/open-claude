@@ -540,7 +540,8 @@ function makeCtx(r: Running, e: Entry): Context {
       },
     },
     // Im localStorage je Plugin und Projekt (wie das Layout des Editors); ohne Rust.
-    storage: { project: (opts) => kv(project(opts)) },
+    // Nennt der Aufruf das Projekt, braucht es keinen offenen Editor: ein Werkzeug liest auch, waehrend nur Claude offen ist.
+    storage: { project: (opts) => kv(opts?.project || project()) },
     ui: uiApi(`${m.id}#${r.inst}`, alive, own, (message, kind = "info") => {
       plugins.notice = message;
       plugins.noticeKind = kind === "info" ? "note" : kind;
