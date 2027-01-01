@@ -172,12 +172,12 @@
       title={t("Wie gründlich Claude nachdenkt (/effort)")}
       aria-label={t("Denken")}
     />
-    <Button variant="outline" size="xs" class="gap-1.5 font-normal" title="MCP-Server (/mcp)" onclick={mcp}
-      ><PlugIcon class="size-3" /> MCP</Button
+    <Button variant="outline" size="xs" class="gap-1.5 font-normal" title={t("MCP-Server (/mcp)")} onclick={mcp}
+      ><PlugIcon class="size-3" /> <span class="max-[560px]:sr-only">MCP</span></Button
     >
     {#if onskills}
       <Button variant="outline" size="xs" class="gap-1.5 font-normal" title={t("Skills und Plugins dieses Projekts")} onclick={onskills}
-        ><SparklesIcon class="size-3" /> Skills</Button
+        ><SparklesIcon class="size-3" /> <span class="max-[560px]:sr-only">Skills</span></Button
       >
     {/if}
   {/if}

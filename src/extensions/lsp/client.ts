@@ -304,7 +304,7 @@ async function allow(project?: string) {
   let own = todo.filter((s) => !isForeign(s) && opened.includes(s));
   if (!own.length) own = todo.filter((s) => !isForeign(s)).slice(0, 1);
   const servers = [...own, ...todo.filter(isForeign)];
-  if (!servers.length) return c.ui.notify(t("Language-Server sind in diesem Projekt schon erlaubt."));
+  if (!servers.length) return c.ui.notify(t("In diesem Projekt wartet kein Language-Server auf eine Erlaubnis."));
   // Nacheinander, bis die Freigabe da ist: sonst fragte nach einem Nein der naechste gleich noch einmal. Die eigenen Server teilen
   // sich eine Freigabe, jeder einer Erweiterung hat seine.
   let refused = false;

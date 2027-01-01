@@ -11,7 +11,7 @@ export const en: Record<string, string> = {
   "Swift-Toolchain von swift.org/install": "Swift toolchain from swift.org/install",
   "{command} beendet (Code {code}). {tail}\nPrüfen/Installieren: {hint}": "{command} exited (code {code}). {tail}\nCheck/install: {hint}",
   "{command} antwortet nicht (nach {s} s beendet).": "{command} does not respond (stopped after {s} s).",
-  "Language-Server sind in diesem Projekt schon erlaubt.": "Language servers are already allowed in this project.",
+  "In diesem Projekt wartet kein Language-Server auf eine Erlaubnis.": "No language server is waiting for permission in this project.",
   "Kein Language-Server für die Dateien dieses Projekts.": "No language server for the files of this project.",
   "In diesem Projekt läuft kein Language-Server.": "No language server is running in this project.",
   "Erneut versuchen": "Try again",

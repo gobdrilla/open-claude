@@ -142,3 +142,12 @@ test("Tab Tastatur: Namen, verdeckte Plugin-Tasten, Mod+S nur im Editor, feste C
   assert.equal(command(buildKeymap(git, [], false), ev("s", "KeyS", "ctrl"), ["code", "editor"]), "editor.save");
   assert.ok(fixedInCode("Ctrl+D", false) && fixedInCode("Meta+D", true) && !fixedInCode("Ctrl+D", true));
 });
+
+test("Ungueltiges JSON nennt Zeile und Spalte", () => {
+  const at = (text: string) => parseKeys(text, false).errors[0].match(/\d+/g)?.join(":");
+  assert.equal(at("{kaputt"), "1:2");
+  assert.equal(at("\n[\n  { \"key\": \"Alt+J\" },\n]"), "4:1");
+  assert.equal(at("[1] x"), "1:5");
+  assert.equal(at("[\r\n  'a']"), "2:3");
+  assert.equal(at("["), "1:2");
+});

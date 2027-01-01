@@ -12,6 +12,23 @@ export function split(rel: string): [string, string] {
 export type Hit = { repo: Repo; dir: string; name: string; marks: number[]; score: number };
 export type Order = { pins: readonly string[]; extra: readonly string[]; running: ReadonlySet<string> };
 
+/** Zeile, die Enter treffen soll: ein exakter oder am Anfang passender Name schlaegt lose Treffer, auch weiter unten. */
+export function bestMatch(rows: readonly { key: string; name: string }[], query: string): string | undefined {
+  const q = query.trim().toLowerCase();
+  if (!q) return;
+  const names = rows.map((r) => r.name.toLowerCase());
+  let i = names.indexOf(q);
+  if (i < 0) i = names.findIndex((n) => n.startsWith(q));
+  return rows[i < 0 ? 0 : i]?.key;
+}
+
+/** Namen der Gruppenmitglieder; missing = nicht (mehr) in der Projektliste. */
+export const members = (paths: readonly string[], repos: readonly Repo[]) =>
+  paths.map((p) => {
+    const repo = repos.find((r) => r.path === p);
+    return { name: split(repo?.rel ?? p)[1], missing: !repo };
+  });
+
 /** Angepinntes zuerst, dann Laufendes, sonst nach Ordner gruppiert — bei Suche eine Liste nach Relevanz. */
 export function listGroups(repos: readonly Repo[], query: string, { pins, extra, running }: Order): { heading: string; items: Hit[] }[] {
   const q = query.trim();

@@ -111,7 +111,9 @@
       </Dialog.Description>
     </Dialog.Header>
 
-    <fieldset disabled={busy} class="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 text-ui">
+    <!-- Chromium scrollt ein fieldset nicht als Flex-Kind: darum scrollt die Huelle. -->
+    <div class="min-h-0 flex-1 overflow-y-auto pr-1">
+    <fieldset disabled={busy} class="space-y-3 text-ui">
       <div class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
         <span class="text-muted-foreground">Name</span>
         <div class="flex items-center gap-2">
@@ -182,6 +184,7 @@
         <pre class="bg-background/60 mt-1 max-h-64 overflow-auto rounded p-2 font-mono text-meta">{script}</pre>
       </details>
     </fieldset>
+    </div>
 
     {#if tried && issues.length}
       <ul class="text-warning max-h-24 list-inside list-disc overflow-y-auto text-ui">

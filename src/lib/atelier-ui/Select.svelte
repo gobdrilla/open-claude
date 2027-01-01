@@ -56,7 +56,7 @@
     {title}
     aria-label={ariaLabel}
   >
-    {#if label}<span class="text-muted-foreground shrink-0">{label}</span>{/if}
+    {#if label}<span class="text-muted-foreground shrink-0 max-[560px]:sr-only">{label}</span>{/if}
     <span class="flex-1 truncate text-left">{current ?? placeholder}</span>
     <ChevronDownIcon class="text-muted-foreground size-3 shrink-0" />
   </Select.Trigger>

@@ -4,6 +4,7 @@
 import { homeDir } from "@tauri-apps/api/path";
 import type { RepoGroup } from "./components/GroupDialog.svelte";
 import { confirm } from "./confirm.svelte";
+import { members } from "./projectlist.logic.ts";
 import { drop } from "./editor.svelte.ts";
 import { git } from "./git.ts";
 import { canLeave } from "./gitstore.svelte.ts";
@@ -81,7 +82,11 @@ export async function launchGroup(g: RepoGroup, neu = false) {
   leaveGit();
   nav.editRepo = null;
   let s = neu ? undefined : sessions.list.find((s) => s.group === g.name);
-  if (!s) sessions.list.push((s = { id: crypto.randomUUID(), repo: main, group: g.name, dirs: rest.map((r) => r.path) }));
+  if (!s) {
+    sessions.list.push((s = { id: crypto.randomUUID(), repo: main, group: g.name, dirs: rest.map((r) => r.path) }));
+    const gone = members(g.paths, projects.repos).filter((m) => m.missing);
+    if (gone.length) notices.notice = t("Gruppe „{name}“ ohne {missing} gestartet: Ordner nicht gefunden.", { name: g.name, missing: gone.map((m) => m.name).join(", ") });
+  }
   sessions.active = s.id;
 }
 
@@ -149,7 +154,7 @@ export async function back() {
 
 /** Per Klick beenden: claude arbeitet evtl. noch, daher nachfragen. */
 export async function endSession(id: string) {
-  if (await confirm(t("Ein laufender claude-Prozess wird abgebrochen."), t("Beenden"), t("Sitzung beenden?"))) closeSession(id);
+  if (await confirm(t("Ein laufender claude-Prozess wird abgebrochen."), t("Sitzung beenden"), t("Sitzung beenden?"))) closeSession(id);
 }
 
 /** Geteilter Sitzung beitreten: eigener Tab, das Terminal verbindet sich zum Host. */

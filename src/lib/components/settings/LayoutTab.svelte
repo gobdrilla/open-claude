@@ -457,8 +457,8 @@
 
   <SettingsSection title="Layout">
     <div class="flex flex-wrap items-center gap-2 px-2 py-1.5">
-      <div data-layout-select class="flex min-w-0">
-        <Select class="max-w-56 min-w-36" value={selected} {options} title={selected || STANDARD} aria-label="Layout" onchange={(v) => ((selected = v), (naming = null), (note = ""))} />
+      <div data-layout-select class="flex min-w-0 max-[560px]:max-w-full">
+        <Select class="max-w-56 min-w-36 max-[560px]:min-w-0" value={selected} {options} title={selected || STANDARD} aria-label="Layout" onchange={(v) => ((selected = v), (naming = null), (note = ""))} />
       </div>
       <Button variant="outline" size="sm" disabled={locked} onclick={() => startNaming("new")}>{t("Neu")}</Button>
       <Button variant="outline" size="sm" disabled={locked || !custom} onclick={() => startNaming("rename")}>{t("Umbenennen")}</Button>
@@ -569,7 +569,7 @@
       <p class="text-muted-foreground text-meta px-2 py-2">{t("Alle Projekte folgen dem globalen Layout.")}</p>
     {/each}
     <div class="flex flex-wrap items-center gap-2 px-2 py-1.5">
-      <Select class="max-w-56 min-w-32" bind:value={newRepo} options={free} disabled={locked || !free.length} placeholder={t("Projekt wählen")} aria-label={t("Projekt für die Ausnahme")} />
+      <Select class="max-w-56 min-w-32 max-[560px]:min-w-0" bind:value={newRepo} options={free} disabled={locked || !free.length} placeholder={t("Projekt wählen")} aria-label={t("Projekt für die Ausnahme")} />
       <Select class="max-w-44" bind:value={newLayout} {options} disabled={locked} title={newLayout || STANDARD} aria-label={t("Layout der Ausnahme")} />
       <Button variant="outline" size="sm" disabled={locked || !newRepo} onclick={addException}>{t("Ausnahme hinzufügen")}</Button>
     </div>

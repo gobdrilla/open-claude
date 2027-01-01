@@ -36,10 +36,10 @@
         {@const w = it.panel?.waitingFor}
         <div class="border-warning/40 bg-warning/10 flex h-10 items-center gap-2.5 rounded-lg border pr-1.5 pl-3">
           <CircleHelpIcon class="text-warning size-4 shrink-0" />
-          <span class="text-body shrink-0 font-semibold">{it.name}</span>
+          <span class="text-body min-w-0 truncate font-semibold" title={it.name}>{it.name}</span>
           <span class="text-body text-foreground/85 shrink-0">{w ? t("Claude fragt: {tool}", { tool: w.tool }) : t("Claude wartet auf dich")}</span>
-          {#if w?.summary}<span class="text-meta text-muted-foreground min-w-0 truncate font-mono" title={w.summary}>{w.summary}</span>{/if}
-          <span class="flex-1"></span>
+          {#if w?.summary}<span class="text-meta text-muted-foreground min-w-0 flex-1 truncate font-mono" title={w.summary}>{w.summary}</span>
+          {:else}<span class="flex-1"></span>{/if}
           <Button variant="secondary" size="sm" onclick={() => onopen(it.id)}>{t("Öffnen")}</Button>
         </div>
       {/each}

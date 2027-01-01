@@ -43,7 +43,7 @@
 <div data-ui="claude.question" class="border-border shrink-0 border-t p-2">
   {#if list.length}
     <!-- flex-col-reverse keeps the scroll pinned to the newest answer, right above the field. -->
-    <div class="mb-2 flex max-h-64 flex-col-reverse gap-2 overflow-x-hidden overflow-y-auto">
+    <div class="mb-2 flex max-h-[min(16rem,calc(100vh-18rem))] flex-col-reverse gap-2 overflow-x-hidden overflow-y-auto">
       {#each [...list].reverse() as x, i (list.length - i)}
         <section class="border-border/60 shrink-0 rounded-lg border px-2 py-1.5">
           <div class="text-muted-foreground mb-1 break-words whitespace-pre-wrap">{x.q}</div>

@@ -74,7 +74,7 @@
 </script>
 
 <SettingRow label={t("Sprachen aus VS Code (.vsix)")} description={t("ID wie jnoortheen.nix-ide oder Adresse von open-vsx.org. Übernommen werden nur Sprachen; Code der Extension läuft nie.")}>
-  <div class="flex w-64 shrink-0 flex-col gap-1.5">
+  <div class="ml-auto flex w-64 max-w-full flex-col gap-1.5">
     <Input bind:value={source} density="sm" aria-label={t("Open-VSX-ID oder Adresse")} placeholder="publisher.name" />
     <Button variant="outline" size="sm" disabled={busy || !source.trim()} onclick={() => inspect(source.trim())}>{busy ? t("Lädt …") : t("Von Open VSX laden …")}</Button>
     <Button variant="outline" size="sm" disabled={busy} onclick={choose}>{t("VSIX-Datei wählen …")}</Button>

@@ -157,6 +157,42 @@ function refuse(spec: string, key: string, mac: boolean): string | null {
   return checkKey(key, !mac && !has("Ctrl"))?.replace(key, spec) ?? null;
 }
 
+const JSON_TOKEN = /"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
+
+/** Stelle, an der ungueltiges JSON abbricht; die Engine nennt sie nicht bei jedem Fehler. */
+function jsonErrorAt(s: string): number {
+  let i = 0;
+  const next = () => {
+    while (" \t\r\n".includes(s[i] ?? "-")) i++;
+    return s[i];
+  };
+  const token = () => {
+    JSON_TOKEN.lastIndex = i;
+    if (!JSON_TOKEN.test(s)) return false;
+    i = JSON_TOKEN.lastIndex;
+    return true;
+  };
+  const value = (): boolean => {
+    const open = next();
+    if (open !== "[" && open !== "{") return token();
+    const close = open === "[" ? "]" : "}";
+    i++;
+    if (next() === close) return ++i > 0;
+    for (;;) {
+      if (open === "{") {
+        if (next() !== '"' || !token() || next() !== ":") return false;
+        i++;
+      }
+      if (!value()) return false;
+      if (next() === close) return ++i > 0;
+      if (s[i] !== ",") return false;
+      i++;
+    }
+  };
+  if (value()) next();
+  return i;
+}
+
 /** Inhalt der keybindings.json; fehlerhafte Eintraege fallen einzeln weg. */
 export function parseKeys(text: string, mac: boolean): { rules: Rule[]; errors: string[] } {
   const rules: Rule[] = [];
@@ -167,8 +203,11 @@ export function parseKeys(text: string, mac: boolean): { rules: Rule[]; errors: 
   let data: unknown;
   try {
     data = JSON.parse(src);
-  } catch (e) {
-    return { rules, errors: [t("keybindings.json ist kein gültiges JSON: {error}", { error: (e as Error).message })] };
+  } catch {
+    // Eigene Worte statt des englischen Engine-Texts; Zeile und Spalte beziehen sich auf die ungekuerzte Datei.
+    const file = text.replace(/^\uFEFF/, "");
+    const before = file.slice(0, jsonErrorAt(file)).split("\n");
+    return { rules, errors: [t("keybindings.json ist kein gültiges JSON (Zeile {line}, Spalte {column})", { line: before.length, column: before.at(-1)!.length + 1 })] };
   }
   if (!Array.isArray(data)) return { rules, errors: [t("keybindings.json muss eine Liste sein")] };
   data.forEach((x: unknown, i) => {

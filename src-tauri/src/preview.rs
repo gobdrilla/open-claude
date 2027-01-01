@@ -38,7 +38,7 @@ pub fn preview_allow(app: tauri::AppHandle, repo: String, on: bool, state: tauri
     let root = Path::new(&repo).canonicalize().map_err(|e| tr!("Projekt nicht gefunden: {e}", "Project not found: {e}"))?;
     // Die Plugin-Ablage ist kein Projekt (Schema und ctx.process sonst darin); Dateien darunter sperrt within ohnehin.
     if on && crate::files::locked(&root) {
-        return Err(tr!("Ablage der Erweiterungen ist gesperrt", "Extension storage is locked"));
+        return Err(tr!("Geschützte App-Datei (Erweiterungen oder Tastenbelegung)", "Protected app file (extensions or keybindings)"));
     }
     let mut roots = state.0.lock().unwrap();
     if on {

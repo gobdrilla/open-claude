@@ -1,6 +1,7 @@
 <script lang="ts">
   // Einstellungen > Tastatur: wirksame Belegung und die keybindings.json selbst.
   import { invoke } from "@tauri-apps/api/core";
+  import { tick } from "svelte";
   import { Badge, Button, ConfirmBar, Input, SettingsSection, Textarea } from "$lib/atelier-ui";
   import { Asker } from "$lib/confirm.svelte";
   import { COMMANDS, commandName, conflicts, fixedInCode, keyName, parseKeys, shadowed } from "$lib/keys.logic";
@@ -96,6 +97,7 @@
     }
     await loadKeys();
     busy = false;
+    await reveal();
   }
 
   async function reload() {
@@ -103,6 +105,14 @@
     keys.draft = null;
     error = "";
     await loadKeys();
+    await reveal();
+  }
+
+  // Fehlerliste und Knoepfe liegen unter dem Textfeld, oft unterhalb des sichtbaren Bereichs.
+  let actions = $state<HTMLElement>();
+  async function reveal() {
+    await tick();
+    actions?.scrollIntoView({ block: "nearest" });
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -117,9 +127,10 @@
   <div class="p-2">
     <Input bind:value={query} density="sm" aria-label={t("Befehle suchen")} placeholder={t("Befehl oder Taste suchen")} />
   </div>
-  <div class="max-h-64 overflow-y-auto" role="list" aria-label={t("Tastenbelegung")}>
+  <div class="@container max-h-64 overflow-y-auto" role="list" aria-label={t("Tastenbelegung")}>
     {#each found as r (r.id)}
-      <div class="border-border flex flex-wrap items-start gap-x-3 gap-y-1 border-t px-3 py-1.5 text-ui" role="listitem">
+      <!-- Ab hier passt alles nebeneinander: die Badges brechen dann in sich um, nicht die Quelle unter die Zeile. -->
+      <div class="border-border flex flex-wrap items-start gap-x-3 gap-y-1 border-t px-3 py-1.5 text-ui @sm:flex-nowrap" role="listitem">
         <div class="min-w-32 flex-1">
           <p>{r.name}</p>
           <p class="text-muted-foreground truncate font-mono text-meta">{r.id}</p>
@@ -155,7 +166,7 @@
       </ul>
     {/if}
     <ConfirmBar {asker} />
-    <div class="flex items-center gap-2">
+    <div bind:this={actions} class="flex items-center gap-2">
       {#if dirty}<span class="text-muted-foreground text-meta">{t("Nicht gespeichert")}</span>{/if}
       <span class="flex-1"></span>
       <Button variant="outline" size="sm" onclick={reload}>{t("Neu laden")}</Button>

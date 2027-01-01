@@ -7,7 +7,7 @@
   import { fuzzy } from "$lib/fuzzy";
   import { t } from "$lib/i18n";
   import { currentTarget, launch, launchFree, launchGroup, launchSame } from "$lib/nav.svelte";
-  import { listGroups, split } from "$lib/projectlist.logic";
+  import { bestMatch, listGroups, members, split } from "$lib/projectlist.logic";
   import { projects } from "$lib/projects.svelte";
   import { sessions } from "$lib/sessions.svelte";
 
@@ -42,7 +42,9 @@
       key: `group:${g.name}`,
       name: g.name,
       marks: [] as number[],
-      dir: g.paths.map((p) => split(projects.repos.find((r) => r.path === p)?.rel ?? p)[1]).join(" · "),
+      dir: members(g.paths, projects.repos)
+        .map((m) => (m.missing ? t("{name} (nicht gefunden)", { name: m.name }) : m.name))
+        .join(" · "),
       group: true,
       run: () => launchGroup(g, true),
     });
@@ -63,6 +65,14 @@
     const free = t("Claude ohne Projekt");
     if (!cg && !cr && fuzzy(free, q)) all.push({ key: "free", name: free, marks: [], dir: "", group: false, run: () => launchFree(true) });
     return all;
+  });
+
+  // Nach der Vorwahl der Liste (erste Zeile, per afterTick) den passenden Namen markieren. Nur die Suche loest aus.
+  $effect(() => {
+    if (!q) return;
+    const key = untrack(() => bestMatch(rows, q));
+    const timer = setTimeout(() => (selected = key ?? ""));
+    return () => clearTimeout(timer);
   });
 
   function pick(run: () => unknown) {

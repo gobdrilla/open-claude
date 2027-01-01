@@ -161,7 +161,7 @@ export default {
   "{n} min": "{n} min",
   jetzt: "now",
   "Kürzel „{spec}“ ist reserviert": "Shortcut “{spec}” is reserved",
-  "keybindings.json ist kein gültiges JSON: {error}": "keybindings.json is not valid JSON: {error}",
+  "keybindings.json ist kein gültiges JSON (Zeile {line}, Spalte {column})": "keybindings.json is not valid JSON (line {line}, column {column})",
   "keybindings.json muss eine Liste sein": "keybindings.json must be a list",
   "keybindings.json, Eintrag {n}: {error}": "keybindings.json, entry {n}: {error}",
   "command fehlt": "command is missing",

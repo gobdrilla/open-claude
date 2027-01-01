@@ -35,7 +35,7 @@
 		<Dialog.Description>{description}</Dialog.Description>
 	</Dialog.Header>
 	<Dialog.Content
-		class={cn("rounded-xl! overflow-hidden p-0", className)}
+		class={cn("rounded-xl! grid-rows-[minmax(0,1fr)] overflow-hidden p-0", className)}
 		align="top"
 		{showCloseButton}
 		{portalProps}

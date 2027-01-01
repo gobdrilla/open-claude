@@ -112,7 +112,8 @@
         {#if p.title && p.prompt}<span class="text-muted-foreground block truncate pl-[18px] text-meta" title={p.prompt}>{p.prompt}</span>{/if}
         {@render meta(p.branch, p.live ? t("läuft außerhalb") : undefined, true)}
         {#if !p.live}
-          <span class="absolute top-1 right-1.5 hidden gap-1 group-focus-within:flex group-hover:flex">
+          <!-- opacity, not hidden: a hidden button is not reachable with Tab. -->
+          <span class="absolute top-1 right-1.5 flex gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
             <Button size="2xs" variant="outline" title={t("/resume im aktuellen Tab")} onclick={() => onresume(p.sid, true)}>{t("Hier")}</Button>
             <Button size="2xs" title={t("Neuer Tab mit claude --resume")} onclick={() => onresume(p.sid, false)}>{t("Fortsetzen")}</Button>
           </span>

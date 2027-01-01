@@ -404,7 +404,8 @@
 
 <svelte:window onkeydown={onKey} onkeydowncapture={noteCtrl} onkeyup={noteAlt} onfocus={loadKeys} onblur={() => (altHeld = false)} />
 
-{#if amongUs.on}<IdleAmongUs rate={amongUs.rate} volume={amongUs.volume} />{/if}
+<!-- Endlos laufende Figur: bei reduzierter Bewegung gar nicht. -->
+{#if amongUs.on && !matchMedia("(prefers-reduced-motion: reduce)").matches}<IdleAmongUs rate={amongUs.rate} volume={amongUs.volume} />{/if}
 
 <TitleBar {mac} {zoom} onclose={() => closeWindow()} onupdate={() => installUpdate()} />
 

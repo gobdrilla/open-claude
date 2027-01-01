@@ -19,10 +19,13 @@
   // Vorschau des Scans: Anzahl gefundener Repos oder Fehler; null = laeuft noch.
   let found = $state<number | null>(null);
   let error = $state("");
+  // Beim Erststart ist der Vorschlag nicht vom User: sein Fehler erscheint erst nach Eingabe oder Uebernehmen.
+  let touched = $state(false);
 
   $effect(() => {
     if (!open) return;
     path = root;
+    touched = !first;
     mode = root || first ? "dev" : "single";
   });
 
@@ -47,11 +50,12 @@
 
   async function browse() {
     const picked = await invoke<string | null>("pick_path", { directory: true, title: t("Ordner wählen"), defaultPath: path || undefined });
-    if (typeof picked === "string") (path = picked), (mode = "dev");
+    if (typeof picked === "string") (path = picked), (mode = "dev"), (touched = true);
   }
 
   const ready = $derived(mode === "single" || (!!path.trim() && found !== null && !error));
-  const submit = () => ready && onchoose(mode === "dev" ? path.trim() : "");
+  const shown = $derived(touched ? error : "");
+  const submit = () => (ready ? onchoose(mode === "dev" ? path.trim() : "") : (touched = true));
 </script>
 
 {#snippet option(id: "dev" | "single", Icon: typeof FolderSearchIcon, title: string, text: string)}
@@ -87,10 +91,10 @@
       {#if mode === "dev"}
         <!-- Enter im Pfadfeld uebernimmt; kein form, sonst waere der Ordner-Knopf ein Submit. -->
         <div class="grid gap-1.5 pl-1" role="presentation" onkeydown={(e) => e.key === "Enter" && submit()}>
-          <FolderField bind:value={path} oninput={() => {}} onbrowse={browse} />
-          <p class="min-h-4 text-meta {error ? 'text-destructive' : 'text-muted-foreground'}">
-            {#if error}{error}
-            {:else if !path.trim()}{t("Ordner wählen oder Pfad eingeben.")}
+          <FolderField bind:value={path} oninput={() => (touched = true)} onbrowse={browse} />
+          <p class="min-h-4 text-meta {shown ? 'text-destructive' : 'text-muted-foreground'}">
+            {#if shown}{shown}
+            {:else if !path.trim() || error}{t("Ordner wählen oder Pfad eingeben.")}
             {:else if found === null}{t("Suche Repos …")}
             {:else if found === 0}{t("Noch keine Git-Repos darin, neue erscheinen nach dem Klonen.")}
             {:else}{found === 1 ? t("1 Git-Repo gefunden.") : t("{n} Git-Repos gefunden.", { n: found })}{/if}
@@ -102,7 +106,7 @@
 
     <div class="flex justify-end gap-2">
       {#if !first}<Button variant="ghost" size="sm" onclick={onclose}>{t("Abbrechen")}</Button>{/if}
-      <Button size="sm" onclick={submit} disabled={!ready}>{t("Übernehmen")}</Button>
+      <Button size="sm" onclick={submit} disabled={!ready && !(error && !touched)}>{t("Übernehmen")}</Button>
     </div>
   </Dialog.Content>
 </Dialog.Root>

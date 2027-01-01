@@ -216,7 +216,7 @@
     <Button variant="outline" size="sm" class="shrink-0" onclick={() => restarter.run(!safeMode)}>{t("Neu starten")}</Button>
   </SettingRow>
   <SettingRow label={t("Aus Git installieren")} description={t("https://, ssh:// oder git@host:pfad, optional Branch, Tag oder SHA. Installiert wird genau der angezeigte Commit.")}>
-    <div class="flex w-64 shrink-0 flex-col gap-1.5">
+    <div class="ml-auto flex w-64 max-w-full flex-col gap-1.5">
       <Input bind:value={gitUrl} density="sm" aria-label={t("Git-Adresse")} placeholder="https://github.com/…" />
       <Input bind:value={gitRef} density="sm" aria-label={t("Ref")} placeholder={t("Ref (optional)")} />
       <Button variant="outline" size="sm" disabled={busy || !gitUrl.trim()} onclick={() => viaGit(gitUrl, gitRef, "", true)}>{busy ? t("Lädt …") : t("Installieren …")}</Button>

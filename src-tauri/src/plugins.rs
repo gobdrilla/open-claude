@@ -418,8 +418,8 @@ fn origin_of(source: &str) -> &str {
 }
 
 /// Text der Installationsfrage: Name, ID, Version (bisherige), Quelle (schon maskiert) und die angeforderten Rechte. Manifest schon geprueft.
-fn install_text(m: &Value, id: &str, src: &str, old: Option<&str>, moved: bool, update: bool) -> String {
-    let verb = if update { tr!("aktualisieren", "Update") } else { tr!("installieren", "Install") };
+fn install_text(m: &Value, id: &str, src: &str, old: Option<&str>, moved: bool, update: bool, dev: bool) -> String {
+    let verb = if dev { tr!("aus diesem Ordner entwickeln", "Develop") } else if update { tr!("aktualisieren", "Update") } else { tr!("installieren", "Install") };
     let s = |k: &str| m[k].as_str().unwrap_or("?").to_string();
     let (name, version) = (s("name"), s("version"));
     let yes_no = |b: bool| if b { tr!("ja", "yes") } else { tr!("nein", "no") };
@@ -649,7 +649,7 @@ pub(crate) fn install_held(app: &AppHandle, src: &str, origin: Origin) -> Result
         let fresh = before.is_err();
         let moved = before.ok().filter(|s| origin_of(s) != origin_of(&source));
         let shown_src = origin.shown.clone().unwrap_or_else(|| crate::plugin_proc::shown(&crate::plugin_proc::plain(src.clone()).display().to_string(), 500));
-        let ask = install_text(&m, &id, &shown_src, old.as_deref(), moved.is_some(), origin.update) + &origin.extra;
+        let ask = install_text(&m, &id, &shown_src, old.as_deref(), moved.is_some(), origin.update, origin.dev) + &origin.extra;
         let detail = format!("{} {} ({})", m["name"].as_str().unwrap_or(&id), m["version"].as_str().unwrap_or("?"), shown_src);
         let (title, yes) = if origin.dev { (tr!("Aus Ordner entwickeln?", "Develop from folder?"), tr!("Entwickeln", "Develop")) } else if origin.update { (tr!("Erweiterung aktualisieren?", "Update extension?"), tr!("Aktualisieren", "Update")) } else { (tr!("Erweiterung installieren?", "Install extension?"), tr!("Installieren", "Install")) };
         // Rein deklarativ und nichts Bisheriges, das Code hatte oder von woanders kam: nichts zu fragen. Updates, Entwicklung und

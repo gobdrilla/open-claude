@@ -329,3 +329,10 @@
     background: transparent;
   }
 }
+
+/* Unlayered, so it beats the utility. Spinners stay: they say that something is loading. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse {
+    animation: none;
+  }
+}

@@ -98,7 +98,7 @@ pub(crate) fn local_disk(p: &str) -> bool {
 pub(crate) fn within(repo: &str, path: &str) -> Result<PathBuf, String> {
     let file = contained(repo, path)?;
     if locked(&real_path(&file)) {
-        return Err(tr!("Ablage der Erweiterungen ist gesperrt: {path}", "Extension storage is locked: {path}"));
+        return Err(tr!("Geschützte App-Datei (Erweiterungen oder Tastenbelegung): {path}", "Protected app file (extensions or keybindings): {path}"));
     }
     Ok(file)
 }
@@ -114,7 +114,7 @@ pub(crate) fn within_entry(repo: &str, path: &str) -> Result<(), String> {
     }
     if let (Some(up), Some(name)) = (file.parent(), file.file_name()) {
         if locked(&real_path(up).join(name)) {
-            return Err(tr!("Ablage der Erweiterungen ist gesperrt: {path}", "Extension storage is locked: {path}"));
+            return Err(tr!("Geschützte App-Datei (Erweiterungen oder Tastenbelegung): {path}", "Protected app file (extensions or keybindings): {path}"));
         }
     }
     Ok(())
@@ -129,7 +129,7 @@ pub(crate) fn outside_locked(dir: &str) -> Result<(), String> {
     let rest = rest.ok_or_else(|| tr!("Zielordner muss ein absoluter Pfad sein: {dir}", "Target folder must be an absolute path: {dir}"))?;
     let file = inside(&root.to_string_lossy(), &rest.to_string_lossy())?;
     if locked(&real_path(&file)) {
-        return Err(tr!("Ablage der Erweiterungen ist gesperrt: {dir}", "Extension storage is locked: {dir}"));
+        return Err(tr!("Geschützte App-Datei (Erweiterungen oder Tastenbelegung): {dir}", "Protected app file (extensions or keybindings): {dir}"));
     }
     unlocked_above(&file, dir)
 }
@@ -137,7 +137,7 @@ pub(crate) fn outside_locked(dir: &str) -> Result<(), String> {
 /// Umbenennen/Loeschen: nicht die Plugin-Ablage samt einem Ordner darueber (z. B. repo = %APPDATA%, "com...openclaude" -> "x").
 fn unlocked_above(file: &Path, path: &str) -> Result<(), String> {
     if holds_locked(&real_path(file)) {
-        return Err(tr!("Ablage der Erweiterungen ist gesperrt: {path}", "Extension storage is locked: {path}"));
+        return Err(tr!("Geschützte App-Datei (Erweiterungen oder Tastenbelegung): {path}", "Protected app file (extensions or keybindings): {path}"));
     }
     Ok(())
 }

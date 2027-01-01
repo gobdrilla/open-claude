@@ -49,7 +49,7 @@
 	     Dialog auf volle Hoehe. Kein translate, sonst wird der Text unter Linux unscharf. Klicks gehen durch zum Overlay. -->
 	<div
 		class={cn(
-			"pointer-events-none fixed inset-0 z-50 grid grid-rows-[minmax(0,1fr)] justify-items-center p-4",
+			"pointer-events-none fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] justify-items-center p-4",
 			align === "top" ? "items-start pt-[33.333vh]" : "items-center"
 		)}
 	>

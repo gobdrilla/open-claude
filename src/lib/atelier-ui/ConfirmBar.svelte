@@ -16,7 +16,7 @@
 {#if asker.q}
   {@const q = asker.q}
   <!-- Built-in colors: the theme's own could paint the command like its background. -->
-  <div transition:slide={{ duration: 120 }} class="bg-card text-foreground rounded-lg {className}" style={builtinStyle(theme.dark)}>
+  <div transition:slide={{ duration: 120 }} onintroend={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })} class="bg-card text-foreground rounded-lg {className}" style={builtinStyle(theme.dark)}>
     <HoldTheme />
     <div
       role="alertdialog"

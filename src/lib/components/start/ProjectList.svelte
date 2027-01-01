@@ -26,7 +26,7 @@
 </script>
 
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { keyCmd } from "$lib/keys.svelte";
   import { ContextMenu, DropdownMenu } from "bits-ui";
   import { Badge, Button, Command, IconButton, TextButton, menuContent, menuItem, menuSeparator, menuShortcut } from "$lib/atelier-ui";
@@ -51,7 +51,7 @@
   import { FILES_APP } from "$lib/editor.logic";
   import { keyText, withKey } from "$lib/keys.svelte";
   import { fuzzy } from "$lib/fuzzy";
-  import { listGroups } from "$lib/projectlist.logic";
+  import { bestMatch, listGroups, members } from "$lib/projectlist.logic";
   import { git, forge } from "$lib/git";
   import { dropGit } from "$lib/gitstore.svelte";
   import { LOCALE, t } from "$lib/i18n";
@@ -136,6 +136,21 @@
   const flat = $derived(groups.flatMap((g) => g.items));
   // Gruppe markiert: kein Projekt, sonst wirkten Strg+P/G/E aufs erste Repo
   const current = $derived(selected.startsWith("group:") ? undefined : (flat.find((h) => h.repo.path === selected) ?? flat[0]));
+
+  // Wie in SessionPicker: Enter oeffnet den passenden Namen, nicht den ersten losen Treffer. Nur die Suche loest aus.
+  $effect(() => {
+    const q = query.trim();
+    if (!q) return;
+    const key = untrack(() =>
+      bestMatch([...shownGroups.map((g) => ({ key: `group:${g.name}`, name: g.name })), ...flat.map((h) => ({ key: h.repo.path, name: h.name }))], q),
+    );
+    const timer = setTimeout(async () => {
+      selected = key ?? "";
+      await tick();
+      document.querySelector('[data-ui="start.list"] [data-selected]')?.scrollIntoView({ block: "nearest" });
+    });
+    return () => clearTimeout(timer);
+  });
 
   async function saveGroup(orig: string | null, g: RepoGroup) {
     projects.repoGroups = orig === null ? [...projects.repoGroups, g] : projects.repoGroups.map((x) => (x.name === orig ? g : x));
@@ -403,7 +418,10 @@
         <Command.Group heading={t("Gruppen")} class={subHead}>
           {#each shownGroups as g (g.name)}
             {@const live = sessions.list.some((s) => s.group === g.name)}
-            {@const members = g.paths.map((p) => split(projects.repos.find((r) => r.path === p)?.rel ?? p)[1]).join(" · ")}
+            <!-- Erst nach dem ersten Einlesen: davor fehlt noch alles. -->
+            {@const parts = members(g.paths, projects.repos).map((m) => ({ ...m, missing: m.missing && (!projects.scanning || projects.repos.length > 0) }))}
+            {@const gone = parts.filter((m) => m.missing).length}
+            {@const names = parts.map((m) => (m.missing ? t("{name} (nicht gefunden)", { name: m.name }) : m.name))}
             <ContextMenu.Root>
               <ContextMenu.Trigger>
                 {#snippet child({ props })}
@@ -411,7 +429,9 @@
                     <span class="bg-primary/15 text-primary grid size-6 place-items-center rounded-md"><LayersIcon class="size-3.5" /></span>
                     <div class="min-w-0 flex-1">
                       <div class="truncate text-body font-semibold" use:clipTitle={g.name}>{g.name}</div>
-                      <div class="text-muted-foreground truncate text-meta" use:clipTitle={members}>{members}</div>
+                      <div class="text-muted-foreground truncate text-meta" use:clipTitle={names.join(" · ")}>
+                        {#each parts as m, i (i)}{i ? " · " : ""}<span class={m.missing ? "text-destructive" : ""}>{names[i]}</span>{/each}
+                      </div>
                     </div>
                     {#if live}
                       <Badge variant="outline" class="text-primary gap-1.5 text-meta">
@@ -419,6 +439,7 @@
                         {t("läuft")}
                       </Badge>
                     {/if}
+                    {#if gone}<Badge variant="outline" class="text-destructive text-meta">{t("{n} nicht gefunden", { n: gone })}</Badge>{/if}
                     <Badge variant="outline" class="text-muted-foreground text-meta">{t(g.paths.length === 1 ? "{n} Projekt" : "{n} Projekte", { n: g.paths.length })}</Badge>
                   </Command.Item>
                 {/snippet}
@@ -622,13 +643,13 @@
     : ''}"
 >
   {#if limits.length}
-    <span class="tabular-nums" title={t("Nutzungslimits des Claude-Kontos")}>
+    <span class="min-w-0 truncate tabular-nums" title={t("Nutzungslimits des Claude-Kontos")}>
       Limits {limits.map(([name, l]) => `${name} ${Date.parse(l.resetsAt ?? "") <= Date.now() ? 0 : Math.round(l.percentUsed)} %`).join(" · ")}
     </span>
   {/if}
   <span class="flex-1"></span>
   <span class="tabular-nums">
-    {flat.length === projects.repos.length ? t("{n} Projekte", { n: projects.repos.length }) : t("{n} von {total}", { n: flat.length, total: projects.repos.length })}
+    {flat.length === projects.repos.length ? t(projects.repos.length === 1 ? "{n} Projekt" : "{n} Projekte", { n: projects.repos.length }) : t("{n} von {total}", { n: flat.length, total: projects.repos.length })}
   </span>
   <TextButton
     class="max-w-44 gap-1 font-mono"
@@ -636,7 +657,7 @@
     title={projects.root ? `${withKey(t("Dev-Ordner wechseln"), "start.root")}: ${projects.root}` : withKey(t("Dev-Ordner wählen"), "start.root")}
     ><FolderIcon class="size-3 shrink-0" /><span class="truncate">{short}</span></TextButton
   >
-  <span class="flex items-center gap-1 opacity-70">
+  <span class="flex items-center gap-1 opacity-70 max-sm:hidden">
     {#if projects.scanning}{t("Lese ein …")}{:else if projects.fromCache}{t("Stand gespeichert")}{:else if projects.scannedAt}{t("aktualisiert {time}", {
         time: new Date(projects.scannedAt).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }),
       })}{/if}
