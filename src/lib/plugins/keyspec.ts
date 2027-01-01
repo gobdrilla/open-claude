@@ -1,4 +1,4 @@
-// Kuerzel wie "Mod+Shift+V" pruefen und gegen Tastenereignisse halten. Eigenes Modul, weil Manifestpruefung und
+// Kuerzel wie "Mod+Shift+D" pruefen und gegen Tastenereignisse halten. Eigenes Modul, weil Manifestpruefung und
 // Befehlstabelle (keys.logic.ts) es beide brauchen.
 import { t } from "../i18n.ts";
 
@@ -7,7 +7,7 @@ const NAMED = new Set([
   "Enter", "Escape", "Tab", "Space", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft",
   "ArrowRight", "Comma", "Period", "Slash", "Backslash", "Semicolon", "Quote", "BracketLeft", "BracketRight", "Minus", "Equal", "Backquote",
 ]);
-/** Fehlertext zu einem Kuerzel wie "Mod+Shift+V" oder null. Tasten sind Scan-Code-Namen; ohne Mod/Ctrl/Alt/Meta nur F-Tasten.
+/** Fehlertext zu einem Kuerzel wie "Mod+Shift+D" oder null. Tasten sind Scan-Code-Namen; ohne Mod/Ctrl/Alt/Meta nur F-Tasten.
  *  `altText`: Alt auf Zeichentasten erlauben (User ausserhalb macOS). */
 export function checkKey(spec: string, altText = false): string | null {
   const parts = spec.split("+").map((s) => s.trim());
@@ -30,7 +30,7 @@ export function checkKey(spec: string, altText = false): string | null {
   return null;
 }
 
-/** "Mod+Shift+V" gegen ein Tastenereignis (Scan-Codes, QWERTZ-fest). Mod = Cmd auf macOS, sonst Strg. */
+/** "Mod+Shift+D" gegen ein Tastenereignis (Scan-Codes, QWERTZ-fest). Mod = Cmd auf macOS, sonst Strg. */
 export function matchKey(spec: string, e: Pick<KeyboardEvent, "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">, mac: boolean): boolean {
   const parts = spec.split("+").map((s) => s.trim());
   const key = parts.pop() ?? "";

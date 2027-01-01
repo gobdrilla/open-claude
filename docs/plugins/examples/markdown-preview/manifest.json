@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 2,
+  "id": "md-preview",
+  "name": "Markdown-Vorschau",
+  "version": "1.0.0",
+  "description": "Zeigt die aktive Markdown-Datei neben dem Editor.",
+  "engines": { "atelier": "^2.0.0" },
+  "main": "main.js",
+  "contributes": {
+    "commands": [{ "id": "show", "title": "Markdown-Vorschau zeigen" }],
+    "keybindings": [{ "command": "show", "key": "Mod+Shift+D" }],
+    "panels": [{ "id": "preview", "title": "Vorschau" }]
+  }
+}

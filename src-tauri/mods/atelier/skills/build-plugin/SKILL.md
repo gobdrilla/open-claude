@@ -56,6 +56,7 @@ Say as far as it applies: changes to the folder are taken over after a second or
 
 @"${CLAUDE_SKILL_DIR}/ref/src/lib/plugins/atelier-editor.d.ts"
 @"${CLAUDE_SKILL_DIR}/ref/docs/plugins/quickstart.md"
+@"${CLAUDE_SKILL_DIR}/ref/docs/plugins/tutorial-markdown.md"
 @"${CLAUDE_SKILL_DIR}/ref/docs/plugins/manifest.md"
 @"${CLAUDE_SKILL_DIR}/ref/docs/plugins/contributions.md"
 @"${CLAUDE_SKILL_DIR}/ref/docs/plugins/panels.md"

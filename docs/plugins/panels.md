@@ -77,6 +77,8 @@ export function activate(ctx) {
   `onLink` tun sie nichts. Anker (`#…`) und andere Links tun nichts.
 - Abstände und Scrollen regelst du an `el`.
 
+Eine ganze Vorschau baut das [Tutorial](tutorial-markdown.md).
+
 ## Aussehen
 
 - Abstände setzt du selbst, das Panel hat keine.

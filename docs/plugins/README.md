@@ -14,6 +14,7 @@ fragt. Mehr dazu in [permissions.md](permissions.md).
 | Seite | Inhalt |
 | --- | --- |
 | [quickstart.md](quickstart.md) | Vorlage kopieren, ausprobieren, ändern, Fehler finden |
+| [tutorial-markdown.md](tutorial-markdown.md) | Schritt für Schritt eine Markdown-Vorschau bauen |
 | [manifest.md](manifest.md) | Alle Felder der `manifest.json` mit Grenzen |
 | [contributions.md](contributions.md) | Was eine Erweiterung beitragen kann und wann ihr Code startet |
 | [panels.md](panels.md) | Panels bauen und gestalten |

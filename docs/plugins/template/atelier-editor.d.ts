@@ -99,7 +99,7 @@ export interface CommandDecl {
 export interface KeybindingDecl {
   /** Lokale Befehls-ID aus contributes.commands. */
   command: string;
-  /** Z. B. "Mod+Shift+V"; Mod = Cmd auf macOS, sonst Strg. Buchstaben und Satzzeichen gelten nach Tastaturlayout, Ziffern und benannte Tasten als Scan-Code. */
+  /** Z. B. "Mod+Shift+D"; Mod = Cmd auf macOS, sonst Strg. Buchstaben und Satzzeichen gelten nach Tastaturlayout, Ziffern und benannte Tasten als Scan-Code. */
   key: string;
 }
 

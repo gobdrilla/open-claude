@@ -128,7 +128,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 40,
-          "description": "E.g. Mod+Shift+V (Mod = Cmd on macOS, else Ctrl). Modifiers Mod, Ctrl, Alt, Shift, Meta; only F keys work without Mod, Ctrl, Alt or Meta. System shortcuts and Alt on character keys are rejected."
+          "description": "E.g. Mod+Shift+D (Mod = Cmd on macOS, else Ctrl). Modifiers Mod, Ctrl, Alt, Shift, Meta; only F keys work without Mod, Ctrl, Alt or Meta. System shortcuts and Alt on character keys are rejected."
         }
       }
     },
