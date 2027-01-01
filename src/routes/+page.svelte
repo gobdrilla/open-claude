@@ -13,7 +13,8 @@
   import ProjectList, { ROW_VIEWS, isUnity, reveal } from "$lib/components/start/ProjectList.svelte";
   import SettingsDialog from "$lib/components/SettingsDialog.svelte";
   import ThemeEditor from "$lib/components/theme/ThemeEditor.svelte";
-  import { themeEditor } from "$lib/themes.svelte";
+  import { themeEditor, toggleThemeCss, userCss } from "$lib/themes.svelte";
+  import { SHIFT } from "$lib/editor.logic";
   import { exts, ignoreRecs, initExtensions, loadRecs, pendingRecs } from "$lib/extensions.svelte";
   import { initPlugins, pluginKeys, plugins } from "$lib/plugins/host.svelte";
   import Notice from "$lib/components/Notice.svelte";
@@ -305,6 +306,18 @@
   const noteCtrl = (e: KeyboardEvent) => {
     noteAlt(e);
     // Capture am Fenster: vor xterm und CodeMirror, die Shell bekommt die Taste nicht.
+    // Der Ausweg aus kaputtem Theme-CSS: fest, in jeder Ansicht, auch ueber Dialogen.
+    if (e.key === "F12" && (mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat)
+        notices.okNotice = !toggleThemeCss()
+          ? t("Abgesicherter Modus: eigenes Theme-CSS ist aus.")
+          : userCss.off
+            ? t("Eigenes Theme-CSS ist aus. {key} schaltet es wieder ein.", { key: `${mod} + ${SHIFT} + F12` })
+            : t("Eigenes Theme-CSS ist an.");
+      return;
+    }
     const dir = zoomKey(e, mac);
     if (dir !== null) {
       e.preventDefault();

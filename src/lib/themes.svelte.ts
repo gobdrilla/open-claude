@@ -2,6 +2,8 @@
 // CSS before the first paint ("themeCss"). Everything read back goes through parseTheme again.
 import { PRESETS, blankTheme, isPreset, newId, parseTheme, terminalColors, terminalFont, themeCss, type ColorId, type Theme } from "./themes";
 import { t } from "./i18n";
+import { invoke } from "@tauri-apps/api/core";
+import { cssFiller, type CssError } from "./usercss";
 import { safeMode } from "./safemode";
 
 const OWN = "themes";
@@ -46,7 +48,36 @@ const interp = typeof CSS !== "undefined" && CSS.supports("background-image", "l
 let frame = 0;
 let later: ReturnType<typeof setTimeout> | undefined;
 
+const CSS_OFF = "themeCssOff";
+/** The theme's own CSS: switched off by the user (all themes), and what the checker says about the current text. */
+export const userCss = $state<{ off: boolean; error: CssError | null }>({ off: read(CSS_OFF) === "1", error: null });
+/** An approval question is on screen: a theme must not hide or cut off what is being approved. */
+let held = false;
+// Safe mode: no sheet, the css is not even checked.
+const sheet = safeMode ? undefined : new CSSStyleSheet();
+const syncSheet = () => {
+  if (sheet) sheet.disabled = userCss.off || held;
+};
+if (sheet) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+syncSheet();
+const fill = sheet && cssFiller(sheet, (css) => invoke<string>("theme_css_check", { css }), (e) => (userCss.error = e));
+
+export function holdThemeCss(on: boolean) {
+  held = on;
+  syncSheet();
+}
+
+/** The way out (Ctrl+Shift+F12). false in safe mode, where there is nothing to switch. */
+export function toggleThemeCss(): boolean {
+  if (!sheet) return false;
+  userCss.off = !userCss.off;
+  write(CSS_OFF, userCss.off ? "1" : "");
+  syncSheet();
+  return true;
+}
+
 function apply() {
+  fill?.(current().id, current().css ?? "");
   cancelAnimationFrame(frame);
   // Abgesichert: eingebautes Aussehen (app.css), Auswahl und gespeichertes themeCss bleiben unberuehrt.
   if (!safeMode) frame = requestAnimationFrame(() => {
@@ -142,6 +173,8 @@ export function importTheme(text: string): Theme | undefined {
   const th = parseTheme(raw);
   if (!th) return undefined;
   th.id = newId();
+  // Pasted CSS may come from anyone. Next step (9.5): ask in its own window before keeping it.
+  delete th.css;
   themes.own.push(th);
   selectTheme(th.id);
   return th;

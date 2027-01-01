@@ -2,12 +2,18 @@
   import { t } from "$lib/i18n";
   import { slide } from "svelte/transition";
   import type { Asker } from "$lib/confirm.svelte";
+  import { holdThemeCss } from "$lib/themes.svelte";
   import { Button } from "./primitives/button/index.js";
 
   // Rueckfrage als Leiste im offenen Dialog (siehe Asker). Schliesst sich der Dialog, gilt sie als abgelehnt.
   let { asker, class: className = "" }: { asker: Asker; class?: string } = $props();
 
   $effect(() => () => asker.q?.done(false));
+  $effect(() => {
+    if (!asker.q?.unstyled) return;
+    holdThemeCss(true);
+    return () => holdThemeCss(false);
+  });
 </script>
 
 {#if asker.q}

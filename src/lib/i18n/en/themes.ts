@@ -10,6 +10,11 @@ export default {
   "{name} (Kopie)": "{name} (copy)",
   // themes.svelte.ts
   "Neues Theme": "New theme",
+  // +page.svelte, HelpDialog.svelte: Strg+Umschalt+F12
+  "Abgesicherter Modus: eigenes Theme-CSS ist aus.": "Safe mode: custom theme CSS is off.",
+  "Eigenes Theme-CSS ist aus. {key} schaltet es wieder ein.": "Custom theme CSS is off. {key} turns it back on.",
+  "Eigenes Theme-CSS ist an.": "Custom theme CSS is on.",
+  "Eigenes Theme-CSS aus / wieder ein": "Custom theme CSS off / back on",
   // labels.ts: code schemes and the color list
   "Wie Theme": "Like the theme",
   Klar: "Clear",

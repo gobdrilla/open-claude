@@ -148,6 +148,8 @@ function refuse(spec: string, key: string, mac: boolean): string | null {
     name === "F1" || name === "F5" || name === "Escape" ||
     (name === "Tab" && has("Ctrl")) ||
     (name === "R" && (has("Ctrl") || has("Meta"))) ||
+    // Theme-CSS aus/an (+page.svelte)
+    (name === "F12" && primary && has("Shift") && !has("Alt")) ||
     // Zoom (zoom.ts): Strg/Cmd mit + = - 0, ohne Alt
     (primary && !has("Alt") && (name === "Equal" || (!has("Shift") && (name === "Minus" || name === "0"))));
   if (reserved) return t("Kürzel „{spec}“ ist reserviert", { spec });

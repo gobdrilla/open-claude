@@ -46,6 +46,7 @@
         [alt("F1", key("help.toggle")), t("Diese Übersicht")],
         [`${mod} + + / − / 0`, t("Zoom größer / kleiner / zurücksetzen")],
         [t("{mod} + Mausrad", { mod }), t("Zoom")],
+        [`${mod} + ${SHIFT} + F12`, t("Eigenes Theme-CSS aus / wieder ein")],
       ])}
       {@render keys(t("Startseite"), [
         [t("{enter} / Klick", { enter }), t("Claude im Projekt öffnen")],

@@ -90,6 +90,7 @@ test("Kaputte Datei und Eintraege", () => {
     { key: "Mod+C", command: "git.push" },
     { key: "Mod+R", command: "git.push" },
     { key: "Ctrl+Tab", command: "git.push" },
+    { key: "Mod+Shift+F12", command: "git.push" },
     { key: "Mod+-", command: "git.push" },
     { key: "Ctrl+Alt+Q", command: "git.push" },
     { key: "J", command: "git.push" },

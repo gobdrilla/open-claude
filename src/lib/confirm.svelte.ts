@@ -6,6 +6,8 @@ import { t } from "./i18n.ts";
 /** Eintrag einer Liste im Dialog: Name fett, Detail klein darunter. */
 export type Item = { name: string; detail: string };
 type Opts = { items?: Item[]; tone?: "destructive" | "default" };
+/** unstyled: eine Freigabe (Programm ausfuehren, Rechte geben); solange ConfirmBar sie zeigt, ist das Theme-CSS aus. */
+type BarOpts = Opts & { unstyled?: boolean };
 type Question = { title: string; message: string; action: string; resolve: (ok: boolean) => void } & Opts;
 
 export const confirming = $state<{ q: Question | null }>({ q: null });
@@ -26,10 +28,10 @@ export function answer(ok: boolean) {
 
 /** Rueckfrage innerhalb eines offenen Dialogs: ConfirmBar zeigt sie dort an, statt einen zweiten Dialog zu oeffnen. */
 export class Asker {
-  q = $state.raw<({ title: string; message: string; action: string; done: (ok: boolean) => void } & Opts) | null>(null);
+  q = $state.raw<({ title: string; message: string; action: string; done: (ok: boolean) => void } & BarOpts) | null>(null);
 
   /** Gleiche Form wie confirm(). */
-  ask = (message: string, action = t("Fortfahren"), title = "", opts: Opts = {}): Promise<boolean> => {
+  ask = (message: string, action = t("Fortfahren"), title = "", opts: BarOpts = {}): Promise<boolean> => {
     this.q?.done(false);
     return new Promise((resolve) => {
       const q = {

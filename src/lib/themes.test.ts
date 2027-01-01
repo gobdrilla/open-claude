@@ -231,3 +231,13 @@ test("typography: themes without the fields stay as before; export and import ke
   const app = readFileSync(new URL("../app.css", import.meta.url), "utf8");
   assert.ok(app.includes(`--font-sans: ${UI_FONTS};`) && app.includes(`--font-mono: ${CODE_FONTS};`));
 });
+
+test("parseTheme: css is kept as text up to 64 KiB in UTF-8, otherwise dropped, and stays out of the generated sheet", () => {
+  const css = '[data-ui="git"] { color: red } /* ü */';
+  const th = parseTheme({ version: 2, css })!;
+  assert.equal(th.css, css);
+  assert.deepEqual(parseTheme(JSON.parse(JSON.stringify(th))), th);
+  assert.equal(parseTheme({ version: 2, css: "a".repeat(65536) })!.css?.length, 65536);
+  for (const bad of ["ü".repeat(32769), "a".repeat(65537), "", 5, {}, null]) assert.equal("css" in parseTheme({ version: 2, css: bad })!, false);
+  assert.ok(!themeCss({ ...th, id: "x" }).includes("data-ui"));
+});

@@ -211,6 +211,8 @@ export type Theme = {
   backdrop: { on: boolean; strength: number; gradient: Gradient };
   /** Film grain over the backdrop against banding, 0..100. */
   grain: number;
+  /** The theme's own CSS as typed. Untrusted: reaches a sheet only through the checker (usercss.ts). */
+  css?: string;
 } & Typography;
 
 /** Fonts and spacing; a value left out keeps the app's own (app.css, cm.ts, Terminal.svelte). */
@@ -226,6 +228,9 @@ export const RANGES = { codeSize: [10, 20], lineHeight: [1.2, 2], radius: [0, 12
 // The same stacks as in app.css (test).
 export const UI_FONTS = '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 export const CODE_FONTS = '"Cascadia Code", Consolas, ui-monospace, monospace';
+
+/** Same limit as theme_css.rs; larger text is dropped, never cut. */
+const MAX_CSS_BYTES = 64 * 1024;
 
 /** A font name that is safe inside quotes in CSS (no quotes, backslashes or line breaks), else undefined. */
 export function fontName(v: unknown): string | undefined {
@@ -475,6 +480,7 @@ export function parseTheme(v: unknown): Theme | undefined {
     backdrop: { on: bd.on === true, strength: num(bd.strength, 0, 100, d.backdrop.strength), gradient: gradient(bd.gradient, d.backdrop.gradient) },
     grain: num(v.grain, 0, 100, 0),
     ...typography(v),
+    ...(typeof v.css === "string" && v.css && new TextEncoder().encode(v.css).length <= MAX_CSS_BYTES ? { css: v.css } : {}),
   };
 }
 
