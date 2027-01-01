@@ -2,6 +2,20 @@
 // (Command theme_css_check, src-tauri/src/theme_css.rs).
 export type CssError = { line: number; column: number; message: string };
 
+/** Stelle fuer eine neue Regel: die Schreibmarke, in einem offenen Block erst hinter ihm (sonst waere sie verschachtelt). */
+export function ruleSpot(css: string, at: number): number {
+  let depth = 0;
+  // Klammern in Strings und Kommentaren zaehlen nicht.
+  for (const m of css.matchAll(/\/\*[^]*?(?:\*\/|$)|"(?:\\[^]|[^"\\\n])*"?|'(?:\\[^]|[^'\\\n])*'?|[{}]/g)) {
+    if (m.index >= at && !depth) break;
+    if (m[0] === "{") depth++;
+    else if (m[0] === "}" && depth && !--depth && m.index >= at) return m.index + 1;
+    // Mitten im Kommentar oder String: dahinter.
+    if (!depth && m.index < at && m.index + m[0].length > at) return m.index + m[0].length;
+  }
+  return depth ? css.length : at;
+}
+
 export function cssFiller(
   sheet: { replaceSync(text: string): unknown },
   check: (css: string) => Promise<string>,

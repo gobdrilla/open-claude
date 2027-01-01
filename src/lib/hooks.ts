@@ -1,5 +1,4 @@
 // Stabile Namen für eigenes Theme-CSS. Jeder Name ist ein data-ui-Wert im Quelltext (npm run check prüft beides).
-// "dialog" fehlt absichtlich: eigenes CSS greift in Dialogen nie.
 import { t } from "./i18n.ts";
 
 export const HOOKS: { name: string; desc: string }[] = [
@@ -38,4 +37,5 @@ export const HOOKS: { name: string; desc: string }[] = [
   { name: "git.unity", desc: t("Unity-Panel") },
   { name: "git.merge", desc: t("Konfliktauflösung (Merge-Editor)") },
   { name: "notice", desc: t("Hinweise") },
+  { name: "dialog", desc: t("Dialoge (nicht die Freigabefragen im eigenen Fenster)") },
 ];

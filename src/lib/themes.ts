@@ -230,7 +230,7 @@ export const UI_FONTS = '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-s
 export const CODE_FONTS = '"Cascadia Code", Consolas, ui-monospace, monospace';
 
 /** Same limit as theme_css.rs; larger text is dropped, never cut. */
-const MAX_CSS_BYTES = 64 * 1024;
+export const MAX_CSS_BYTES = 64 * 1024;
 
 /** A font name that is safe inside quotes in CSS (no quotes, backslashes or line breaks), else undefined. */
 export function fontName(v: unknown): string | undefined {

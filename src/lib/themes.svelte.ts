@@ -1,7 +1,7 @@
 // Active theme and the user's own themes. localStorage, like the light/dark choice: app.html needs the generated
 // CSS before the first paint ("themeCss"). Everything read back goes through parseTheme again.
 import { PRESETS, blankTheme, isPreset, newId, parseTheme, terminalColors, terminalFont, themeCss, type ColorId, type Theme } from "./themes";
-import { t } from "./i18n";
+import { LANG, t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { cssFiller, type CssError } from "./usercss";
 import { safeMode } from "./safemode";
@@ -60,7 +60,9 @@ const syncSheet = () => {
 };
 if (sheet) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 syncSheet();
-const fill = sheet && cssFiller(sheet, (css) => invoke<string>("theme_css_check", { css }), (e) => (userCss.error = e));
+// Die erste Pruefung laeuft vor onMount der Seite: ohne die Sprache vorher kaeme ihre Meldung auf Deutsch.
+const lang = sheet && invoke("set_lang", { lang: LANG }).catch(() => {});
+const fill = sheet && cssFiller(sheet, (css) => lang!.then(() => invoke<string>("theme_css_check", { css })), (e) => (userCss.error = e));
 
 export function holdThemeCss(on: boolean) {
   held = on;
@@ -118,14 +120,17 @@ export const themeEditor = $state<{ open: boolean; picking: boolean; sel: ColorI
 // Undo: the theme as it was before each burst of edits (a slider drag is one step, not one per frame).
 const history = $state<Theme[]>([]);
 let lastEdit = 0;
+let lastBurst = "";
 export const canUndo = () => history.length > 0;
 
 /** Changes the active theme; a built-in one is copied first (presets stay as shipped). */
-export function editTheme(fn: (th: Theme) => void) {
+export function editTheme(fn: (th: Theme) => void, burst: "" | "css" = "") {
   if (isPreset(themes.active)) copyTheme();
   const th = themes.own.find((x) => x.id === themes.active);
   if (!th) return;
-  if (Date.now() - lastEdit > 500) history.push($state.snapshot(th) as Theme);
+  // Beim Tippen von CSS sind Denkpausen laenger als beim Ziehen eines Reglers.
+  if (burst !== lastBurst || Date.now() - lastEdit > (burst ? 2000 : 500)) history.push($state.snapshot(th) as Theme);
+  lastBurst = burst;
   if (history.length > 50) history.shift();
   lastEdit = Date.now();
   fn(th);

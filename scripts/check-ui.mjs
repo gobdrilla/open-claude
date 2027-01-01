@@ -43,7 +43,7 @@ for (const f of files(bundled)) {
 }
 
 // data-ui: stabile Bereichsnamen fuer Theme-CSS und Tests. Jeder Name muss als festes Literal in src stehen, und umgekehrt.
-const UI_NAMES = [...HOOKS.map((h) => h.name), "dialog"]; // dialog: nur fuer Tests, eigenes CSS wirkt dort nicht
+const UI_NAMES = HOOKS.map((h) => h.name);
 const uiSeen = new Map();
 for (const f of files(src, true)) {
   readFileSync(f, "utf8").split("\n").forEach((l, i) => {

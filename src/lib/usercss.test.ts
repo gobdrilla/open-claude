@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { cssFiller, type CssError } from "./usercss.ts";
+import { cssFiller, ruleSpot, type CssError } from "./usercss.ts";
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
@@ -57,6 +57,24 @@ test("theme css: invalid keeps the last state while editing, empties on theme ch
   assert.equal(sheet.text, "");
 });
 
+test("theme css: a new rule goes behind the open block", () => {
+  // | is the cursor, ^ the spot
+  for (const [css, want] of [
+    ["|", "^"],
+    ["a {}\n|", "a {}\n^"],
+    ["a {\n  |\n}\nb {}", "a {\n  \n}^\nb {}"],
+    ["@media print { a { | } } b {}", "@media print { a {  } }^ b {}"],
+    ["a { content: \"}\"; | }", "a { content: \"}\";  }^"],
+    ["/* { */ |a {}", "/* { */ ^a {}"],
+    ["/* x | y */ a {}", "/* x  y */^ a {}"],
+    ["a { color: red|", "a { color: red^"],
+  ]) {
+    const text = css.replace("|", "");
+    const at = ruleSpot(text, css.indexOf("|"));
+    assert.equal(`${text.slice(0, at)}^${text.slice(at)}`, want, css);
+  }
+});
+
 test("theme css: no second path into a sheet", () => {
   const src = new URL("../", import.meta.url);
   const files = (readdirSync(src, { recursive: true }) as string[])
@@ -66,6 +84,6 @@ test("theme css: no second path into a sheet", () => {
   assert.deepEqual(using(/replaceSync|insertRule/), ["lib/usercss.ts"]);
   assert.deepEqual(using(/adoptedStyleSheets|new CSSStyleSheet/), ["lib/themes.svelte.ts"]);
   assert.deepEqual(using(/theme_css_check/), ["lib/themes.svelte.ts", "lib/usercss.ts"]);
-  // the raw text of a theme is read only to be checked and validated
-  assert.deepEqual(using(/(\bth|current\(\))\.css\b/), ["lib/components/theme/ThemeTab.svelte", "lib/themes.svelte.ts"]);
+  // the raw text of a theme is read only to be checked, validated and edited as plain text
+  assert.deepEqual(using(/(\bth|current\(\))\.css\b/), ["lib/components/theme/CssTab.svelte", "lib/components/theme/ThemeTab.svelte", "lib/themes.svelte.ts"]);
 });
