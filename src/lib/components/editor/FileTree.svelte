@@ -64,12 +64,10 @@
 
   async function click(r: Row, byKey: boolean) {
     if (r.dir) setExpanded(repo, r.path, !r.open);
+    // Enter oeffnet zum Schreiben, der einfache Klick laesst den Fokus im Baum.
+    else if (byKey) await edit(r.path);
     // Single click: preview tab (like VS Code), double click keeps it.
-    else {
-      await open(repo, r.path, undefined, undefined, true);
-      // Enter oeffnet zum Schreiben, der einfache Klick laesst den Fokus im Baum.
-      if (byKey) await focusCode(r.path);
-    }
+    else await open(repo, r.path, undefined, undefined, true);
   }
 
   let box = $state<HTMLElement>();
