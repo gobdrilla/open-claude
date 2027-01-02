@@ -282,8 +282,9 @@ fn write(
     let name = target.file_name().ok_or_else(|| tr!("Ungültiger Pfad: {path}", "Invalid path: {path}"))?.to_string_lossy();
     let tmp = target.with_file_name(format!(".{name}.ocui-tmp"));
     let err = |e: std::io::Error| tr!("Konnte {path} nicht schreiben: {e}", "Could not write {path}: {e}");
-    // Windows: Rechte sind nur das Schreibschutz-Bit; eine schreibgeschuetzte Temp-Datei liesse sich weder umbenennen noch loeschen.
-    if cfg!(windows) && std::fs::metadata(&target).is_ok_and(|m| m.permissions().readonly()) {
+    // Das Umbenennen unten fragt nicht nach den Rechten der Datei. Windows: eine schreibgeschuetzte Temp-Datei liesse sich zudem
+    // weder umbenennen noch loeschen.
+    if std::fs::metadata(&target).is_ok_and(|m| m.permissions().readonly()) {
         return Err(tr!("{path} ist schreibgeschützt.", "{path} is read-only."));
     }
     let done = (|| {
@@ -724,7 +725,6 @@ mod tests {
         assert!(!git.join("config").exists());
     }
 
-    #[cfg(windows)]
     #[test]
     fn schreibgeschuetzt_ohne_temp_rest() {
         let (_repo, repo) = tmp("readonly");
