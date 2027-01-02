@@ -114,7 +114,15 @@ fn show<R: Runtime>(app: &AppHandle<R>, q: Question) -> Result<bool, String> {
     })
     .to_string();
     let (tx, rx) = mpsc::channel();
-    *guard(&OPEN) = Some(Open { label: label.clone(), token, data, tx: tx.clone() });
+    let mut open = guard(&OPEN);
+    // macOS: auch ein Dateidialog ist ein Blatt am Hauptfenster, ein zweites reihte sich dahinter ein und bliebe nach der Antwort haengen.
+    while cfg!(target_os = "macos") && PICKING.load(Ordering::Relaxed) > 0 {
+        drop(open);
+        std::thread::sleep(Duration::from_millis(100));
+        open = guard(&OPEN);
+    }
+    *open = Some(Open { label: label.clone(), token, data, tx: tx.clone() });
+    drop(open);
 
     let url = tauri::Url::parse("ask://localhost/").map_err(|e| e.to_string())?;
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::CustomProtocol(url))
@@ -179,6 +187,10 @@ fn show<R: Runtime>(app: &AppHandle<R>, q: Question) -> Result<bool, String> {
                     let _ = win.set_focusable(false);
                 }
                 win.show().map_err(e)?;
+                #[cfg(target_os = "macos")]
+                if let Some(m) = &shown.main {
+                    above_sheet(m, win).map_err(e)?;
+                }
                 if !front {
                     let _ = win.set_focusable(true);
                 }
@@ -200,6 +212,26 @@ fn show<R: Runtime>(app: &AppHandle<R>, q: Question) -> Result<bool, String> {
             _ => {}
         }
     }
+}
+
+/// set_enabled(false) haengt auf macOS ein Blatt ans Hauptfenster, das ueber dessen Kindfenstern liegt und der Frage die Klicks
+/// naehme: die Frage wird darum Kind des Blatts.
+#[cfg(target_os = "macos")]
+fn above_sheet<R: Runtime>(main: &WebviewWindow<R>, win: &WebviewWindow<R>) -> tauri::Result<()> {
+    use objc2::{msg_send, runtime::AnyObject};
+    let (main, ask) = (main.clone(), win.clone());
+    win.run_on_main_thread(move || {
+        let (Ok(main), Ok(ask)) = (main.ns_window(), ask.ns_window()) else { return };
+        let (main, ask) = (main.cast::<AnyObject>(), ask.cast::<AnyObject>());
+        // SAFETY: Haupt-Thread; beide NSWindow leben, tauri hat sie eben herausgegeben. 1 = NSWindowAbove.
+        unsafe {
+            let sheet: *mut AnyObject = msg_send![main, attachedSheet];
+            if !sheet.is_null() {
+                let _: () = msg_send![main, removeChildWindow: ask];
+                let _: () = msg_send![sheet, addChildWindow: ask, ordered: 1isize];
+            }
+        }
+    })
 }
 
 #[cfg(windows)]
