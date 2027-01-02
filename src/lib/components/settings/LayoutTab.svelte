@@ -7,6 +7,7 @@
   import EllipsisIcon from "@lucide/svelte/icons/ellipsis";
   import UndoIcon from "@lucide/svelte/icons/undo-2";
   import { edgeAt, groupOf, groups, panels, FILES, PROBLEMS, SEARCH, type Edge, type Group, type Node, type PanelId } from "$lib/dock";
+  import { MOD } from "$lib/editor.logic";
   import { exts, active as activeExts } from "$lib/extensions.svelte";
   import { dirKey } from "$lib/gitstore.logic";
   import { t } from "$lib/i18n";
@@ -503,7 +504,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <Segmented label={t("Ansicht")} value={view} options={[["Claude", "claude"], ["Editor", "editor"], ["Git", "git"]] as const} onchange={(v: View) => ((view = v), (note = ""))} />
       <span class="flex-1"></span>
-      <Button variant="outline" size="sm" disabled={locked || !history.length} onclick={undo} title={t("Rückgängig ({key})", { key: `${t("Strg")}+Z` })}>
+      <Button variant="outline" size="sm" disabled={locked || !history.length} onclick={undo} title={t("Rückgängig ({key})", { key: `${MOD}+Z` })}>
         <UndoIcon class="size-3.5" />{t("Rückgängig")}
       </Button>
       <Button variant="outline" size="sm" disabled={locked || !custom} onclick={() => edit(() => standardSet(), t("Ganzes Layout zurückgesetzt."))}>{t("Alles zurücksetzen")}</Button>
