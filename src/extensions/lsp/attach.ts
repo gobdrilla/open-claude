@@ -39,7 +39,8 @@ const watcher = ({ project, path }: Doc) =>
         if (u.docChanged) moved(project, path, u.startState.doc, u.changes.desc);
       }
       destroy() {
-        settle(project, path, this.view.state.doc);
+        // Mit dem Projekt geschlossen: seine Befunde sind schon verworfen.
+        if (client.isOpen(project)) settle(project, path, this.view.state.doc);
       }
     },
   );

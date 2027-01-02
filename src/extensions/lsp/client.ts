@@ -262,10 +262,10 @@ function renew(project: string, server: string, ask: boolean, after?: Promise<un
   return job;
 }
 
-/** Hat das Projekt noch einen Editor? storage nimmt nur solche an (InProject). */
+/** Hat das Projekt noch einen Editor? settings nimmt nur solche an (InProject), storage auch andere. */
 export function isOpen(project: string): boolean {
   try {
-    ctx.storage.project({ project });
+    ctx.settings.get("lens", { project });
     return true;
   } catch {
     return false;
