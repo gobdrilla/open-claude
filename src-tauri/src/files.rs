@@ -1,6 +1,7 @@
 //! Dateizugriff fuer den eingebauten Editor: Baum, Lesen, Schreiben mit Konflikterkennung.
 //! Alle Pfade sind relativ zum Repo und werden gegen Ausbruch geprueft (`..`, `.git`, Symlinks).
 
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -350,9 +351,31 @@ fn files(repo: &str) -> Result<Vec<String>, String> {
             .take(20_000)
             .collect(),
     };
+    if cfg!(any(windows, target_os = "macos")) {
+        disk_case(repo, &mut list);
+    }
     list.sort();
     list.dedup();
     Ok(list)
+}
+
+/// Nur in Gross-/Kleinschreibung umbenannt: der Git-Index nennt bis zum Commit den alten Namen, auf der Platte steht der neue.
+/// Ohne core.ignorecase meldet Git ihn als unversioniert.
+fn disk_case(repo: &str, list: &mut [String]) {
+    let o = exec(git(repo).args(["-c", "core.ignorecase=false", "ls-files", "-z", "--others", "--exclude-standard"]), None);
+    let Some(o) = o.ok().filter(|o| o.status.success()) else { return };
+    let text = String::from_utf8_lossy(&o.stdout);
+    let known: HashSet<&str> = list.iter().map(String::as_str).collect();
+    let renamed: HashMap<String, String> =
+        text.split('\0').filter(|p| !p.is_empty() && !known.contains(p)).map(|p| (p.to_lowercase(), p.to_string())).collect();
+    if renamed.is_empty() {
+        return;
+    }
+    for p in list {
+        if let Some(new) = renamed.get(&p.to_lowercase()) {
+            p.clone_from(new);
+        }
+    }
 }
 
 /// Treffer der Projektsuche: Zeile ab 1, Spalte in UTF-16 (wie CodeMirror), Zeile gekuerzt.
@@ -800,6 +823,27 @@ mod tests {
             rename(&repo, "readme.md", "README.md").unwrap();
             let names: Vec<_> = list(&repo, "").unwrap().into_iter().map(|e| e.name).collect();
             assert_eq!(names, ["src", "README.md"]);
+        }
+    }
+
+    /// Schnell oeffnen und Suche nennen den Namen auf der Platte, auch solange der Index noch den alten fuehrt.
+    #[test]
+    fn dateiliste_nach_gross_klein() {
+        let (_repo, repo) = tmp("gross-index");
+        let at = |p: &str| Path::new(&repo).join(p);
+        std::fs::create_dir_all(at("sub")).unwrap();
+        for p in ["b.txt", "sub/c.txt", "weg.txt"] {
+            std::fs::write(at(p), "treffer").unwrap();
+        }
+        if at("B.txt").exists() {
+            for args in [&["init", "-q"][..], &["add", "."]] {
+                assert!(exec(git(&repo).args(args), None).unwrap().status.success());
+            }
+            rename(&repo, "b.txt", "B.txt").unwrap();
+            rename(&repo, "sub", "Sub").unwrap();
+            assert_eq!(files(&repo).unwrap(), ["B.txt", "Sub/c.txt", "weg.txt"]);
+            let hits: Vec<_> = search(&repo, "treffer", false, false).unwrap().into_iter().map(|h| h.path).collect();
+            assert_eq!(hits, ["B.txt", "Sub/c.txt", "weg.txt"]);
         }
     }
 
