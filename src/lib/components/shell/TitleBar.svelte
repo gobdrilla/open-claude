@@ -35,6 +35,8 @@
   // Im macOS-Vollbild sind die Ampeln weg, dann kein Platz dafuer freihalten.
   let fullscreen = $state(false);
   const lights = $derived(mac && !fullscreen);
+  // Dialoge bleiben darunter (dialog-content.svelte): die Ampeln liegen ueber der Seite und zoomen nicht mit.
+  $effect(() => document.documentElement.style.setProperty("--lights", lights ? `${3200 / zoom}px` : "0px"));
   onMount(() => {
     const offDrag = installDrag();
     const win = getCurrentWindow();

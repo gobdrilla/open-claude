@@ -50,7 +50,7 @@
 	<div
 		class={cn(
 			"pointer-events-none fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] justify-items-center p-4",
-			align === "top" ? "items-start pt-[33.333vh]" : "items-center"
+			align === "top" ? "items-start pt-[33.333vh]" : "items-center pt-[max(1rem,var(--lights,0px))]"
 		)}
 	>
 	<DialogPrimitive.Content
